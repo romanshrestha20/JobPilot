@@ -2,6 +2,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { jobPosting } from "./schema";
 import type { JobInput, JobStatus } from "./validation";
+import { guardRepository } from "@/lib/db-error";
 
 export type JobRecord = typeof jobPosting.$inferSelect;
 export type JobSummaryRecord = Pick<
@@ -30,7 +31,8 @@ export interface JobRepository {
 }
 
 export function createJobRepository(db: PostgresJsDatabase): JobRepository {
-  return {
+  // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
+  return guardRepository({
     async create(userId, data) {
       const [row] = await db
         .insert(jobPosting)
@@ -112,5 +114,5 @@ export function createJobRepository(db: PostgresJsDatabase): JobRepository {
         .returning({ id: jobPosting.id });
       return deleted.length > 0;
     },
-  };
+  });
 }

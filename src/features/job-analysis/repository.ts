@@ -3,6 +3,7 @@ import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { ACTIVE_STATUSES, type AnalysisProvider, type FailureCode } from "./domain/analysis-state";
 import type { GroundedRequirements } from "./domain/requirements";
 import { jobAnalysis } from "./schema";
+import { guardRepository } from "@/lib/db-error";
 
 export type AnalysisRecord = typeof jobAnalysis.$inferSelect;
 
@@ -103,7 +104,8 @@ export interface AnalysisRepository {
 const QUOTA_WINDOW = sql`interval '24 hours'`;
 
 export function createAnalysisRepository(db: PostgresJsDatabase): AnalysisRepository {
-  return {
+  // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
+  return guardRepository({
     async createPendingForUser(userId, jobId, { dailyLimit }) {
       return db.transaction(async (tx) => {
         // Serializes this user's requests for the rest of the transaction. One user owns the
@@ -287,5 +289,5 @@ export function createAnalysisRepository(db: PostgresJsDatabase): AnalysisReposi
         .returning();
       return row ?? null;
     },
-  };
+  });
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { DatabaseError } from "@/lib/db-error";
 import { createLogger } from "@/lib/log";
 import { hashDescription } from "../domain/description-hash";
 import type { GroundedRequirements } from "../domain/requirements";
@@ -180,6 +181,21 @@ describe("requestAnalysis", () => {
       repository: {
         createPendingForUser: vi.fn(async () => {
           throw foreignKeyViolation;
+        }),
+      },
+    });
+    expect(await service.requestAnalysis(ALICE, JOB_ID)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it("still recognises the foreign key violation after the error was sanitized", async () => {
+    const { service, enqueue } = setup({
+      repository: {
+        createPendingForUser: vi.fn(async () => {
+          throw new DatabaseError("23503", "job_analysis_job_id_user_id_fk");
         }),
       },
     });

@@ -38,6 +38,25 @@ describe("session validation", () => {
   });
 });
 
+describe("session lookup database failures", () => {
+  it("does not carry the session token (a query parameter) in the error", async () => {
+    const token = "SESSION-TOKEN-MARKER-5c1e";
+    const { DrizzleQueryError } = await import("drizzle-orm/errors");
+    const { DatabaseError } = await import("@/lib/db-error");
+    const driver = Object.assign(new Error(`connect ECONNREFUSED ${token}`), {
+      code: "ECONNREFUSED",
+    });
+    getSession.mockRejectedValue(
+      new DrizzleQueryError('select * from "session" where "token" = $1', [token], driver),
+    );
+
+    const error = await requireUserFromHeaders(new Headers()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DatabaseError);
+    expect(String((error as Error).stack) + (error as Error).message).not.toContain(token);
+    expect((error as Error).cause).toBeUndefined();
+  });
+});
+
 describe("assertOwned", () => {
   const record = { id: "rec-1", userId: alice.id };
 

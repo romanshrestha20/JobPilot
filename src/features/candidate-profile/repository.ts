@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { candidateProfile } from "./schema";
 import type { ProfileInput } from "./validation";
+import { guardRepository } from "@/lib/db-error";
 
 export type CandidateProfileRecord = typeof candidateProfile.$inferSelect;
 
@@ -15,7 +16,8 @@ export interface ProfileRepository {
 }
 
 export function createProfileRepository(db: PostgresJsDatabase): ProfileRepository {
-  return {
+  // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
+  return guardRepository({
     async findByUserId(userId) {
       const [row] = await db
         .select()
@@ -37,5 +39,5 @@ export function createProfileRepository(db: PostgresJsDatabase): ProfileReposito
         .returning();
       return row;
     },
-  };
+  });
 }

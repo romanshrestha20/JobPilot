@@ -1,3 +1,4 @@
+import { safeErrorCode } from "@/lib/db-error";
 import type { JobHandlerContext, QueueSettings } from "@/lib/queue";
 import type { Logger } from "@/lib/log";
 
@@ -18,6 +19,22 @@ export class RetryDelivery extends Error {
   constructor() {
     super("Analysis will be retried.");
     this.name = "RetryDelivery";
+  }
+}
+
+/**
+ * What the queue sees when the use case throws. pg-boss stores a failed job's error message and
+ * stack in its own table, so the original error (a database error carries SQL parameters, the
+ * failing row and job text) must never reach it. The code is a log-safe label from
+ * `safeErrorCode`: `db_23505`, `unexpected_TypeError`. Throwing still asks the queue to retry,
+ * exactly as before.
+ */
+export class HandlerFailure extends Error {
+  readonly code: string;
+  constructor(code: string) {
+    super(`Analysis handler failed (${code}).`);
+    this.name = "HandlerFailure";
+    this.code = code;
   }
 }
 
@@ -66,7 +83,14 @@ export function createAnalysisWorker(deps: AnalysisWorkerDeps) {
         queueName,
         { concurrency: deps.concurrency ?? 1, pollingIntervalSeconds: 2 },
         async (payload) => {
-          const outcome = await processor.process(payload);
+          let outcome: { kind: string };
+          try {
+            outcome = await processor.process(payload);
+          } catch (error) {
+            const code = safeErrorCode(error);
+            logger.error({ event: "analysis.handler_failed", code });
+            throw new HandlerFailure(code);
+          }
           if (outcome.kind === "retry") throw new RetryDelivery();
         },
       );

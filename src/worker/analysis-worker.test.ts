@@ -1,6 +1,14 @@
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { describe, expect, it, vi } from "vitest";
 import { createLogger } from "@/lib/log";
-import { RetryDelivery, createAnalysisWorker, type WorkerQueuePort } from "./analysis-worker";
+import {
+  HandlerFailure,
+  RetryDelivery,
+  createAnalysisWorker,
+  type WorkerQueuePort,
+} from "./analysis-worker";
+
+const MARKER = "WORKER-LEAK-MARKER-92ab";
 
 const SETTINGS = {
   policy: "short" as const,
@@ -63,12 +71,42 @@ describe("analysis worker", () => {
     await t.worker.stop();
   });
 
-  it("lets an unexpected error reach the queue (which retries) instead of swallowing it", async () => {
+  it("still makes the queue retry an unexpected error, but hands it a message without the original", async () => {
     const t = setup(async () => {
-      throw new Error("db down");
+      throw new Error(`db down ${MARKER}`);
     });
     await t.worker.start();
-    await expect(t.deliver({})).rejects.toThrow("db down");
+    const error = await t.deliver({}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HandlerFailure);
+    expect(error).toMatchObject({ code: "unexpected_Error" });
+    expect((error as Error).message).toBe("Analysis handler failed (unexpected_Error).");
+    expect(String((error as Error).stack)).not.toContain(MARKER);
+    expect((error as Error).cause).toBeUndefined();
+    expect(t.lines.join("")).toContain('"event":"analysis.handler_failed"');
+    expect(t.lines.join("")).not.toContain(MARKER);
+    await t.worker.stop();
+  });
+
+  it("replaces a database error, SQL parameters and failing row included, by its SQLSTATE", async () => {
+    const driver = Object.assign(new Error(`row contains ${MARKER}`), {
+      name: "PostgresError",
+      code: "23514",
+      detail: MARKER,
+    });
+    const t = setup(async () => {
+      throw new DrizzleQueryError('update "job_analysis" set "model" = $1', [MARKER], driver);
+    });
+    await t.worker.start();
+    const error = await t.deliver({}).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(HandlerFailure);
+    expect((error as Error).message).toBe("Analysis handler failed (db_23514).");
+    const everything = [
+      String((error as Error).stack),
+      JSON.stringify(error, Object.getOwnPropertyNames(error)),
+      t.lines.join(""),
+    ].join("\n");
+    expect(everything).not.toContain(MARKER);
+    expect(t.lines.join("")).toContain('"code":"db_23514"');
     await t.worker.stop();
   });
 

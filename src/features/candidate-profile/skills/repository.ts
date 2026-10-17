@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { candidateSkill } from "../schema";
 import { SKILL_LIMITS, type SkillWrite } from "./validation";
+import { guardRepository } from "@/lib/db-error";
 
 export type CandidateSkillRecord = typeof candidateSkill.$inferSelect;
 
@@ -37,7 +38,8 @@ async function lockUserSkills(tx: Transaction, userId: string) {
 }
 
 export function createSkillRepository(db: PostgresJsDatabase): SkillRepository {
-  return {
+  // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
+  return guardRepository({
     async listByUserId(userId) {
       return (
         db
@@ -113,5 +115,5 @@ export function createSkillRepository(db: PostgresJsDatabase): SkillRepository {
         .returning({ id: candidateSkill.id });
       return rows.length > 0;
     },
-  };
+  });
 }

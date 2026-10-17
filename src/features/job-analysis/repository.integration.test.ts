@@ -125,7 +125,7 @@ describe("createPendingForUser", () => {
     const bobsJob = await newJob(bob.id);
     await expect(
       repository.createPendingForUser(alice.id, bobsJob, { dailyLimit: 20 }),
-    ).rejects.toMatchObject({ cause: { code: "23503" } });
+    ).rejects.toMatchObject({ code: "23503" });
     expect(await db.select().from(jobAnalysis).where(eq(jobAnalysis.jobId, bobsJob))).toHaveLength(
       0,
     );

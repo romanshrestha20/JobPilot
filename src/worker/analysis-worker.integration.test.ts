@@ -14,7 +14,8 @@ import { createAnalysisRepository } from "@/features/job-analysis/repository";
 import { jobAnalysis } from "@/features/job-analysis/schema";
 import { createJobTextReader } from "@/features/job-intake/reader";
 import { jobPosting } from "@/features/job-intake/schema";
-import { createWorkerQueue } from "@/lib/queue";
+import { createLogger } from "@/lib/log";
+import { createWorkerQueue, type QueueSettings } from "@/lib/queue";
 import { user } from "@/lib/schema";
 import { assertSafeTestDatabaseUrl } from "@/test/database-guard";
 import { type TestDatabase, connectTestDatabase, createTestUser } from "@/test/integration-db";
@@ -88,7 +89,13 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, tim
   }
 }
 
-function startWorker(extract: (text: string) => Promise<ExtractionResult>) {
+function startWorker(
+  extract: (text: string) => Promise<ExtractionResult>,
+  options: {
+    settings?: QueueSettings;
+    logger?: Parameters<typeof createAnalysisWorker>[0]["logger"];
+  } = {},
+) {
   const poolClient = postgres(url, { max: 4, onnotice: () => {} });
   const poolDb = drizzle(poolClient);
   const repository = createAnalysisRepository(poolDb);
@@ -99,11 +106,11 @@ function startWorker(extract: (text: string) => Promise<ExtractionResult>) {
     schema,
     onError: (error) => errors.push(error),
   });
-  const silent = { info() {}, warn() {}, error() {} };
+  const silent = options.logger ?? { info() {}, warn() {}, error() {} };
   const worker = createAnalysisWorker({
     queue,
     queueName: ANALYSIS_QUEUE_NAME,
-    queueSettings: FAST,
+    queueSettings: options.settings ?? FAST,
     processor: createAnalysisProcessor({
       repository,
       jobs: createJobTextReader(poolDb),
@@ -242,5 +249,138 @@ describe("analysis worker with a real queue", () => {
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     expect(calls).toBe(0);
     expect(await statusOf(run.analysisId)).toMatchObject({ status: "pending", attempts: 0 });
+  });
+});
+
+// What pg-boss keeps about a failed job. The marker stands in for personal data that a database
+// error would carry (the SQL parameters and the failing row).
+const MARKER = "PGBOSS-LEAK-MARKER-61c3d8";
+
+/** The newest pg-boss record for a queue: its state, retry count and stored output as text. */
+async function queueRecord(name: string) {
+  const rows = await admin.unsafe<{ state: string; retry_count: number; output: string | null }[]>(
+    `select state, retry_count, output::text as output from ${schema}.job where name = $1 order by created_on desc limit 1`,
+    [name],
+  );
+  return rows[0];
+}
+
+/** A real database error whose message, parameters and row detail contain the marker. */
+async function realDatabaseError(): Promise<unknown> {
+  const owner = await createTestUser(db, "pgboss-error");
+  createdUsers.push(owner.id);
+  try {
+    await db.insert(jobPosting).values({
+      userId: owner.id,
+      title: "x".repeat(201), // violates the title length CHECK
+      company: "Acme",
+      description: `Confidential ${MARKER}`,
+    });
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected the insert to fail");
+}
+
+describe("what pg-boss persists when a handler throws", () => {
+  it("control: pg-boss stores the message and stack of the raw error it is given", async () => {
+    const queueName = `db-error-control-${randomBytes(3).toString("hex")}`;
+    const queue = createWorkerQueue({
+      connectionString: url,
+      maxConnections: 2,
+      schema,
+      onError: () => {},
+    });
+    cleanups.push(() => queue.stop(5_000));
+    await queue.start();
+    await queue.ensureQueue(queueName, { ...FAST, retryLimit: 0 });
+    await queue.work(queueName, { concurrency: 1, pollingIntervalSeconds: 1 }, async () => {
+      throw await realDatabaseError();
+    });
+    await queue.send(queueName, { n: 1 }, { singletonKey: "control" });
+
+    const record = await until(
+      () => queueRecord(queueName),
+      (r) => r?.state === "failed",
+    );
+    expect(record?.state).toBe("failed");
+    // The reason the worker must hand pg-boss a sanitized error.
+    expect(record?.output).toContain(MARKER);
+  });
+
+  it("a database error inside the use case ends as a sanitized, classified pg-boss failure", async () => {
+    const lines: string[] = [];
+    const { worker, send } = startWorker(
+      // The model name is too long for its CHECK constraint, so `complete` fails in PostgreSQL
+      // with the marker in the bound parameters and in the failing row.
+      async () => ({ ...OK, meta: { ...OK.meta, model: `${MARKER}-`.repeat(40) } }),
+      {
+        settings: { ...FAST, retryLimit: 0 },
+        logger: createLogger((_level, line) => lines.push(line)),
+      },
+    );
+    await worker.start();
+    const run = await newRun();
+    await send.enqueue(run);
+
+    const record = await until(
+      () => queueRecord(ANALYSIS_QUEUE_NAME),
+      (r) => r?.state === "failed" && r.output !== null,
+    );
+    expect(record?.state).toBe("failed");
+    expect(record?.output).toContain("Analysis handler failed (db_23514).");
+    expect(record?.output).not.toContain(MARKER);
+    expect(lines.join("\n")).toContain('"event":"analysis.handler_failed"');
+    expect(lines.join("\n")).toContain('"code":"db_23514"');
+    expect(lines.join("\n")).not.toContain(MARKER);
+    // The run itself stays in `processing` for stale recovery to end, as before.
+    expect(await statusOf(run.analysisId)).toMatchObject({ status: "processing", attempts: 1 });
+  });
+
+  it("a sanitized database failure is still retried by the queue", async () => {
+    const queueName = ANALYSIS_QUEUE_NAME;
+    let calls = 0;
+    const queue = createWorkerQueue({
+      connectionString: url,
+      maxConnections: 2,
+      schema,
+      onError: () => {},
+    });
+    const silent = { info() {}, warn() {}, error() {} };
+    const worker = createAnalysisWorker({
+      queue,
+      queueName,
+      queueSettings: FAST, // two retries, one second apart
+      processor: {
+        async process() {
+          calls += 1;
+          if (calls === 1) throw await realDatabaseError();
+          return { kind: "completed" };
+        },
+      },
+      recovery: { recover: async () => ({}) },
+      logger: silent,
+      recoveryIntervalMs: 3_600_000,
+      shutdownTimeoutMs: 5_000,
+    });
+    cleanups.push(() => worker.stop());
+    await worker.start();
+    await queue.send(
+      queueName,
+      { n: 2 },
+      { singletonKey: `retry-${randomBytes(3).toString("hex")}` },
+    );
+
+    await until(
+      async () => calls,
+      (n) => n >= 2,
+    );
+    expect(calls).toBe(2);
+    const record = await until(
+      () => queueRecord(queueName),
+      (r) => r?.state === "completed",
+    );
+    expect(record?.state).toBe("completed");
+    expect(record?.retry_count).toBe(1);
   });
 });

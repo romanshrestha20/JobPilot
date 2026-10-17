@@ -2,6 +2,8 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { db } from "@/lib/db";
 import { authAdvanced, authRateLimit, resolveTrustedOrigins } from "@/lib/auth-config";
+import { reportAuthError, reportAuthLog } from "@/lib/auth-error";
+import { guardFactory } from "@/lib/db-error";
 import { env } from "@/lib/env";
 import * as schema from "@/lib/schema";
 
@@ -11,10 +13,17 @@ export const auth = betterAuth({
   trustedOrigins: resolveTrustedOrigins(env.BETTER_AUTH_URL, env.BETTER_AUTH_TRUSTED_ORIGINS),
   rateLimit: authRateLimit,
   advanced: authAdvanced,
-  database: drizzleAdapter(db, {
-    provider: "pg",
-    schema,
-  }),
+  // Both replace Better Auth's defaults, which print the error object (SQL parameters included).
+  onAPIError: { onError: (error) => reportAuthError(error) },
+  logger: { log: (level, message, ...args) => reportAuthLog(level, message, args) },
+  // Guarded: a failing query must not reach Better Auth's router, which prints unknown errors
+  // (`# SERVER_ERROR:`) whole, SQL parameters and password hash included.
+  database: guardFactory(
+    drizzleAdapter(db, {
+      provider: "pg",
+      schema,
+    }),
+  ),
   emailAndPassword: {
     enabled: true,
   },
