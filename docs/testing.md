@@ -32,7 +32,8 @@ On failure, traces and screenshots are written to `test-results/` (git-ignored);
 
 ## Long text
 
-Long unbroken text (titles, companies, locations, links, descriptions) is covered by `long text` tests in `e2e/jobs.spec.ts` at 1280px and 375px on the list, detail, edit and failed-form views. They fail on page-level horizontal scroll, on any element that sticks out of the viewport, and on any text element that clips its own content. Streamed content first sits in a hidden container, so these tests wait for `toBeVisible()` before measuring.
+- `e2e/tracking.spec.ts` covers application tracking: notes added (as plain text) and deleted, status history, the applied date filled in by the first move to "applied", saved dates and the follow-up filter, clearing a date, an empty note, search with and without a status filter, literal matching of `%` and markup, a forged job id for notes and dates from another user, and long unbroken notes at 375px and 1280px. `src/features/job-intake/tracking/tracking.integration.test.ts` covers the same rules against PostgreSQL, including simultaneous status changes and note requests.
+  Long unbroken text (titles, companies, locations, links, descriptions) is covered by `long text` tests in `e2e/jobs.spec.ts` at 1280px and 375px on the list, detail, edit and failed-form views. They fail on page-level horizontal scroll, on any element that sticks out of the viewport, and on any text element that clips its own content. Streamed content first sits in a hidden container, so these tests wait for `toBeVisible()` before measuring.
 
 ## AI layer (Phase 2A)
 

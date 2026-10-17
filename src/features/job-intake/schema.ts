@@ -1,6 +1,17 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  date,
+  foreignKey,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "@/lib/schema";
+import { DATE_RANGE, TRACKING_LIMITS } from "./tracking/validation";
 import { JOB_STATUSES } from "./validation";
 
 // Keep in sync with JOB_LIMITS in validation.ts (the CHECK constraints are the last line of defence).
@@ -19,6 +30,10 @@ export const jobPosting = pgTable(
     description: text("description").notNull(),
     // Current application status. Existing and new rows start as "saved".
     status: text("status").notNull().default("saved"),
+    // Application dates (calendar days, no time). `applied_on` is set when the job first moves to
+    // "applied"; both can be edited by the owner.
+    appliedOn: date("applied_on", { mode: "string" }),
+    followUpOn: date("follow_up_on", { mode: "string" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -54,9 +69,87 @@ export const jobPosting = pgTable(
         sql.raw(", "),
       )})`,
     ),
+    // Serves the "follow-up due" filter without scanning jobs that have no follow-up date.
+    index("job_posting_user_id_follow_up_on_idx")
+      .on(table.userId, table.followUpOn)
+      .where(sql`${table.followUpOn} IS NOT NULL`),
+    check(
+      "job_posting_applied_on_range",
+      sql`${table.appliedOn} IS NULL OR ${table.appliedOn} BETWEEN ${sql.raw(`'${DATE_RANGE.min}'`)} AND ${sql.raw(`'${DATE_RANGE.max}'`)}`,
+    ),
+    check(
+      "job_posting_follow_up_on_range",
+      sql`${table.followUpOn} IS NULL OR ${table.followUpOn} BETWEEN ${sql.raw(`'${DATE_RANGE.min}'`)} AND ${sql.raw(`'${DATE_RANGE.max}'`)}`,
+    ),
     check(
       "job_posting_source_url_http",
       sql`${table.sourceUrl} IS NULL OR (char_length(${table.sourceUrl}) <= 2048 AND ${table.sourceUrl} ~* '^https?://')`,
     ),
+  ],
+);
+
+const statusList = sql.join(
+  JOB_STATUSES.map((status) => sql.raw(`'${status}'`)),
+  sql.raw(", "),
+);
+
+/**
+ * A free-text note on one application. Ownership is enforced in SQL: the composite foreign key
+ * ties the note to a posting of the same user, so a note can never be attached to someone else's
+ * job, and deleting the job (or the user) deletes its notes.
+ */
+export const applicationNote = pgTable(
+  "application_note",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "application_note_job_id_user_id_fk",
+      columns: [table.jobId, table.userId],
+      foreignColumns: [jobPosting.id, jobPosting.userId],
+    }).onDelete("cascade"),
+    index("application_note_job_id_created_at_idx").on(table.jobId, table.createdAt.desc()),
+    check(
+      "application_note_body_length",
+      sql`${table.body} ~ '[^[:space:]]' AND char_length(${table.body}) <= ${sql.raw(String(TRACKING_LIMITS.noteBody))}`,
+    ),
+  ],
+);
+
+/**
+ * One change of a job's status, written in the same transaction as the change itself. Append-only
+ * history; same ownership rule as notes.
+ */
+export const applicationEvent = pgTable(
+  "application_event",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    fromStatus: text("from_status").notNull(),
+    toStatus: text("to_status").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "application_event_job_id_user_id_fk",
+      columns: [table.jobId, table.userId],
+      foreignColumns: [jobPosting.id, jobPosting.userId],
+    }).onDelete("cascade"),
+    index("application_event_job_id_created_at_idx").on(table.jobId, table.createdAt.desc()),
+    check(
+      "application_event_statuses_allowed",
+      sql`${table.fromStatus} IN (${statusList}) AND ${table.toStatus} IN (${statusList})`,
+    ),
+    check("application_event_status_changed", sql`${table.fromStatus} <> ${table.toStatus}`),
   ],
 );

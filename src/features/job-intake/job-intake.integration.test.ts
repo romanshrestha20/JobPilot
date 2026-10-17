@@ -350,10 +350,15 @@ describe("application status (real PostgreSQL)", () => {
     const after = await rowById(job.id);
     expect(after.updatedAt.getTime()).toBeGreaterThan(before.updatedAt.getTime());
     expect(after.createdAt.getTime()).toBe(before.createdAt.getTime());
-    expect({ ...after, status: "x", updatedAt: null }).toEqual({
+    // The first move to "applied" also fills in the applied date (see the tracking tests);
+    // nothing else about the job changes.
+    expect(before.appliedOn).toBeNull();
+    expect(after.appliedOn).not.toBeNull();
+    expect({ ...after, status: "x", updatedAt: null, appliedOn: null }).toEqual({
       ...before,
       status: "x",
       updatedAt: null,
+      appliedOn: null,
     });
   });
 
@@ -467,13 +472,17 @@ describe("application status (real PostgreSQL)", () => {
         });
       }
       await createJob(bob, { title: "Bob applied" });
-      await service.updateMyJobStatus(bob, (await service.listMyJobs(bob, 1, "saved")).jobs[0].id, {
-        status: "applied",
-      });
+      await service.updateMyJobStatus(
+        bob,
+        (await service.listMyJobs(bob, 1, { status: "saved" })).jobs[0].id,
+        {
+          status: "applied",
+        },
+      );
     });
 
     it("returns only matching statuses, newest first, and nothing from other users", async () => {
-      const { jobs } = await service.listMyJobs(dana, 1, "applied");
+      const { jobs } = await service.listMyJobs(dana, 1, { status: "applied" });
 
       expect(jobs.length).toBeGreaterThan(0);
       expect(jobs.every((job) => job.status === "applied")).toBe(true);
@@ -497,7 +506,7 @@ describe("application status (real PostgreSQL)", () => {
       let page = 1;
       let hasMore = true;
       while (hasMore) {
-        const result = await service.listMyJobs(dana, page, "applied");
+        const result = await service.listMyJobs(dana, page, { status: "applied" });
         seen.push(...result.jobs.map((job) => job.id));
         hasMore = result.hasMore;
         page += 1;
@@ -508,8 +517,8 @@ describe("application status (real PostgreSQL)", () => {
     });
 
     it("returns an empty page for a status with no jobs and for a page past the end", async () => {
-      expect((await service.listMyJobs(dana, 1, "offered")).jobs).toEqual([]);
-      expect((await service.listMyJobs(dana, 5, "applied")).jobs).toEqual([]);
+      expect((await service.listMyJobs(dana, 1, { status: "offered" })).jobs).toEqual([]);
+      expect((await service.listMyJobs(dana, 5, { status: "applied" })).jobs).toEqual([]);
     });
   });
 });

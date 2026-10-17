@@ -12,6 +12,8 @@ describe("job form helpers", () => {
         sourceUrl: null,
         description: "D\nE",
         status: "saved",
+        appliedOn: null,
+        followUpOn: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       }),

@@ -30,8 +30,8 @@ This snapshot was reconciled with the repository on 2026-10-15 (working tree, in
 | Environment                      | Zod validation (`src/lib/env-schema.ts`, parsed by `src/lib/env.ts`): `DATABASE_URL`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, optional `BETTER_AUTH_TRUSTED_ORIGINS`, `OLLAMA_URL`, `LLM_PROVIDER` (`ollama` or `demo`), `LLM_MODEL`, `LLM_TIMEOUT_MS`, `EMBED_MODEL`. `src/lib/ai` reads all but `EMBED_MODEL`; `LLM_MODEL` is required only for `ollama`, and `demo` is rejected in production. `TEST_DATABASE_URL` is used only by test tooling          |
 | Feature modules                  | `src/features/identity` (server-side `requireUser()` only), `src/features/candidate-profile`, `src/features/job-intake`                                                                                                                                                                                                                                                                                                                                      |
 | Candidate profile                | Implemented: headline, summary, location (free text), years of experience, languages, work modes, with the `/profile` page, plus owner-scoped candidate skills (name, level, years, evidence; at most 50 per user). The versioned skill dictionary is not built, so skills are compared by a lowercase key only                                                                                                                                              |
-| Job intake                       | Implemented: create, list (paginated, status filter), detail, edit and delete of user-owned job postings, plus the current application status (`saved`, `applied`, `interviewing`, `offered`, `rejected`, `withdrawn`)                                                                                                                                                                                                                                       |
-| Application tracking             | Only the current status on `job_posting`. No `application` table, notes, deadlines or status history                                                                                                                                                                                                                                                                                                                                                         |
+| Job intake                       | Implemented: create, list (paginated; status, follow-up-due and title/company search filters), detail, edit and delete of user-owned job postings, plus the current application status (`saved`, `applied`, `interviewing`, `offered`, `rejected`, `withdrawn`)                                                                                                                                                                                              |
+| Application tracking             | Implemented inside `job-intake` (migration `0011`): applied and follow-up dates on `job_posting`, notes (`application_note`, capped at 100 per job) and a status history (`application_event`, written in the same transaction as the status change). No separate `application` table; no reminders or notifications                                                                                                                                         |
 | AI gateway and extraction        | Implemented (`src/lib/ai/`, `src/features/job-analysis/`, `src/worker/`, `src/features/job-matching/`): extraction runs in the pg-boss worker, and `match-v1` scoring against the user's own profile is computed on read in the job page. Real-model validation is outstanding. Design: `docs/ai-architecture.md`                                                                                                                                            |
 | Background processing            | Queue wrapper (`src/lib/queue.ts`), worker process (`src/worker/`, `pnpm worker`) and `processAnalysis` exist; nothing in the web app enqueues yet. Decision: `docs/decisions/0001-pg-boss.md`                                                                                                                                                                                                                                                               |
 | CV/document storage              | Not implemented                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -113,7 +113,7 @@ Initial feature ownership:
 - `job-intake` (implemented in `src/features/job-intake/`; this is the `jobs` module under its actual name): manually entered job descriptions, editing, deletion and the current application status. Jobs are private to one user: there is no sharing or cross-user deduplication.
 - `matching` (planned as `job-analysis`, see `docs/ai-architecture.md`): requirement extraction, grounding, score calculation and match breakdown. It combines what this document earlier split between `jobs` (requirements) and `matching` (score) because they share one versioned lifecycle. Confirm this refinement before implementation.
 - `documents`: uploaded CV metadata and extraction results.
-- `applications` (planned): notes, deadlines and status history. The current status already lives on `job_posting` in `job-intake`; decide whether it moves when `applications` is built.
+- `applications`: built inside `job-intake` (`tracking/`), because the status it records already lives on `job_posting`. Notes, dates and status history; see the `job-intake` module below. Reminders, e-mail and calendar integration are not built.
 
 #### `candidate-profile` module
 
@@ -133,7 +133,8 @@ Initial feature ownership:
 - `schema.ts`: the `job_posting` table (`user_id` `NOT NULL` with `ON DELETE CASCADE`, length, non-blank and `http(s)` URL CHECK constraints, and a status CHECK). Timestamps are `timestamptz`.
 - `validation.ts`: strict Zod input schema (unknown keys and any client-supplied `id`, `userId`, timestamps or status are rejected), the status list `JOB_STATUSES`, and the DTO types.
 - `repository.ts`: `JobRepository` port. Every operation takes the owner's user id and puts it in the SQL `WHERE` clause; there is no lookup, update or delete by job id alone.
-- `service.ts`: create, list (paginated, optional status filter), get, update, change status, and delete. Missing, malformed and foreign ids are indistinguishable.
+- `tracking/`: application tracking. `repository.ts` (notes, history, dates; same owner-in-SQL rule), `service.ts`, `validation.ts` (strict schemas, date and note rules), `actions.ts`, `form.ts`, `ui/` (dates form, notes, status history). Notes and events carry a composite foreign key `(job_id, user_id)` to `job_posting`, so neither can point at another user's job, and both are deleted with the job or the user.
+- `service.ts`: create, list (paginated; optional status, follow-up-due and search filters), get, update, change status (recorded in the history; the first move to "applied" fills in the applied date), and delete. Missing, malformed and foreign ids are indistinguishable.
 - `actions.ts`, `form.ts`, `ui/`: Server Actions and forms behind `/jobs`, `/jobs/new`, `/jobs/[id]` and `/jobs/[id]/edit`. Editing and status changes are separate actions, so an edit cannot reset the status.
 - `index.ts`: server-only composition root and public exports.
 
@@ -195,19 +196,19 @@ PostgreSQL is the source of truth. Drizzle defines schema and generates migratio
 
 ### Planned MVP entities
 
-| Entity                  | Purpose                                                         |
-| ----------------------- | --------------------------------------------------------------- |
-| `candidate_profile`     | Headline, experience, languages, location, and work preferences |
-| `candidate_skill`       | Candidate skills, level, years, and evidence                    |
-| `skill` / `skill_alias` | Canonical skill names and aliases                               |
-| `job`                   | User-owned pasted job description and source metadata           |
-| `job_requirement`       | Validated structured requirements extracted from a job          |
-| `match_result`          | Score, breakdown, version, and explanation                      |
-| `document`              | File metadata, storage provider/key, type, size, and checksum   |
-| `application`           | Job relationship, status, applied date, and deadline            |
-| `application_note`      | Notes and status history                                        |
+| Entity                  | Purpose                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `candidate_profile`     | Headline, experience, languages, location, and work preferences              |
+| `candidate_skill`       | Candidate skills, level, years, and evidence                                 |
+| `skill` / `skill_alias` | Canonical skill names and aliases                                            |
+| `job`                   | User-owned pasted job description and source metadata                        |
+| `job_requirement`       | Validated structured requirements extracted from a job                       |
+| `match_result`          | Score, breakdown, version, and explanation                                   |
+| `document`              | File metadata, storage provider/key, type, size, and checksum                |
+| `application`           | Job relationship, status, applied date, and deadline                         |
+| `application_note`      | Notes (implemented, migration `0011`); status history is `application_event` |
 
-Implemented tables: `candidate_profile` (migration `0002`), `candidate_skill` (migration `0006`) and `job_posting` (migrations `0003` to `0005`, the `job` entity under its actual name). Jobs are private to one user; there is no sharing or deduplication. The others are planned. For job analysis, `docs/ai-architecture.md` proposes a `job_analysis` table (holding the extracted requirements as validated JSON) instead of separate `job_requirement` and `match_result` tables, with the score computed from the current profile when read; those deviations from the list above are open decisions until confirmed.
+Implemented tables: `candidate_profile` (migration `0002`), `candidate_skill` (migration `0006`), `application_note` and `application_event` (migration `0011`) and `job_posting` (migrations `0003` to `0005`, plus the dates in `0011`; the `job` entity under its actual name). Jobs are private to one user; there is no sharing or deduplication. The others are planned. For job analysis, `docs/ai-architecture.md` proposes a `job_analysis` table (holding the extracted requirements as validated JSON) instead of separate `job_requirement` and `match_result` tables, with the score computed from the current profile when read; those deviations from the list above are open decisions until confirmed.
 
 ### Database rules
 

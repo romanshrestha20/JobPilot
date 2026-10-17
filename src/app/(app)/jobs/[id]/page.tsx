@@ -7,7 +7,16 @@ import { PageShell } from "@/components/layout/page-shell";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { DeleteJobForm, JobStatusBadge, JobStatusForm, getMyJob } from "@/features/job-intake";
+import {
+  DeleteJobForm,
+  JobStatusBadge,
+  JobStatusForm,
+  NotesSection,
+  StatusHistory,
+  TrackingDatesForm,
+  getMyJob,
+  getMyJobTracking,
+} from "@/features/job-intake";
 import { requireUser } from "@/features/identity/server";
 import { linkClass } from "@/components/ui/link";
 import { AnalysisPanel } from "./_analysis/analysis-panel";
@@ -37,6 +46,7 @@ async function JobContent({ params, searchParams }: Props) {
   // Scoped to the signed-in user in SQL; a missing and a foreign job are both a plain 404.
   const job = await getMyJob(user, id);
   if (!job) notFound();
+  const tracking = await getMyJobTracking(user, job.id);
 
   return (
     <>
@@ -57,60 +67,88 @@ async function JobContent({ params, searchParams }: Props) {
       )}
       {/* One column up to xl; from xl the job sits beside its analysis and match. */}
       <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:items-start">
-        <Card>
-          <CardContent className="flex flex-col gap-6">
-            <section aria-labelledby="status-heading" className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 id="status-heading" className="text-h2">
-                  Application status
+        <div className="flex min-w-0 flex-col gap-6">
+          <Card>
+            <CardContent className="flex flex-col gap-6">
+              <section aria-labelledby="status-heading" className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 id="status-heading" className="text-h2">
+                    Application status
+                  </h2>
+                  <JobStatusBadge status={job.status} />
+                </div>
+                <JobStatusForm jobId={job.id} status={job.status} />
+              </section>
+              <dl className="grid gap-2 text-body sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4">
+                <dt className="text-muted-foreground">Saved</dt>
+                <dd>
+                  {job.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}
+                </dd>
+                {job.updatedAt.getTime() - job.createdAt.getTime() > 1000 ? (
+                  <>
+                    <dt className="text-muted-foreground">Updated</dt>
+                    <dd>
+                      {job.updatedAt.toLocaleString("en", {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </dd>
+                  </>
+                ) : null}
+                {job.sourceUrl ? (
+                  <>
+                    <dt className="text-muted-foreground">Original posting</dt>
+                    <dd className="wrap-anywhere">
+                      <a
+                        href={job.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className={linkClass}
+                      >
+                        {job.sourceUrl}
+                      </a>
+                    </dd>
+                  </>
+                ) : null}
+              </dl>
+              <section aria-labelledby="description-heading" className="flex flex-col gap-3">
+                <h2 id="description-heading" className="text-h2">
+                  Description
                 </h2>
-                <JobStatusBadge status={job.status} />
-              </div>
-              <JobStatusForm jobId={job.id} status={job.status} />
-            </section>
-            <dl className="grid gap-2 text-body sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-x-4">
-              <dt className="text-muted-foreground">Saved</dt>
-              <dd>
-                {job.createdAt.toLocaleString("en", { dateStyle: "medium", timeStyle: "short" })}
-              </dd>
-              {job.updatedAt.getTime() - job.createdAt.getTime() > 1000 ? (
-                <>
-                  <dt className="text-muted-foreground">Updated</dt>
-                  <dd>
-                    {job.updatedAt.toLocaleString("en", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                  </dd>
-                </>
-              ) : null}
-              {job.sourceUrl ? (
-                <>
-                  <dt className="text-muted-foreground">Original posting</dt>
-                  <dd className="wrap-anywhere">
-                    <a
-                      href={job.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                      className={linkClass}
-                    >
-                      {job.sourceUrl}
-                    </a>
-                  </dd>
-                </>
-              ) : null}
-            </dl>
-            <section aria-labelledby="description-heading" className="flex flex-col gap-3">
-              <h2 id="description-heading" className="text-h2">
-                Description
-              </h2>
-              {/* Untrusted text: rendered as plain text (React escapes it), never as HTML. */}
-              <p className="whitespace-pre-wrap wrap-anywhere text-body leading-7">
-                {job.description}
-              </p>
-            </section>
-          </CardContent>
-        </Card>
+                {/* Untrusted text: rendered as plain text (React escapes it), never as HTML. */}
+                <p className="whitespace-pre-wrap wrap-anywhere text-body leading-7">
+                  {job.description}
+                </p>
+              </section>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent className="flex flex-col gap-6">
+              <section aria-labelledby="tracking-heading" className="flex flex-col gap-3">
+                <h2 id="tracking-heading" className="text-h2">
+                  Dates
+                </h2>
+                <TrackingDatesForm
+                  jobId={job.id}
+                  appliedOn={job.appliedOn}
+                  followUpOn={job.followUpOn}
+                />
+              </section>
+              <section aria-labelledby="notes-heading" className="flex flex-col gap-3">
+                <h2 id="notes-heading" className="text-h2">
+                  Notes
+                </h2>
+                <NotesSection jobId={job.id} notes={tracking.notes} />
+              </section>
+              <section aria-labelledby="history-heading" className="flex flex-col gap-3">
+                <h2 id="history-heading" className="text-h2">
+                  Status history
+                </h2>
+                <StatusHistory history={tracking.history} />
+              </section>
+            </CardContent>
+          </Card>
+        </div>
         <div className="flex min-w-0 flex-col gap-6">
           <Card>
             <CardContent>

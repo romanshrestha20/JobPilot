@@ -13,6 +13,8 @@ const record = (overrides: Partial<JobRecord> = {}): JobRecord => ({
   sourceUrl: null,
   description: "Do things.",
   status: "saved",
+  appliedOn: null,
+  followUpOn: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"),
   ...overrides,
@@ -77,6 +79,8 @@ describe("job service", () => {
       location: null,
       sourceUrl: null,
       status: "saved" as const,
+      appliedOn: null,
+      followUpOn: null,
       createdAt: new Date(),
     }));
     repo.listForUser.mockResolvedValueOnce(rows);
@@ -281,19 +285,37 @@ describe("job service: status", () => {
 
   it("passes the status filter to the repository and reports it back", async () => {
     const repo = fakeRepository();
-    const page = await createJobService(repo).listMyJobs(alice, 2, "applied");
+    const page = await createJobService(repo).listMyJobs(alice, 2, { status: "applied" });
 
     expect(repo.listForUser).toHaveBeenCalledWith("user-alice", {
       limit: JOBS_PAGE_SIZE + 1,
       offset: JOBS_PAGE_SIZE,
       status: "applied",
     });
-    expect(page).toMatchObject({ page: 2, status: "applied" });
+    expect(page).toMatchObject({ page: 2, filter: { status: "applied" } });
+  });
+
+  it("passes the follow-up and search filters on unchanged", async () => {
+    const repo = fakeRepository();
+    await createJobService(repo).listMyJobs(alice, 1, { followUp: "due", query: "acme" });
+    expect(repo.listForUser).toHaveBeenCalledWith(
+      "user-alice",
+      expect.objectContaining({ followUp: "due", query: "acme" }),
+    );
+  });
+
+  it("returns the application dates and never the owner", async () => {
+    const repo = fakeRepository(record({ appliedOn: "2026-03-01", followUpOn: "2026-03-15" }));
+    const job = await createJobService(repo).getMyJob(alice, ID);
+    expect(job).toMatchObject({ appliedOn: "2026-03-01", followUpOn: "2026-03-15" });
+    expect(job).not.toHaveProperty("userId");
   });
 
   it("lists every status when no filter is given", async () => {
     const repo = fakeRepository();
     await createJobService(repo).listMyJobs(alice, 1);
     expect(repo.listForUser.mock.calls[0][1].status).toBeUndefined();
+    expect(repo.listForUser.mock.calls[0][1].followUp).toBeUndefined();
+    expect(repo.listForUser.mock.calls[0][1].query).toBeUndefined();
   });
 });

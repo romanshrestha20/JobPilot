@@ -1,5 +1,5 @@
 import type { ZodError } from "zod";
-import type { JobRecord, JobRepository } from "./repository";
+import type { JobListFilter, JobRecord, JobRepository } from "./repository";
 import {
   type JobDto,
   type JobStatus,
@@ -25,7 +25,8 @@ export type JobsPage = {
   jobs: JobSummaryDto[];
   page: number;
   hasMore: boolean;
-  status?: JobStatus;
+  /** The filter the list was produced with. */
+  filter: JobListFilter;
 };
 
 function toDto(record: JobRecord): JobDto {
@@ -37,6 +38,8 @@ function toDto(record: JobRecord): JobDto {
     sourceUrl: record.sourceUrl,
     description: record.description,
     status: record.status as JobStatus,
+    appliedOn: record.appliedOn,
+    followUpOn: record.followUpOn,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -63,17 +66,21 @@ export function createJobService(repository: JobRepository) {
       return { ok: true, job: toDto(record) };
     },
 
-    async listMyJobs(user: { id: string }, page = 1, status?: JobStatus): Promise<JobsPage> {
+    async listMyJobs(
+      user: { id: string },
+      page = 1,
+      filter: JobListFilter = {},
+    ): Promise<JobsPage> {
       const safePage = Number.isInteger(page) && page >= 1 ? page : 1;
       // Fetch one extra row to learn whether a next page exists without a count query.
       const rows = await repository.listForUser(user.id, {
         limit: JOBS_PAGE_SIZE + 1,
         offset: (safePage - 1) * JOBS_PAGE_SIZE,
-        status,
+        ...filter,
       });
       return {
         jobs: rows.slice(0, JOBS_PAGE_SIZE) as JobSummaryDto[],
-        status,
+        filter,
         page: safePage,
         hasMore: rows.length > JOBS_PAGE_SIZE,
       };

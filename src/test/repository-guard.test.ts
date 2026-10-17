@@ -22,6 +22,7 @@ const REPOSITORY_MODULES = [
   "features/job-analysis/repository.ts",
   "features/job-intake/reader.ts",
   "features/job-intake/repository.ts",
+  "features/job-intake/tracking/repository.ts",
 ];
 
 /** Static imports, so the bundler resolves them. Keep in step with REPOSITORY_MODULES. */
@@ -33,6 +34,8 @@ const LOAD: Record<string, () => Promise<Record<string, unknown>>> = {
   "features/job-analysis/repository.ts": () => import("@/features/job-analysis/repository"),
   "features/job-intake/reader.ts": () => import("@/features/job-intake/reader"),
   "features/job-intake/repository.ts": () => import("@/features/job-intake/repository"),
+  "features/job-intake/tracking/repository.ts": () =>
+    import("@/features/job-intake/tracking/repository"),
 };
 
 /** Modules that only bind the database to repositories or to a library that needs it. */

@@ -2,9 +2,16 @@ import "server-only";
 import { db } from "@/lib/db";
 import { createJobRepository } from "./repository";
 import { createJobService } from "./service";
+import { createTrackingRepository } from "./tracking/repository";
+import { createTrackingService } from "./tracking/service";
 
 // Composition root: the only place the concrete database is bound to the use cases.
-const service = createJobService(createJobRepository(db));
+const jobRepository = createJobRepository(db);
+const service = createJobService(jobRepository);
+const tracking = createTrackingService(
+  createTrackingRepository(db),
+  async (userId, jobId) => (await jobRepository.findForUser(userId, jobId)) !== null,
+);
 
 export const createMyJob = service.createMyJob;
 export const listMyJobs = service.listMyJobs;
@@ -13,11 +20,23 @@ export const updateMyJob = service.updateMyJob;
 export const updateMyJobStatus = service.updateMyJobStatus;
 export const deleteMyJob = service.deleteMyJob;
 
+export const getMyJobTracking = tracking.getTracking;
+export const addMyJobNote = tracking.addNote;
+export const deleteMyJobNote = tracking.deleteNote;
+export const updateMyJobDates = tracking.updateDates;
+
 export { JOBS_PAGE_SIZE, parsePage } from "./service";
 export type { CreateJobResult, JobsPage, UpdateJobResult, UpdateJobStatusResult } from "./service";
 export { toJobFormValues } from "./form";
 export type { JobFormState, JobFormValues, JobStatusFormState } from "./form";
+export type { JobListFilter } from "./repository";
 export type { JobDto, JobStatus, JobSummaryDto } from "./validation";
+export type { AddNoteResult, UpdateDatesResult } from "./tracking/service";
+export type { NoteDto, StatusChangeDto, TrackingDto } from "./tracking/validation";
+export { parseFollowUpFilter, parseSearchQuery, TRACKING_LIMITS } from "./tracking/validation";
+export { StatusHistory } from "./tracking/ui/status-history";
+export { TrackingDatesForm } from "./tracking/ui/dates-form";
+export { NotesSection } from "./tracking/ui/notes-section";
 export { JOB_LIMITS, JOB_STATUSES, JOB_STATUS_LABELS, parseJobStatus } from "./validation";
 export { DeleteJobForm } from "./ui/delete-job-form";
 export { JobForm } from "./ui/job-form";

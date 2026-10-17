@@ -96,7 +96,7 @@ export type JobInput = z.output<typeof jobInputSchema>;
 export const jobIdSchema = z.uuid();
 
 /**
- * Application status of a saved job (current status only; no history yet). The database repeats
+ * Application status of a saved job (the current status; changes are recorded in `application_event`). The database repeats
  * this list as a CHECK constraint, built from this constant in schema.ts.
  */
 export const JOB_STATUSES = [
@@ -140,6 +140,9 @@ export type JobDto = {
   sourceUrl: string | null;
   description: string;
   status: JobStatus;
+  /** Calendar days as `YYYY-MM-DD`; null when not set. */
+  appliedOn: string | null;
+  followUpOn: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
