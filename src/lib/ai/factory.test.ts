@@ -24,13 +24,21 @@ describe("provider factory", () => {
     expect(await provider.generateStructured(request)).toEqual({ echoed: "the job text" });
   });
 
-  it("refuses the demo provider in production", () => {
-    expect(() =>
+  it("builds the demo provider for an explicit development environment", () => {
+    expect(
       createProviderFromConfig(
-        { provider: "demo", ollamaUrl: "", nodeEnv: "production" },
+        { provider: "demo", ollamaUrl: "", nodeEnv: "development" },
         handlers,
-      ),
-    ).toThrow(/not allowed in production/);
+      ).name,
+    ).toBe("demo");
+  });
+
+  it("refuses the demo provider in production, when unset and for unknown values", () => {
+    for (const nodeEnv of ["production", undefined, "", "staging", "Production"]) {
+      expect(() =>
+        createProviderFromConfig({ provider: "demo", ollamaUrl: "", nodeEnv }, handlers),
+      ).toThrow(/only allowed when NODE_ENV/);
+    }
   });
 
   it("requires a model for ollama and never falls back to demo", () => {

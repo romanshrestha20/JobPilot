@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEMO_PROVIDER_REFUSAL, isDemoProviderAllowed } from "./ai/demo-policy";
 
 // An unset and a blank variable mean the same thing for optional settings.
 const blankToUndefined = (value: unknown) =>
@@ -10,7 +11,8 @@ const blankToUndefined = (value: unknown) =>
  */
 export const envSchema = z
   .object({
-    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    // Deliberately no default: whether NODE_ENV was set at all matters to the demo-provider rule.
+    NODE_ENV: z.enum(["development", "test", "production"]).optional(),
     DATABASE_URL: z.url(),
     BETTER_AUTH_URL: z.url(),
     BETTER_AUTH_SECRET: z.string().min(32),
@@ -32,12 +34,13 @@ export const envSchema = z
         message: "LLM_MODEL is required when LLM_PROVIDER=ollama.",
       });
     }
-    // Demo output is not model output. There is deliberately no override for production.
-    if (value.LLM_PROVIDER === "demo" && value.NODE_ENV === "production") {
+    // Demo output is not model output. Allowed only for an explicit development or test
+    // environment, with no override: unset, `production` and anything else are refused.
+    if (value.LLM_PROVIDER === "demo" && !isDemoProviderAllowed(value.NODE_ENV)) {
       ctx.addIssue({
         code: "custom",
         path: ["LLM_PROVIDER"],
-        message: "LLM_PROVIDER=demo is not allowed when NODE_ENV=production.",
+        message: DEMO_PROVIDER_REFUSAL,
       });
     }
   });

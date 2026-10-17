@@ -6,6 +6,7 @@
  * Feature code imports `server-only`, so the process runs with the `react-server` condition
  * (see the `worker` script) and reads `.env` itself because Next.js is not loading it.
  */
+import "./preflight";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import {

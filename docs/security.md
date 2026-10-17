@@ -145,7 +145,7 @@ Drizzle builds its error message from the SQL and every bound parameter (`Failed
 
 - A timeout, outage, missing model or unusable response ends the analysis as `failed` with a code. The UI shows a plain message and offers Retry where retrying can help.
 - **No silent fallback.** If the configured provider fails, the system never substitutes the `demo` provider or a partial result.
-- Output from the `demo` provider is labelled "Demo extraction (no AI model)". `demo` is rejected when `NODE_ENV=production`, with no override.
+- Output from the `demo` provider is labelled "Demo extraction (no AI model)". `demo` is allowed only when `NODE_ENV` is explicitly `development` or `test` (unset, `production` and any other value are refused), with no override.
 - Failures do not expose stack traces, SQL, endpoints or provider messages to the browser.
 - A stopped worker leaves analyses `pending`; the UI says an analysis is waiting rather than pretending to progress.
 
@@ -168,7 +168,7 @@ Implemented and unit-tested (`src/lib/ai/`, `src/features/job-analysis/`, `src/l
 - **No model capabilities.** The provider call sends messages and a JSON Schema and receives text. No tools, URLs, code or SQL are offered or executed; redirects are refused.
 - **Data minimization.** `extractRequirements(gateway, jobText)` takes the job text only. A test asserts that no profile or skill data reaches the provider, and an import-boundary test asserts that the AI layer and `job-analysis` import no candidate-profile, identity, database or queue code.
 - **Log redaction.** The logger writes allowlisted fields only (event, code, duration, provider, model, prompt version, opaque ids, counters) and drops everything else, including any exception. The gateway logs event, code, provider, model and duration.
-- **Configuration.** `LLM_PROVIDER=demo` is rejected when `NODE_ENV=production`; `ollama` requires `LLM_MODEL`.
+- **Configuration.** `LLM_PROVIDER=demo` is accepted only when `NODE_ENV` is explicitly `development` or `test`; an unset `NODE_ENV` is refused too, because the worker (`tsx`) does not set it. The worker checks this first (`src/worker/preflight.ts`) and exits with `worker.invalid_configuration` before it touches the database or queue. `ollama` requires `LLM_MODEL`.
 
 Limitations, stated plainly:
 

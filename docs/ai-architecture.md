@@ -74,7 +74,7 @@ Rules for `demo`:
 
 - Results carry `provider = "demo"` and the UI labels them "Demo extraction (no AI model)". A demo result must never be presented as model output.
 - There is **no automatic fallback** from `ollama` to `demo`. If Ollama is down, the analysis fails visibly (section 10.4). Silently substituting demo output would look like a real analysis.
-- Whether `demo` should be rejected when `NODE_ENV=production` is an open decision (section 13).
+- `demo` is refused unless `NODE_ENV` is explicitly `development` or `test` (decided, section 13). The worker does not get `NODE_ENV` from `tsx`, so run a demo worker as `NODE_ENV=development pnpm worker`.
 
 ### 4.2 Gateway errors
 
@@ -98,9 +98,9 @@ Provider error bodies are never shown to users or stored; only the code is.
 | Provider contract and typed errors (`provider_unavailable`, `model_unavailable`, `timeout`, `invalid_output`, `too_long`)                                        | `src/lib/ai/types.ts`, `errors.ts`                                    |
 | Gateway: input limit, timeout (also for providers that ignore the signal), Zod validation, no retry, no repair, no fallback                                      | `src/lib/ai/gateway.ts`                                               |
 | Ollama provider (`/api/chat`, `stream: false`, temperature 0, `num_ctx` 8192, `format` from `z.toJSONSchema`, response cap 64 000 characters, redirects refused) | `src/lib/ai/ollama-provider.ts`                                       |
-| Demo provider and provider factory (refuses demo in production, never substitutes a provider)                                                                    | `demo-provider.ts`, `factory.ts`                                      |
+| Demo provider and provider factory (refuses demo outside explicit development and test, never substitutes a provider)                                            | `demo-provider.ts`, `factory.ts`                                      |
 | Server-only composition root                                                                                                                                     | `src/lib/ai/index.ts`                                                 |
-| Environment rules (`LLM_MODEL` only for ollama, demo rejected in production, `LLM_TIMEOUT_MS`)                                                                   | `src/lib/env-schema.ts` (`env.ts` parses with it)                     |
+| Environment rules (`LLM_MODEL` only for ollama, demo only for explicit development or test, `LLM_TIMEOUT_MS`)                                                    | `src/lib/env-schema.ts` (`env.ts` parses with it)                     |
 | Allowlist logger                                                                                                                                                 | `src/lib/log.ts`                                                      |
 | `JobRequirements` v1 schema, starter dictionary `skills-v1` (about 45 skills), prompt with a text-derived boundary, grounding, demo extractor                    | `src/features/job-analysis/domain/`                                   |
 | `extractRequirements(gateway, jobText)`                                                                                                                          | `src/features/job-analysis/application/extract.ts`                    |
@@ -440,7 +440,7 @@ A provider outage or timeout never produces a fabricated or partial analysis. Th
 
 ### 10.5 Running the worker
 
-A separate long-running process: `pnpm worker` (`tsx --conditions=react-server --env-file-if-exists=.env src/worker/index.ts`). The first start installs pg-boss's own `pgboss` schema in the database named by `DATABASE_URL`, so do not start it against a database that should not get it. Because feature code imports `server-only`, the worker must run with the `react-server` condition (verified: `tsx --conditions=react-server` loads `server-only`; plain `tsx` throws). It must stop gracefully on SIGTERM. Local development needs the web server and the worker; Playwright and CI start the worker too, with `LLM_PROVIDER=demo`.
+A separate long-running process: `pnpm worker` (`tsx --conditions=react-server --env-file-if-exists=.env src/worker/index.ts`). The first start installs pg-boss's own `pgboss` schema in the database named by `DATABASE_URL`, so do not start it against a database that should not get it. Because feature code imports `server-only`, the worker must run with the `react-server` condition (verified: `tsx --conditions=react-server` loads `server-only`; plain `tsx` throws). It must stop gracefully on SIGTERM. Local development needs the web server and the worker; Playwright starts the worker too, with `LLM_PROVIDER=demo` and `NODE_ENV=test`. A worker with `LLM_PROVIDER=demo` and no explicit development or test `NODE_ENV` exits at startup (`worker.invalid_configuration`).
 
 ## 11. UI states (job detail page)
 
@@ -478,7 +478,7 @@ Unit tests for deterministic rules must never call a live model (`AGENTS.md`).
 2. ~~Compute the score on read (proposed) or persist a `match_result` row for history.~~ Decided and implemented: computed on read, never persisted (`src/features/job-matching/`). Still open: persisting history if score changes over time need to be shown.
 3. Accept `pg-boss` and a separate worker process (proposed; see the ADR).
 4. Whether profile data may ever be sent to a model (proposed: no, in this MVP). The match path is enforced local-only by tests: a byte-identical model request with and without a profile, and import-boundary tests.
-5. ~~Whether `LLM_PROVIDER=demo` is allowed in production.~~ Decided: rejected, no override.
+5. ~~Whether `LLM_PROVIDER=demo` is allowed in production.~~ Decided: allowed only when `NODE_ENV` is explicitly `development` or `test`; unset, `production` and other values are rejected, no override.
 6. ~~Module name.~~ Decided: `job-analysis` for extraction; matching and scoring come later. Still open: whether `job_requirement` and `match_result` are folded into one `job_analysis` table as proposed.
 7. ~~Starter dictionary.~~ Decided: small, explicit and versioned (`skills-v1`). Still open: who maintains it and when it moves to tables.
 8. ~~Per-user rate limits.~~ Decided: one active run per job, and a cap of 20 runs per user in a **rolling 24-hour window** (not a calendar day, so there is no midnight reset). A run counts when its `created_at` is within the last 24 hours, whatever its status, except runs that failed with `enqueue_failed`, which never started. The check and the insert run under a per-user advisory lock.

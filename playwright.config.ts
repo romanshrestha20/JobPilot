@@ -82,6 +82,8 @@ export default defineConfig({
         BETTER_AUTH_SECRET:
           process.env.BETTER_AUTH_SECRET || "e2e-only-secret-not-used-outside-tests-0123456789",
         LLM_PROVIDER: "demo",
+        // The demo provider needs an explicit development or test environment.
+        NODE_ENV: "test",
       },
     },
   ],

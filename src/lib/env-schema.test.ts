@@ -33,13 +33,25 @@ describe("AI environment rules", () => {
     }
   });
 
+  it("rejects the demo provider unless NODE_ENV is explicitly development or test", () => {
+    // Unset, blank and unknown values are refused, not treated as development.
+    expect(() => parseEnv({ ...base, LLM_PROVIDER: "demo" })).toThrow(/explicitly set/);
+    for (const NODE_ENV of ["", "staging", "prod", "Production", "PRODUCTION", " development"]) {
+      expect(() => parseEnv({ ...base, NODE_ENV, LLM_PROVIDER: "demo" })).toThrow();
+    }
+  });
+
+  it("still accepts the ollama provider when NODE_ENV is unset", () => {
+    expect(parseEnv({ ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" }).NODE_ENV).toBeUndefined();
+  });
+
   it("rejects the demo provider in production, with or without a model", () => {
     expect(() => parseEnv({ ...base, NODE_ENV: "production", LLM_PROVIDER: "demo" })).toThrow(
-      /demo is not allowed/,
+      /only allowed when NODE_ENV/,
     );
     expect(() =>
       parseEnv({ ...base, NODE_ENV: "production", LLM_PROVIDER: "demo", LLM_MODEL: "x" }),
-    ).toThrow(/demo is not allowed/);
+    ).toThrow(/only allowed when NODE_ENV/);
   });
 
   it("has no override that lets demo run in production", () => {
@@ -51,7 +63,7 @@ describe("AI environment rules", () => {
         ALLOW_DEMO_IN_PRODUCTION: "true",
         LLM_ALLOW_DEMO: "1",
       }),
-    ).toThrow(/demo is not allowed/);
+    ).toThrow(/only allowed when NODE_ENV/);
   });
 
   it("allows ollama in production", () => {
@@ -62,7 +74,7 @@ describe("AI environment rules", () => {
   });
 
   it("validates LLM_TIMEOUT_MS: default 60000, bounded, integer", () => {
-    const ok = { ...base, LLM_PROVIDER: "demo" };
+    const ok = { ...base, NODE_ENV: "test", LLM_PROVIDER: "demo" };
     expect(parseEnv(ok).LLM_TIMEOUT_MS).toBe(60_000);
     expect(parseEnv({ ...ok, LLM_TIMEOUT_MS: "5000" }).LLM_TIMEOUT_MS).toBe(5_000);
     for (const bad of ["999", "300001", "abc", "1500.5", "-1", "0"]) {
@@ -71,7 +83,7 @@ describe("AI environment rules", () => {
   });
 
   it("keeps the unrelated rules", () => {
-    const ok = { ...base, LLM_PROVIDER: "demo" };
+    const ok = { ...base, NODE_ENV: "test", LLM_PROVIDER: "demo" };
     expect(() => parseEnv({ ...ok, BETTER_AUTH_SECRET: "short" })).toThrow();
     expect(() => parseEnv({ ...ok, DATABASE_URL: "not a url" })).toThrow();
     expect(() => parseEnv({ ...ok, LLM_PROVIDER: "openai" })).toThrow();
