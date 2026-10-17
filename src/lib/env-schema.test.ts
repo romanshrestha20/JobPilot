@@ -91,3 +91,42 @@ describe("AI environment rules", () => {
     expect(parseEnv(ok).EMBED_MODEL).toBe("bge-m3");
   });
 });
+
+describe("AUTH_TRUSTED_PROXIES", () => {
+  const ok = { ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" };
+
+  it("is optional, and blank means unset", () => {
+    expect(parseEnv(ok).AUTH_TRUSTED_PROXIES).toBeUndefined();
+    expect(parseEnv({ ...ok, AUTH_TRUSTED_PROXIES: "  " }).AUTH_TRUSTED_PROXIES).toBeUndefined();
+  });
+
+  it("accepts IP addresses and CIDR ranges", () => {
+    const list = "10.0.0.1, 172.16.0.0/12,2001:db8::/32 , ::1";
+    expect(parseEnv({ ...ok, AUTH_TRUSTED_PROXIES: list }).AUTH_TRUSTED_PROXIES).toBe(list);
+  });
+
+  it("stops startup on an invalid entry without echoing the value", () => {
+    for (const bad of [
+      "not-an-ip",
+      "10.0.0.1/33",
+      "10.0.0.1/",
+      "::1/129",
+      "10.0.0.0/0",
+      "0.0.0.0/1",
+      "128.0.0.0/7",
+      "::/0",
+      "2000::/4",
+      "10.0.0.1,*",
+      "10.0.0.256",
+      "10.0.0.1/-1",
+      "10.0.0.1/ 8",
+    ]) {
+      expect(() => parseEnv({ ...ok, AUTH_TRUSTED_PROXIES: bad })).toThrow(/AUTH_TRUSTED_PROXIES/);
+    }
+    try {
+      parseEnv({ ...ok, AUTH_TRUSTED_PROXIES: "SECRET-MARKER-xyz" });
+    } catch (error) {
+      expect(String(error)).not.toContain("SECRET-MARKER-xyz");
+    }
+  });
+});

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { invalidTrustedProxyEntries } from "./trusted-proxies";
 import { DEMO_PROVIDER_REFUSAL, isDemoProviderAllowed } from "./ai/demo-policy";
 
 // An unset and a blank variable mean the same thing for optional settings.
@@ -18,6 +19,9 @@ export const envSchema = z
     BETTER_AUTH_SECRET: z.string().min(32),
     // Optional comma-separated extra origins (e.g. a preview domain). BETTER_AUTH_URL is always trusted.
     BETTER_AUTH_TRUSTED_ORIGINS: z.string().optional(),
+    // Reverse proxies whose X-Forwarded-For is believed (IPs or CIDRs, comma-separated). Unset
+    // means no forwarding header is trusted and authentication rate limits share one bucket.
+    AUTH_TRUSTED_PROXIES: z.preprocess(blankToUndefined, z.string().optional()),
     OLLAMA_URL: z.url().default("http://localhost:11434"),
     LLM_PROVIDER: z.enum(["ollama", "demo"]).default("ollama"),
     // Required for `ollama` (checked below); the `demo` provider runs no model.
@@ -27,6 +31,14 @@ export const envSchema = z
     EMBED_MODEL: z.string().default("bge-m3"),
   })
   .superRefine((value, ctx) => {
+    if (invalidTrustedProxyEntries(value.AUTH_TRUSTED_PROXIES).length > 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["AUTH_TRUSTED_PROXIES"],
+        message:
+          "AUTH_TRUSTED_PROXIES must be a comma-separated list of IP addresses or CIDR ranges.",
+      });
+    }
     if (value.LLM_PROVIDER === "ollama" && !value.LLM_MODEL) {
       ctx.addIssue({
         code: "custom",

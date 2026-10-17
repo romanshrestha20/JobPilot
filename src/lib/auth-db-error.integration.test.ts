@@ -90,6 +90,9 @@ beforeAll(async () => {
   // rejected by PostgreSQL after the user row was written, so the failing statement binds the
   // password hash. It is dropped in `afterAll`; no other row in the test database is affected.
   await db.execute(sql`drop trigger if exists auth_db_error_test_trigger on "account"`);
+  // The application's auth instance counts requests in the database (rate_limit); start from zero
+  // so a previous run within the last minute cannot throttle this one.
+  await db.execute(sql`delete from rate_limit where key like '127.0.0.1|%'`);
   await db.execute(sql`
     create or replace function auth_db_error_test_fail() returns trigger language plpgsql as $$
     begin
@@ -112,6 +115,7 @@ afterAll(async () => {
   try {
     await db.execute(sql`drop trigger if exists auth_db_error_test_trigger on "account"`);
     await db.execute(sql`drop function if exists auth_db_error_test_fail()`);
+    await db.execute(sql`delete from rate_limit where key like '127.0.0.1|%'`);
   } finally {
     await db.delete(user).where(like(user.email, `${EMAIL_PREFIX}%@example.invalid`));
     await database.close();

@@ -1,18 +1,27 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { db } from "@/lib/db";
-import { authAdvanced, authRateLimit, resolveTrustedOrigins } from "@/lib/auth-config";
+import {
+  authAdvanced,
+  authIpAddress,
+  authRateLimit,
+  resolveTrustedOrigins,
+} from "@/lib/auth-config";
 import { reportAuthError, reportAuthLog } from "@/lib/auth-error";
 import { guardFactory } from "@/lib/db-error";
 import { env } from "@/lib/env";
 import * as schema from "@/lib/schema";
+import { parseTrustedProxies } from "@/lib/trusted-proxies";
 
 export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
   baseURL: env.BETTER_AUTH_URL,
   trustedOrigins: resolveTrustedOrigins(env.BETTER_AUTH_URL, env.BETTER_AUTH_TRUSTED_ORIGINS),
   rateLimit: authRateLimit,
-  advanced: authAdvanced,
+  advanced: {
+    ...authAdvanced,
+    ipAddress: authIpAddress(parseTrustedProxies(env.AUTH_TRUSTED_PROXIES)),
+  },
   // Both replace Better Auth's defaults, which print the error object (SQL parameters included).
   onAPIError: { onError: (error) => reportAuthError(error) },
   logger: { log: (level, message, ...args) => reportAuthLog(level, message, args) },

@@ -1,5 +1,5 @@
 // Shared schema — tables go here or in src/features/*/schema.ts
-import { pgTable, text, boolean, timestamp } from "drizzle-orm/pg-core";
+import { bigint, integer, pgTable, text, boolean, timestamp } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -49,4 +49,19 @@ export const verification = pgTable("verification", {
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
+});
+
+/**
+ * Better Auth's database-backed rate-limit counters (`rateLimit.storage: "database"`), shared by
+ * every application instance. Better Auth checks its tables against this schema: every model
+ * needs an `id`, and the adapter looks up and increments rows by the unique `key` (with
+ * `count` and `lastRequest`, a time in milliseconds). Do not rename these properties.
+ * Rows hold a client address and a path, never credentials. Expired rows are deleted by Better
+ * Auth when a window rolls over.
+ */
+export const rateLimit = pgTable("rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
 });

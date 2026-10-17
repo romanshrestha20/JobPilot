@@ -8,14 +8,32 @@ export const authRateLimit = {
   enabled: true,
   window: 10,
   max: 100,
-  // In-process memory: correct for one server instance. Counters reset on restart and are not
-  // shared across instances; move to a database or secondary storage before scaling out.
-  storage: "memory",
+  // PostgreSQL (`rate_limit` table): counters are shared by every instance and survive a restart.
+  // Better Auth checks and increments them with one conditional UPDATE, so concurrent requests
+  // cannot all pass a stale read.
+  storage: "database",
   customRules: {
     "/sign-in/email": AUTH_RATE_LIMIT_RULE,
     "/sign-up/email": AUTH_RATE_LIMIT_RULE,
   },
 } as const;
+
+/**
+ * How the rate limiter identifies a client.
+ *
+ * - With trusted proxies: `X-Forwarded-For` is read from the right, skipping those proxies, and
+ *   the first other address is the client. Entries a client prepends are ignored. This holds only
+ *   if clients cannot reach the application except through the proxy.
+ * - Without: no forwarding header is read, so a client cannot choose its own bucket by sending
+ *   one. Every client then shares one bucket per path, which cannot be spoofed but lets a single
+ *   client exhaust the limit for all users (see docs/security.md). Development and test runs
+ *   resolve to localhost.
+ */
+export function authIpAddress(trustedProxies: readonly string[]) {
+  return trustedProxies.length > 0
+    ? { ipAddressHeaders: ["x-forwarded-for"], trustedProxies: [...trustedProxies] }
+    : { ipAddressHeaders: [] as string[] };
+}
 
 /**
  * Origin and CSRF validation must never be switched off. Better Auth skips the origin check by

@@ -4,6 +4,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import {
   AUTH_RATE_LIMIT_RULE,
   authAdvanced,
+  authIpAddress,
   authRateLimit,
   resolveTrustedOrigins,
 } from "./auth-config";
@@ -60,7 +61,9 @@ function makeAuth(baseURL = BASE_URL, extraOrigins?: string) {
     secret: "test-secret-test-secret-test-secret-123456",
     baseURL,
     trustedOrigins: resolveTrustedOrigins(baseURL, extraOrigins),
-    rateLimit: authRateLimit,
+    // The rules are the production ones; counters live in memory here. The database-backed
+    // storage is tested against PostgreSQL in auth-rate-limit.integration.test.ts.
+    rateLimit: { ...authRateLimit, storage: "memory" },
     advanced: authAdvanced,
     database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
     emailAndPassword: { enabled: true },
@@ -159,9 +162,10 @@ describe("trusted origins (Better Auth pipeline)", () => {
   });
 });
 
-describe("rate limiting (Better Auth pipeline, in-memory storage)", () => {
+describe("rate limit rules (Better Auth pipeline, in-memory counters)", () => {
   it("is enabled explicitly with the documented values", () => {
     expect(authRateLimit.enabled).toBe(true);
+    expect(authRateLimit.storage).toBe("database");
     expect(AUTH_RATE_LIMIT_RULE).toEqual({ window: 60, max: 5 });
     expect(authRateLimit.customRules["/sign-in/email"]).toBe(AUTH_RATE_LIMIT_RULE);
     expect(authRateLimit.customRules["/sign-up/email"]).toBe(AUTH_RATE_LIMIT_RULE);
@@ -214,5 +218,18 @@ describe("rate limiting (Better Auth pipeline, in-memory storage)", () => {
       last = await request(auth, "/sign-up/email", signUpBody(100 + i), { origin: BASE_URL, ip });
     }
     expect(last.status).toBe(429);
+  });
+});
+
+describe("authIpAddress", () => {
+  it("reads no forwarding header unless a proxy is trusted", () => {
+    expect(authIpAddress([])).toEqual({ ipAddressHeaders: [] });
+  });
+
+  it("reads X-Forwarded-For through the trusted proxies only", () => {
+    expect(authIpAddress(["10.0.0.0/8", "::1"])).toEqual({
+      ipAddressHeaders: ["x-forwarded-for"],
+      trustedProxies: ["10.0.0.0/8", "::1"],
+    });
   });
 });

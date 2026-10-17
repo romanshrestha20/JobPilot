@@ -66,6 +66,10 @@ export default defineConfig({
         // here calls a model, so this placeholder is never contacted.
         LLM_PROVIDER: "ollama",
         LLM_MODEL: "e2e-placeholder",
+        // Each test sends its own client address in X-Forwarded-For (e2e/fixtures.ts), playing
+        // the part of a reverse proxy. The header is believed only because a proxy is declared;
+        // this address is never one the tests use as a client.
+        AUTH_TRUSTED_PROXIES: "10.255.255.254",
       },
     },
     {

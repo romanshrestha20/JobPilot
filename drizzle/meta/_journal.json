@@ -71,6 +71,13 @@
       "when": 1792184679312,
       "tag": "0009_job_analysis_failure_codes",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1792270220154,
+      "tag": "0010_auth_rate_limit",
+      "breakpoints": true
     }
   ]
 }

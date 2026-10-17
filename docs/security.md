@@ -28,11 +28,35 @@ Configured as `authRateLimit` in `src/lib/auth-config.ts`. Enabled in every envi
 
 The key is client IP plus path. Exceeding a limit returns HTTP 429 with an `X-Retry-After` header.
 
+### Storage and client address
+
+Counters live in PostgreSQL (`rate_limit` table, migration `0010`), so every application instance and every restart sees the same counts. Better Auth checks and increments a counter with one conditional `UPDATE` (the key is unique), so simultaneous requests cannot all pass a stale read. Tested against PostgreSQL, including two instances and 30 simultaneous requests (`src/lib/auth-rate-limit.integration.test.ts`).
+
+The `rate_limit` rows hold a client address and a path with a count and a time. They never hold credentials, e-mail addresses or request bodies. Better Auth deletes expired rows when a window rolls over.
+
+**Required runtime database permissions.** The role the web application connects with needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on `rate_limit`. The migration role needs `CREATE`. If the table is missing or not writable, authentication requests fail (500) instead of going unlimited. Apply migration `0010` before deploying this version. Rollback: `DROP TABLE rate_limit;` (counters only, no user data). Separating runtime and migration roles is tracked separately (F14).
+
+**Client address.** `AUTH_TRUSTED_PROXIES` is a comma-separated list of IP addresses or CIDR ranges (`10.0.0.0/8`, `fd00::/8`, `203.0.113.7`). A malformed entry, or a range wider than /8 (for example `0.0.0.0/1` or `::/0`), stops startup: a client whose address fell inside such a range would be taken for a proxy.
+
+| Configuration                | What identifies a client                                                                                       | Trade-off                                                                                                     |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `AUTH_TRUSTED_PROXIES` unset | Nobody. No forwarding header is read; all clients share one bucket per path (`no-trusted-ip`).                 | Cannot be spoofed, but one client can use up the 5 sign-in / 60 s allowance for everyone (denial of service). |
+| `AUTH_TRUSTED_PROXIES` set   | `X-Forwarded-For` is read from the right, skipping the trusted proxies; the first other address is the client. | Per-client limits. Entries a client adds on the left are ignored.                                             |
+
+Deployment requirements when it is set:
+
+- The application must be reachable **only** through the listed proxies (firewall or private network). The application cannot see the connection's own address, so a client that reaches it directly could send any `X-Forwarded-For` and choose its own bucket.
+- The proxy must **append** the address it saw to `X-Forwarded-For` (or replace the header). Proxies that pass the client's header through unchanged are not sufficient. If the proxy chain has several hops, list every one of them.
+- If every address in the header is a trusted proxy, no client can be determined and the request falls into the shared bucket.
+- IPv6 clients are limited per /64 (Better Auth default), and IPv4-mapped addresses count as their IPv4 address.
+- In development and test the address resolves to localhost when none is found.
+
 ### Limitations
 
-- **Storage is in-process memory.** Counters are per server instance, reset on restart, and are not shared. This is not distributed rate limiting. Before running more than one instance (or serverless), switch to database or secondary storage.
-- **Per-IP only.** There is no per-account throttle, so a distributed attack on a single account is not limited.
-- **Client IP resolution.** Better Auth reads `x-forwarded-for` and accepts it only when it holds a single valid address. Behind a proxy that appends to the header, no IP can be resolved and all clients fall into one shared bucket, which lets one client lock out everyone. When deployed behind a proxy, set `advanced.ipAddress.trustedProxies` (or `ipAddressHeaders`) to match it, and make sure clients cannot spoof the header.
+- **Per IP only.** There is no per-account throttle (a distributed attack on one account is not limited); out of scope here.
+- **Shared bucket without trusted proxies**, as above.
+- **Not verified:** behaviour behind a real reverse proxy or load balancer, and with HTTPS in a real deployment. The header handling is tested with simulated headers only.
+- **Database load:** each authentication request reads and writes one row. At the current scale this is negligible.
 
 ## Post sign-in redirects (`?next=`)
 
@@ -186,13 +210,13 @@ Threat checks to complete and record here: injection tests passing, schema and g
 
 - Serve over HTTPS and set `BETTER_AUTH_URL` to the public `https://` origin. Add other approved origins only through `BETTER_AUTH_TRUSTED_ORIGINS`.
 - Set a unique `BETTER_AUTH_SECRET` of at least 32 characters. The placeholder in `.env.example` is for local use only.
-- Configure trusted proxy settings as described above, and decide the rate-limit storage for the deployment topology.
+- Set `AUTH_TRUSTED_PROXIES` for the deployment (see "Rate limits"), keep the application reachable only through those proxies, and apply migration `0010` first.
 - Never log credentials, session tokens, CV contents or PII.
 - When AI job analysis ships: run the queue worker as a separate process with the same environment validation, keep Ollama reachable only from the application hosts, and review the log output for redaction (see "AI features").
 
 ## Verification status
 
-Tested: origin validation and rate limits through the real Better Auth handler with its in-memory adapter (`src/lib/auth-config.test.ts`), redirect rules (`src/lib/safe-redirect.test.ts`), proxy behavior (`src/proxy.test.ts`), and a manual smoke test against `next start` over plain HTTP on localhost.
+Tested: origin validation and the rate-limit rules through the real Better Auth handler with in-memory counters (`src/lib/auth-config.test.ts`), the database-backed counters, concurrency, several instances and forwarding headers against PostgreSQL (`src/lib/auth-rate-limit.integration.test.ts`), proxy list validation (`src/lib/trusted-proxies.test.ts`), redirect rules (`src/lib/safe-redirect.test.ts`), proxy behavior (`src/proxy.test.ts`), and a manual smoke test against `next start` over plain HTTP on localhost.
 
 Tested (unit, no model or database): the AI gateway, Ollama provider with mocked `fetch`, demo provider and factory, environment rules, logger redaction, requirements schema, prompt construction, grounding, extraction with injection fixtures, and the import boundaries (see "Phase 2A" above). Not tested against a real model.
 
@@ -200,4 +224,4 @@ Tested (database and queue, `*_test` database only, fake model): owner-scoped an
 
 The request entry point (`requestAnalysisAction`) and the requirements UI are implemented and tested (unit tests for the action, `e2e/analysis.spec.ts`); scoring against the profile (`match-v1`, computed on read) is implemented and tested the same way (`e2e/match.spec.ts`, `job-matching` unit and integration tests). Not tested: a real model, a worker killed mid-attempt, and more than one worker process.
 
-Not tested: HTTPS and `__Secure-` cookie behavior in a real deployment, any proxy or multi-instance setup, and the sign-in page's final navigation in a browser.
+Not tested: HTTPS and `__Secure-` cookie behavior in a real deployment, a real proxy or load balancer (two instances share a database in the tests, but are not behind one), and the sign-in page's final navigation in a browser.
