@@ -80,7 +80,7 @@ describe("checkItem: what is rejected", () => {
       "Backend engineer with 8 years of experience.",
       "Backend engineer with eight years of experience.",
       "Backend engineer with 10+ years in TypeScript.",
-      "Backend engineer with 2-year track record.",
+      "Backend engineer with 2-year experience in TypeScript.",
     ]) {
       expect(checkItem(item(text, ["headline", "years"]), ctx, opts), text).toEqual({
         ok: false,
@@ -390,6 +390,373 @@ describe("claims need the candidate's own words", () => {
     expect(checkItem(item("Led a team of three engineers.", [evidenceId]), own, opts).ok).toBe(
       true,
     );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Gaps closed in the second hardening pass (docs/security.md, "Job drafts").
+// ---------------------------------------------------------------------------------------------
+
+/** A source whose evidence says exactly the given sentences, plus its fact ids. */
+function sourceWithEvidence(...evidence: string[]) {
+  const source = makeSource();
+  source.profile.skills = evidence.map((text, index) => ({
+    name: index === 0 ? "TypeScript" : "PostgreSQL",
+    key: index === 0 ? "typescript" : "postgresql",
+    level: null,
+    yearsOfExperience: null,
+    evidence: text,
+  }));
+  const input = buildModelInput(source);
+  const idOf = (needle: string) => input.facts.find((f) => f.text.includes(needle))!.id;
+  return { source, input, idOf, ctx: buildGroundingContext(input, source, findSkillKeys) };
+}
+
+describe("claims phrased outside the original word list", () => {
+  const phrasings = [
+    "Ran the engineering team.",
+    "Ran a department of backend engineers.",
+    "Running the platform group.",
+    "In charge of the payments platform.",
+    "Tasked with the migration of the platform.",
+    "Entrusted with the payments roadmap.",
+    "Hired backend engineers for the platform.",
+    "Recruited developers for the payments group.",
+    "Grew the team behind the payments service.",
+    "Built the team that runs the platform.",
+    "Delivered the payments platform.",
+    "Launched the payments service.",
+    "Shipped the payments platform to customers.",
+    "Successfully migrated the payments service.",
+    "A proven track record with payments services.",
+    "Played a key role in the payments service.",
+    "Instrumental in the payments service.",
+    "Consistently exceptional work on the payments service.",
+  ];
+
+  it.each(phrasings)("rejects %s without support", (text) => {
+    expect(checkItem(item(text, ["headline", IDS.typescript]), ctx, opts), text).toMatchObject({
+      ok: false,
+      reason: "unsupported_claim",
+    });
+  });
+
+  it("accepts the same phrasings when the cited evidence says them", () => {
+    const cases: [string, string][] = [
+      [
+        "Ran the engineering team of the payments platform.",
+        "Ran the engineering team of the payments platform",
+      ],
+      [
+        "Tasked with the migration of the payments platform.",
+        "Tasked with the migration of the payments platform",
+      ],
+      [
+        "Hired backend engineers for the payments platform.",
+        "Hired backend engineers for the payments platform",
+      ],
+      ["Launched the payments service.", "Launched the payments service"],
+      ["Delivered the payments platform.", "Delivered the payments platform"],
+    ];
+    for (const [text, evidence] of cases) {
+      const own = sourceWithEvidence(`${evidence}.`);
+      expect(
+        checkItem(item(text, [own.idOf(evidence)]), own.ctx, { threshold: 0.6 }),
+        text,
+      ).toEqual({ ok: true });
+    }
+  });
+
+  it("does not mistake ordinary technical writing for those claims", () => {
+    const own = sourceWithEvidence(
+      "Ran integration tests in CI.",
+      "Built REST APIs in TypeScript for a payments service. Wrote migration scripts.",
+    );
+    for (const [text, needle] of [
+      ["Ran integration tests in CI.", "Ran integration"],
+      ["Built REST APIs in TypeScript for a payments service.", "Built REST"],
+      ["Wrote migration scripts.", "Wrote migration"],
+    ] as const) {
+      expect(checkItem(item(text, [own.idOf(needle)]), own.ctx, { threshold: 0.6 }), text).toEqual({
+        ok: true,
+      });
+    }
+  });
+});
+
+describe("a supported claim family is not a blank cheque", () => {
+  it("rejects a claim whose object the cited evidence does not contain", () => {
+    const own = sourceWithEvidence("Led code reviews for the payments service.");
+    const id = own.idOf("Led code reviews");
+    for (const text of [
+      "Led the company's engineering organisation.",
+      "Led the migration to microservices.",
+      "Led hiring for the platform department.",
+    ]) {
+      expect(checkItem(item(text, [id]), own.ctx, opts), text).toEqual({
+        ok: false,
+        reason: "unsupported_claim",
+      });
+    }
+  });
+
+  it("accepts the same claim about the same thing", () => {
+    const own = sourceWithEvidence("Led code reviews for the payments service.");
+    const id = own.idOf("Led code reviews");
+    expect(checkItem(item("Led code reviews.", [id]), own.ctx, opts)).toEqual({ ok: true });
+    expect(
+      checkItem(item("Led code reviews for the payments service.", [id]), own.ctx, {
+        threshold: 0.6,
+      }),
+    ).toEqual({ ok: true });
+  });
+
+  it("applies to other families too: a degree in one subject is not a degree in another", () => {
+    const own = sourceWithEvidence("Holds a degree in physics.");
+    const id = own.idOf("degree");
+    expect(checkItem(item("Holds a degree in physics.", [id]), own.ctx, opts).ok).toBe(true);
+    expect(checkItem(item("Holds a degree in computer science.", [id]), own.ctx, opts)).toEqual({
+      ok: false,
+      reason: "unsupported_claim",
+    });
+  });
+
+  it("reads each claim in its own clause", () => {
+    const own = sourceWithEvidence("Led code reviews, and mentored two interns.");
+    const id = own.idOf("Led code");
+    expect(checkItem(item("Led code reviews and mentored interns.", [id]), own.ctx, opts).ok).toBe(
+      true,
+    );
+    expect(
+      checkItem(item("Led code reviews and mentored junior developers.", [id]), own.ctx, opts),
+    ).toEqual({ ok: false, reason: "unsupported_claim" });
+  });
+});
+
+describe("denied or wished-for evidence supports nothing", () => {
+  const cases: [string, string][] = [
+    ["No leadership experience yet.", "Led a team of engineers."],
+    ["I have never managed a team.", "Managed a team of engineers."],
+    ["I do not have management experience.", "Managed engineers."],
+    ["Haven't led a team before.", "Led a team of engineers."],
+    ["Want to lead a team.", "Led a team of engineers."],
+    ["Aspiring team lead.", "Led a team of engineers."],
+    ["Aspiring engineering manager.", "Managed engineers."],
+    ["Hoping to mentor junior developers.", "Mentored junior developers."],
+    ["Looking to become a principal engineer.", "A principal engineer."],
+    ["Eager to own the platform.", "Owned the platform."],
+    ["No degree, learning on the job.", "Holds a degree."],
+    ["Yet to be certified.", "Certified engineer."],
+    ["Without any management responsibility.", "Responsible for management."],
+  ];
+
+  it.each(cases)("%s does not support %s", (fact, claim) => {
+    const own = sourceWithEvidence(fact);
+    const id = own.input.facts.find((f) => f.id.startsWith("evidence:"))!.id;
+    expect(checkItem(item(claim, [id]), own.ctx, opts), claim).toEqual({
+      ok: false,
+      reason: "unsupported_claim",
+    });
+  });
+
+  it("still counts an assertion that sits in another clause of the same fact", () => {
+    const own = sourceWithEvidence(
+      "No formal management title, but led a team of three engineers.",
+    );
+    const id = own.idOf("led a team");
+    expect(checkItem(item("Led a team of three engineers.", [id]), own.ctx, opts)).toEqual({
+      ok: true,
+    });
+    expect(checkItem(item("Held a formal management title.", [id]), own.ctx, opts).ok).toBe(false);
+  });
+
+  it("counts the same words when they are asserted", () => {
+    const own = sourceWithEvidence("Led a team of three engineers.");
+    const id = own.idOf("Led a team");
+    expect(checkItem(item("Led a team of three engineers.", [id]), own.ctx, opts).ok).toBe(true);
+  });
+});
+
+describe("vague durations", () => {
+  const vague = [
+    "Backend engineer with several years of experience.",
+    "Backend engineer with many years in TypeScript.",
+    "Backend engineer with multiple years of experience.",
+    "Backend engineer with numerous years in TypeScript.",
+    "Backend engineer with a few years of experience.",
+    "Backend engineer who has used TypeScript for years.",
+    "Backend engineer with years of experience in TypeScript.",
+    "Over the years a backend engineer building TypeScript APIs.",
+    "Backend engineer with more than a decade of experience.",
+    "Backend engineer with over a decade in TypeScript.",
+    "Backend engineer with decades of experience.",
+  ];
+
+  it.each(vague)("rejects %s", (text) => {
+    expect(checkItem(item(text, ["headline", "years"]), ctx, opts), text).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("accepts a vague duration the cited fact itself states", () => {
+    const own = sourceWithEvidence("Used TypeScript for many years.");
+    const id = own.idOf("many years");
+    expect(
+      checkItem(item("Used TypeScript for many years.", [id]), own.ctx, { threshold: 0.6 }),
+    ).toEqual({ ok: true });
+  });
+
+  it("does not take a numbered duration as licence for a vague or larger one", () => {
+    expect(
+      checkItem(item("Backend engineer with several years of experience.", ["years"]), ctx, opts)
+        .ok,
+    ).toBe(false);
+    expect(
+      checkItem(
+        item("Backend engineer with more than 10 years of experience.", ["years"]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: false, reason: "years_mismatch" });
+  });
+
+  it("leaves numbered durations to the years check", () => {
+    expect(
+      checkItem(
+        item("Backend engineer with 6 years of experience.", ["headline", "years"]),
+        ctx,
+        opts,
+      ).ok,
+    ).toBe(true);
+  });
+});
+
+describe("years belong to the fact that states them", () => {
+  it("does not let a skill's own years support a claim about total experience", () => {
+    // skill:1 is "TypeScript, level: advanced, 5 years"; the total is 6 years (the `years` fact).
+    expect(
+      checkItem(
+        item("Backend engineer with 5 years of professional experience.", [IDS.typescript]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: false, reason: "years_mismatch" });
+    expect(
+      checkItem(
+        item("Five years of experience as a backend engineer.", ["headline", IDS.typescript]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: false, reason: "years_mismatch" });
+  });
+
+  it("accepts a skill's years when the claim names that skill", () => {
+    for (const text of [
+      "5 years of experience with TypeScript.",
+      "Used TypeScript for 5 years.",
+      "Five years working with TypeScript.",
+    ]) {
+      expect(checkItem(item(text, [IDS.typescript]), ctx, opts), text).toEqual({ ok: true });
+    }
+  });
+
+  it("does not move a skill's years to another skill", () => {
+    expect(
+      checkItem(
+        item("5 years of experience with PostgreSQL.", [IDS.typescript, IDS.postgres]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: false, reason: "years_mismatch" });
+  });
+
+  it("still accepts the total from the years fact, and years the candidate wrote themselves", () => {
+    expect(checkItem(item("6 years of professional experience.", ["years"]), ctx, opts).ok).toBe(
+      true,
+    );
+    const own = sourceWithEvidence("Maintained a billing system for 4 years.");
+    expect(
+      checkItem(item("Maintained a billing system for 4 years.", [own.idOf("billing")]), own.ctx, {
+        threshold: 0.6,
+      }),
+    ).toEqual({ ok: true });
+  });
+});
+
+describe("whole drafts with the closed gaps", () => {
+  it("groundCv drops bullets that claim an unsupported object or a wished-for role", () => {
+    const own = sourceWithEvidence(
+      "Led code reviews for the payments service.",
+      "Aspiring database team lead. Designed PostgreSQL schemas.",
+    );
+    const reviews = own.idOf("Led code reviews");
+    const schemas = own.idOf("Designed PostgreSQL");
+    const grounded = groundCv(
+      {
+        schemaVersion: 1,
+        summary: { text: "Backend engineer.", cites: ["headline"] },
+        bullets: [
+          { text: "Led code reviews for the payments service.", cites: [reviews] },
+          { text: "Led the company's engineering organisation.", cites: [reviews] },
+          { text: "Ran the database team.", cites: [schemas] },
+          { text: "Designed PostgreSQL schemas.", cites: [schemas] },
+          { text: "Delivered the payments platform.", cites: [reviews] },
+        ],
+      },
+      own.ctx,
+      own.source,
+    );
+    expect(grounded?.content.bullets.map((b) => b.text)).toEqual([
+      "Led code reviews for the payments service.",
+      "Designed PostgreSQL schemas.",
+    ]);
+    expect(grounded?.dropped).toBe(3);
+  });
+
+  it("groundCv fails when the summary leans on a vague duration", () => {
+    expect(
+      groundCv(
+        {
+          ...goodCv,
+          summary: { text: "Backend engineer with many years of experience.", cites: ["headline"] },
+        },
+        ctx,
+        source,
+      ),
+    ).toBeNull();
+  });
+
+  it("groundCover drops paragraphs with unsupported claims and keeps the supported one", () => {
+    const grounded = groundCover(
+      {
+        schemaVersion: 1,
+        paragraphs: [
+          goodCover.paragraphs[0],
+          {
+            text: "I successfully launched the payments platform and ran the team.",
+            cites: [IDS.typescriptEvidence],
+          },
+          { text: "I have several years of leadership experience.", cites: ["headline"] },
+        ],
+      },
+      ctx,
+      "Acme Oy",
+    );
+    expect(grounded?.content.paragraphs).toHaveLength(1);
+    expect(grounded?.dropped).toBe(2);
+  });
+
+  it("groundCover fails when nothing supported is left", () => {
+    expect(
+      groundCover(
+        {
+          schemaVersion: 1,
+          paragraphs: [{ text: "I ran the team and delivered the platform.", cites: ["headline"] }],
+        },
+        ctx,
+        "Acme Oy",
+      ),
+    ).toBeNull();
   });
 });
 

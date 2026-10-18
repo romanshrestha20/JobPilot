@@ -11,12 +11,23 @@ import { COVER_CLOSING, coverGreeting } from "./render";
 
 /**
  * Deterministic checks on what the model wrote (docs/security.md, "Job drafts"). Valid JSON is
- * not accepted as true: every item must cite facts that exist, name only skills the candidate
- * has, state only years a cited fact states, introduce no numbers, and be made mostly of words
- * that come from the cited facts and the job. An item that fails any check is dropped.
+ * not accepted as true: every item must cite facts that exist and is dropped unless
  *
- * What this cannot do: prove that a sentence is true. A model can still phrase an unsupported
- * soft claim in words that pass. The draft is labelled AI-assisted for that reason.
+ * - it names only skills the candidate has;
+ * - each claim word (leadership, ownership, achievements, qualifications, seniority, ...) is
+ *   asserted by a cited fact that also contains what the claim is about, and a claim word in a
+ *   cited fact under a denial or a wish ("no leadership yet", "want to lead") does not count;
+ * - vague lengths of experience are matched by a comparably vague cited statement, and each
+ *   "N years" is stated by the right cited fact (total years versus a skill's years);
+ * - other numbers appear in a cited fact;
+ * - most of its content words come from the cited facts. The job description is never evidence
+ *   about the candidate: only the job's exact title and company may be written out, as a name.
+ *
+ * An item that fails any check is dropped.
+ *
+ * What this cannot do: prove that a sentence is true. It reads words, not meaning, and its word
+ * lists and window rules are heuristics with known gaps (docs/security.md, "What this cannot
+ * do"). The draft is labelled AI-assisted for that reason.
  */
 
 export type GroundingContext = {
@@ -85,7 +96,14 @@ const w = (alternatives: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])(?:${alternatives})(?![\\p{L}\\p{N}])`, "giu");
 
 const CLAIM_FAMILIES: { name: string; pattern: RegExp }[] = [
-  { name: "lead", pattern: w("lead|leads|leading|led|leader|leaders|leadership") },
+  {
+    name: "lead",
+    // "ran the team" and "running a department" assert leadership; "ran tests" does not, so the
+    // verb counts only with an organisational object.
+    pattern: w(
+      `lead|leads|leading|led|leader|leaders|leadership|(?:run|runs|ran|running)\\s+(?:(?:the|a|an|our|my|his|her|its|their)\\s+)?(?:(?!(?:for|in|on|at|with|to|of|by|from|and|or)\\s)[\\p{L}-]+\\s+){0,2}(?:team|teams|department|departments|group|groups|squad|squads|organi[sz]ation|company|business|office|operations|practice|unit|function)`,
+    ),
+  },
   { name: "manage", pattern: w("manag\\w+|supervis\\w+|overs(?:aw|ee|ees|eeing|een)") },
   { name: "direct", pattern: w("direct(?:ed|ing|or|ors)|head(?:ed|ing)?|head of") },
   {
@@ -95,7 +113,9 @@ const CLAIM_FAMILIES: { name: string; pattern: RegExp }[] = [
   { name: "mentor", pattern: w("mentor\\w*|coach\\w*") },
   {
     name: "own",
-    pattern: w("own|owns|owned|owning|ownership|owner|owners|responsib\\w+|accountab\\w+"),
+    pattern: w(
+      "own|owns|owned|owning|ownership|owner|owners|responsib\\w+|accountab\\w+|in charge of|charge of|tasked with|entrusted with|took over|taken over|took charge|taking charge",
+    ),
   },
   { name: "found", pattern: w("founded|founder|founders|co-?founder|co-?founded") },
   {
@@ -133,17 +153,138 @@ const CLAIM_FAMILIES: { name: string; pattern: RegExp }[] = [
   },
   { name: "duration", pattern: w("decades?|months?|lifetime") },
   { name: "proportion", pattern: w("percent|half|quarter") },
+  // Building or staffing a team. "built REST APIs" is not matched; "built the team" is.
+  {
+    name: "staffing",
+    pattern: w(
+      `hired|hire|hires|recruit(?:ed|ing|s)?|onboard(?:ed|ing)|(?:grew|grow|growing|built|build|building|expanded|expand|expanding|scaled|scaling|assembled|formed)\\s+(?:(?:the|a|an|our|my|his|her|its|their)\\s+)?(?:(?!(?:for|in|on|at|with|to|of|by|from|and|or)\\s)[\\p{L}-]+\\s+){0,2}(?:team|teams|department|group|squad|organi[sz]ation|company|business|practice)`,
+    ),
+  },
+  // Delivering, launching and shipping assert an outcome, not just activity.
+  {
+    name: "deliver",
+    pattern: w(
+      "deliver(?:ed|ing|s|y)?|launch(?:ed|ing|es)?|shipp(?:ed|ing)|ships?|released|rolled out|went live|brought to market",
+    ),
+  },
+  // Quality and track-record assertions that no listed fact can have "proved".
+  {
+    name: "assurance",
+    pattern: w(
+      "successful(?:ly)?|proven|track record|instrumental|pivotal|key role|played an? (?:key|major|central|leading|critical) role|consistently|exceptional|outstanding|excellent|extensive|world-class|best-in-class",
+    ),
+  },
 ];
+
+// A claim is a use of a word from a family above, at a position in the text.
+type ClaimUse = { family: string; start: number; end: number };
+
+/** Where each claim word occurs in a text. */
+export function claimUses(text: string): ClaimUse[] {
+  const uses: ClaimUse[] = [];
+  for (const { name, pattern } of CLAIM_FAMILIES) {
+    for (const match of text.matchAll(pattern)) {
+      uses.push({ family: name, start: match.index, end: match.index + match[0].length });
+    }
+  }
+  for (let at = text.indexOf("%"); at !== -1; at = text.indexOf("%", at + 1)) {
+    uses.push({ family: "proportion", start: at, end: at + 1 });
+  }
+  return uses;
+}
 
 /** The claim families a text uses. */
 export function claimFamilies(text: string): Set<string> {
-  const found = new Set<string>();
-  for (const { name, pattern } of CLAIM_FAMILIES) {
-    pattern.lastIndex = 0;
-    if (pattern.test(text)) found.add(name);
+  return new Set(claimUses(text).map((use) => use.family));
+}
+
+// A clause ends at punctuation or a contrast word. Negation and the object of a claim are read
+// inside one clause, so "Led a team, but no formal management" is two clauses.
+const CLAUSE_BREAK =
+  /[.;:!?,\n]|(?<![\p{L}\p{N}])(?:but|however|although|though|yet)(?![\p{L}\p{N}])/giu;
+
+function clauseRange(text: string, at: number): { start: number; end: number } {
+  let start = 0;
+  let end = text.length;
+  for (const match of text.matchAll(CLAUSE_BREAK)) {
+    const from = match.index;
+    const to = from + match[0].length;
+    if (to <= at) start = to;
+    else if (from >= at) {
+      end = from;
+      break;
+    }
   }
-  if (text.includes("%")) found.add("proportion");
-  return found;
+  return { start, end };
+}
+
+// Words that turn a claim word into something the candidate does NOT assert: a denial or a wish.
+const NEGATION =
+  /(?<![\p{L}\p{N}])(?:no|not|never|without|none|neither|nor|aspir\w*|hopes?|hoping|hoped|wants?|wanted|wish\w*|eager to|keen to|looking to|plans? to|planning to|would like|yet to|trying to|learning to|aims? to|aiming to|ambitions?|dreams?)(?![\p{L}\p{N}])|n['\u2019]t(?![\p{L}])/iu;
+
+/**
+ * The claims a text actually asserts. In a cited fact, a claim word after a negation or an
+ * aspiration in the same clause ("no leadership experience yet", "want to lead a team",
+ * "aspiring team lead") is not an assertion, so it cannot support anything.
+ */
+function assertedUses(text: string): ClaimUse[] {
+  return claimUses(text).filter((use) => {
+    const { start } = clauseRange(text, use.start);
+    return !NEGATION.test(text.slice(start, use.start));
+  });
+}
+
+// Where an object ends: these words start a new clause of their own.
+const OBJECT_STOP = new Set(
+  "and but while which who whose whom that where when because so then also".split(" "),
+);
+const isCount = (word: string) =>
+  Object.hasOwn(QUANTITY_WORDS, word) || Object.hasOwn(WORD_NUMBERS, word);
+
+/**
+ * What a claim is about: the next few content words in its clause ("led the company's
+ * engineering organisation" is about the company's engineering organisation). Counts are
+ * left to the number checks.
+ */
+function objectStems(text: string, use: ClaimUse): string[] {
+  const { end } = clauseRange(text, use.end);
+  const stems: string[] = [];
+  for (const word of words(text.slice(use.end, end))) {
+    if (OBJECT_STOP.has(word)) break;
+    if (word.length < 4 || /^\p{N}+$/u.test(word) || FILLER.has(word) || isCount(word)) continue;
+    stems.push(stem(word));
+    if (stems.length === 3) break;
+  }
+  return stems;
+}
+
+// Families whose "object" is a number or a period, which their own checks cover.
+const NO_OBJECT_CHECK = new Set(["proportion", "duration"]);
+
+/**
+ * A claim in the generated text is supported when a cited fact asserts the same family AND that
+ * same fact contains the words the claim is about. Family alone is too coarse: "led code
+ * reviews" must not license "led the engineering organisation".
+ */
+function claimSupported(use: ClaimUse, body: string, citedFacts: string[]): boolean {
+  const needed = NO_OBJECT_CHECK.has(use.family) ? [] : objectStems(body, use);
+  return citedFacts.some((fact) => {
+    if (!assertedUses(fact).some((asserted) => asserted.family === use.family)) return false;
+    const have = new Set(words(fact).map(stem));
+    return needed.every((stemmed) => have.has(stemmed));
+  });
+}
+
+// "Several years", "many years", "for years", "years of experience" without a number say that
+// the candidate has long experience without saying how long. Numbered phrases are handled by
+// the years check, so they are removed first.
+const VAGUE_QUALIFIED =
+  /(?<![\p{L}\p{N}])(?:several|many|multiple|numerous|countless|a few|a number of|various|plenty of)(?:\s+[\p{L}-]+){0,2}?\s+(?:years|yrs|decades|months)(?![\p{L}])/iu;
+const BARE_YEARS = /(?<![\p{L}\p{N}])(?:years|yrs)(?![\p{L}])/iu;
+
+function hasVagueDuration(text: string): boolean {
+  const rest = text.replace(YEARS_PHRASE, " ");
+  return VAGUE_QUALIFIED.test(rest) || BARE_YEARS.test(rest);
 }
 
 // Spelled-out quantities other than years ("five engineers", "millions of users"). "one" is left
@@ -243,6 +384,32 @@ function otherNumbers(text: string): string[] {
   return withoutYears.match(/\d+(?:[.,]\d+)*/gu) ?? [];
 }
 
+/** Whether every "N years" in `body` is stated by a cited fact in a place that supports it. */
+function yearsSupported(body: string, cites: string[], facts: Map<string, string>): boolean {
+  const total = new Set<number>();
+  const free = new Set<number>();
+  const skills: { name: string; years: number[] }[] = [];
+  for (const id of cites) {
+    const text = facts.get(id) ?? "";
+    if (id === "years") yearNumbers(text).forEach((n) => total.add(n));
+    else if (id.startsWith("skill:")) {
+      skills.push({ name: text.split(",")[0].trim().toLowerCase(), years: yearNumbers(text) });
+    } else yearNumbers(text).forEach((n) => free.add(n));
+  }
+  for (const match of body.matchAll(YEARS_PHRASE)) {
+    const raw = match[1].toLowerCase();
+    const years = Object.hasOwn(WORD_NUMBERS, raw) ? WORD_NUMBERS[raw] : Number(raw);
+    if (total.has(years) || free.has(years)) continue;
+    const { start, end } = clauseRange(body, match.index);
+    const clause = body.slice(start, end).toLowerCase();
+    const named = skills.some(
+      (skill) => skill.name !== "" && skill.years.includes(years) && clause.includes(skill.name),
+    );
+    if (!named) return false;
+  }
+  return true;
+}
+
 export function checkItem(
   item: Item,
   ctx: GroundingContext,
@@ -273,15 +440,20 @@ export function checkItem(
   }
 
   // Claims about responsibility, leadership, achievements, qualifications, seniority and
-  // durations: each family used must be used by a cited fact, which the candidate wrote.
-  const supportedFamilies = claimFamilies(cited);
-  for (const family of claimFamilies(body)) {
-    if (!supportedFamilies.has(family)) return { ok: false, reason: "unsupported_claim" };
+  // durations. Each one must be asserted (not denied or wished for) by a cited fact, which the
+  // candidate wrote, and that fact must contain what the claim is about.
+  for (const use of claimUses(body)) {
+    if (!claimSupported(use, body, citedTexts)) return { ok: false, reason: "unsupported_claim" };
+  }
+  // A vague length of experience needs a comparably vague statement in a cited fact.
+  if (hasVagueDuration(body) && !hasVagueDuration(cited)) {
+    return { ok: false, reason: "unsupported_claim" };
   }
 
-  // Years: only a number a cited fact states.
-  const statedYears = new Set(yearNumbers(cited));
-  if (yearNumbers(body).some((years) => !statedYears.has(years))) {
+  // Years: each "N years" must be stated by a cited fact in the right place. The `years` fact
+  // supports total experience; a skill's own years support only a claim naming that skill in the
+  // same clause; the candidate's own sentences (headline, summary, evidence) support what they say.
+  if (!yearsSupported(body, item.cites, ctx.facts)) {
     return { ok: false, reason: "years_mismatch" };
   }
 
@@ -293,7 +465,7 @@ export function checkItem(
   }
   const citedWords = new Set(words(cited));
   for (const word of words(body.replace(YEARS_PHRASE, " "))) {
-    if (!(word in QUANTITY_WORDS)) continue;
+    if (!Object.hasOwn(QUANTITY_WORDS, word)) continue;
     const digits = QUANTITY_WORDS[word];
     if (!citedWords.has(word) && !(digits !== null && citedWords.has(String(digits)))) {
       return { ok: false, reason: "unsupported_number" };
