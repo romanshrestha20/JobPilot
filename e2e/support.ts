@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { candidateSkill } from "@/features/candidate-profile/schema";
+import { candidateProfile, candidateSkill } from "@/features/candidate-profile/schema";
 import { jobAnalysis } from "@/features/job-analysis/schema";
+import { jobDraft } from "@/features/job-drafts/schema";
 import { jobPosting } from "@/features/job-intake/schema";
 import { user as userTable } from "@/lib/schema";
 import { connectTestDatabase } from "@/test/integration-db";
@@ -165,6 +166,90 @@ export async function seedAnalysis(
       attempts: run.attempts ?? 1,
       failureCode: run.status === "failed" ? run.failureCode : null,
       startedAt: run.status === "processing" ? new Date() : null,
+    });
+  } finally {
+    await close();
+  }
+}
+
+/**
+ * Gives a test user a profile and two skills with evidence, straight in the guarded test
+ * database. The location and work modes are never sent to a model; tests look for them to prove it.
+ */
+export async function seedDraftProfile(email: string, extras: { location: string; tag: string }) {
+  const { db, close } = await connectTestDatabase();
+  try {
+    const [owner] = await db
+      .select({ id: userTable.id })
+      .from(userTable)
+      .where(eq(userTable.email, email));
+    if (!owner) throw new Error("seedDraftProfile: test user not found");
+    await db.insert(candidateProfile).values({
+      userId: owner.id,
+      // The tag makes this user's model requests recognisable among parallel tests.
+      headline: `Backend engineer ${extras.tag}`,
+      summary: "Backend engineer who builds reliable APIs and services.",
+      location: extras.location,
+      yearsOfExperience: 6,
+      languages: ["English"],
+      workModes: ["remote", "hybrid"],
+    });
+    await db.insert(candidateSkill).values([
+      {
+        userId: owner.id,
+        skillKey: "typescript",
+        displayName: "TypeScript",
+        level: "advanced",
+        yearsOfExperience: 5,
+        evidence: "Built REST APIs in TypeScript for a payments service.",
+      },
+      {
+        userId: owner.id,
+        skillKey: "postgresql",
+        displayName: "PostgreSQL",
+        level: "intermediate",
+        yearsOfExperience: 3,
+        evidence: "Designed PostgreSQL schemas and tuned slow queries.",
+      },
+    ]);
+  } finally {
+    await close();
+  }
+}
+
+/** Adds one skill to a test user, straight in the guarded test database. */
+export async function addSkill(email: string, name: string) {
+  const { db, close } = await connectTestDatabase();
+  try {
+    const [owner] = await db
+      .select({ id: userTable.id })
+      .from(userTable)
+      .where(eq(userTable.email, email));
+    if (!owner) throw new Error("addSkill: test user not found");
+    await db
+      .insert(candidateSkill)
+      .values({ userId: owner.id, skillKey: name.toLowerCase(), displayName: name });
+  } finally {
+    await close();
+  }
+}
+
+/** Inserts a failed draft run, which the fake model cannot produce on demand. */
+export async function seedFailedDraft(jobId: string, kind: string, failureCode: string) {
+  const { db, close } = await connectTestDatabase();
+  try {
+    const [job] = await db
+      .select({ userId: jobPosting.userId })
+      .from(jobPosting)
+      .where(eq(jobPosting.id, jobId));
+    if (!job) throw new Error("seedFailedDraft: job not found");
+    await db.insert(jobDraft).values({
+      userId: job.userId,
+      jobId,
+      kind,
+      status: "failed",
+      failureCode,
+      attempts: 1,
     });
   } finally {
     await close();

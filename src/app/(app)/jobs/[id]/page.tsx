@@ -20,6 +20,7 @@ import {
 import { requireUser } from "@/features/identity/server";
 import { linkClass } from "@/components/ui/link";
 import { AnalysisPanel } from "./_analysis/analysis-panel";
+import { DraftsPanel } from "./_drafts/drafts-panel";
 import { MatchPanel } from "./_analysis/match-panel";
 
 export const metadata = { title: "Job · JobPilot" };
@@ -166,6 +167,13 @@ async function JobContent({ params, searchParams }: Props) {
           </Card>
         </div>
       </div>
+      <Card className="mt-6">
+        <CardContent>
+          <Suspense fallback={<LoadingState label="Loading drafts…" />}>
+            <DraftsPanel userId={user.id} jobId={job.id} />
+          </Suspense>
+        </CardContent>
+      </Card>
       <div className="mt-6">
         <DeleteJobForm jobId={job.id} />
       </div>

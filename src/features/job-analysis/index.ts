@@ -53,6 +53,12 @@ export {
 // Scoring surface for the matching module (src/features/job-matching). Pure values and
 // functions; the caller passes the profile in as an explicit argument.
 export { scoreMatch } from "./domain/score-match";
+
+// Pure helpers for job drafts (src/features/job-drafts): map a skill name to its canonical key,
+// find dictionary skills named in a text, and read a stored result with its strict schema.
+export { normalizeSkillName } from "./domain/skill-dictionary";
+export { findSkillKeysInText } from "./domain/skill-scan";
+export { groundedRequirementsSchema } from "./domain/requirements";
 export type {
   ComponentResult,
   MatchBreakdown,

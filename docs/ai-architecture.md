@@ -477,7 +477,7 @@ Unit tests for deterministic rules must never call a live model (`AGENTS.md`).
 1. ~~Which chat model to use locally.~~ Decided for now: `llama3.2`, after a small comparison with `qwen2.5:7b-instruct` on real hardware (section 4.3). Still open: prompt changes that might make a larger model worthwhile, and long-input checks against real token counts.
 2. ~~Compute the score on read (proposed) or persist a `match_result` row for history.~~ Decided and implemented: computed on read, never persisted (`src/features/job-matching/`). Still open: persisting history if score changes over time need to be shown.
 3. Accept `pg-boss` and a separate worker process (proposed; see the ADR).
-4. Whether profile data may ever be sent to a model (proposed: no, in this MVP). The match path is enforced local-only by tests: a byte-identical model request with and without a profile, and import-boundary tests.
+4. ~~Whether profile data may ever be sent to a model.~~ Decided 2026-10-18: not for extraction or matching, with one narrow exception, job drafts (CV text tailoring and cover letters), and only to a verified-local Ollama (see "Job drafts" below and `docs/security.md`). The match path is still enforced local-only by tests: a byte-identical model request with and without a profile, and import-boundary tests.
 5. ~~Whether `LLM_PROVIDER=demo` is allowed in production.~~ Decided: allowed only when `NODE_ENV` is explicitly `development` or `test`; unset, `production` and other values are rejected, no override.
 6. ~~Module name.~~ Decided: `job-analysis` for extraction; matching and scoring come later. Still open: whether `job_requirement` and `match_result` are folded into one `job_analysis` table as proposed.
 7. ~~Starter dictionary.~~ Decided: small, explicit and versioned (`skills-v1`). Still open: who maintains it and when it moves to tables.
@@ -496,3 +496,17 @@ Unit tests for deterministic rules must never call a live model (`AGENTS.md`).
 8. Real-model evaluation and prompt tuning.
 
 Each step is shipped, checked and committed separately.
+
+## Job drafts: CV tailoring and cover letters
+
+The first feature allowed to send candidate data to a model. The privacy rules and their limits are in `docs/security.md` ("Job drafts"); this section describes the design.
+
+- **Module:** `src/features/job-drafts/`. `domain/` and `application/` are pure (no Drizzle, Next.js, React or other features); `repository.ts` and `schema.ts` are persistence; `sources.ts` is the one file that reads other modules' public entries (job title and company, latest completed analysis, profile). The UI and Server Actions live in the app layer (`src/app/(app)/jobs/[id]/_drafts/`), like the analysis panel.
+- **Tasks:** `draft_cv_tailoring` and `draft_cover_letter` in the gateway. They run **only** through a gateway whose provider is a local-only Ollama (`createLocalDraftGateway`), never through the configured `LLM_PROVIDER`. The demo provider has no handler for them.
+- **Request flow:** the user presses Generate on the job page; the action checks the job, a completed analysis, a usable profile and the local endpoint; a `pending` row is inserted (one active run per job and kind, enforced by a partial unique index; a daily limit per user); `{ draftId, userId }` is queued. The worker claims the row, verifies the endpoint is local, reloads everything from the database as that user, builds the allowlisted input, calls the model once, validates and grounds the output, and completes or fails the row. Retries, release and stale recovery follow the analysis pipeline.
+- **Model output:** structured JSON validated with Zod, then grounded in code: unsupported claims (leadership, achievements, numbers, qualifications, seniority, years) and wording that only the job description supplies are removed (see `docs/security.md`, "Job drafts").
+- **Model output (shape):** structured JSON validated with Zod. Each item cites ids of the form `headline`, `summary`, `years`, `language:N`, `skill:N` and `evidence:N` from the request. The skill order in the CV draft is computed in code (required matches, then preferred, then the rest); the model only writes the summary, the bullets and the letter paragraphs.
+- **Freshness:** `input_hash` is the SHA-256 of the exact allowlisted model input. A draft is **out of date** when the hash of the current job title, company, requirements and profile fields differs from the stored one. Fields that are not sent (location, work modes, the description text, notes) do not change it.
+- **Provenance stored:** provider, model, prompt version, source analysis id, input hash, counts of dropped items. Never the prompt.
+- **Editing:** the generated text is kept; the user's edited text is stored separately and can be reset. Copying is client-side. Nothing is sent anywhere.
+- **Not built:** CV upload, documents, PDF export, other languages, application submission.

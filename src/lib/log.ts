@@ -19,8 +19,14 @@ export type LogFields = {
   userId?: string;
   jobId?: string;
   analysisId?: string;
+  /** Opaque id of a job draft run. */
+  draftId?: string;
+  /** "cv_tailoring" or "cover_letter" (a fixed label, never content). */
+  draftKind?: string;
   attempt?: number;
   droppedUngrounded?: number;
+  /** Count of generated items removed for lacking support. A number, never the items. */
+  droppedUnsupported?: number;
 };
 
 export type LogLevel = "info" | "warn" | "error";
@@ -35,8 +41,11 @@ const ALLOWED_FIELDS = new Set<string>([
   "userId",
   "jobId",
   "analysisId",
+  "draftId",
+  "draftKind",
   "attempt",
   "droppedUngrounded",
+  "droppedUnsupported",
 ]);
 
 const MAX_STRING_LENGTH = 100;

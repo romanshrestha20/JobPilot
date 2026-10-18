@@ -13,6 +13,9 @@ const testDatabaseUrl = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL,
   process.env.DATABASE_URL,
 ]);
 
+const FAKE_OLLAMA_PORT = 11499;
+const FAKE_OLLAMA_URL = `http://127.0.0.1:${FAKE_OLLAMA_PORT}`;
+
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
@@ -66,11 +69,22 @@ export default defineConfig({
         // here calls a model, so this placeholder is never contacted.
         LLM_PROVIDER: "ollama",
         LLM_MODEL: "e2e-placeholder",
+        // Job drafts only run against a local Ollama; the web side checks the address only.
+        OLLAMA_URL: FAKE_OLLAMA_URL,
         // Each test sends its own client address in X-Forwarded-For (e2e/fixtures.ts), playing
         // the part of a reverse proxy. The header is believed only because a proxy is declared;
         // this address is never one the tests use as a client.
         AUTH_TRUSTED_PROXIES: "10.255.255.254",
       },
+    },
+    {
+      // A stand-in for a local Ollama, on loopback (e2e/fake-ollama.ts). Job drafts never use the
+      // demo provider, so the worker below talks to this. It is not a model.
+      command: "pnpm exec tsx e2e/fake-ollama.ts",
+      wait: { stdout: /fake-ollama listening/ },
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { FAKE_OLLAMA_PORT: String(FAKE_OLLAMA_PORT) },
     },
     {
       // The background worker, against the same guarded test database. It is not a production
@@ -85,7 +99,12 @@ export default defineConfig({
         BETTER_AUTH_URL: BASE_URL,
         BETTER_AUTH_SECRET:
           process.env.BETTER_AUTH_SECRET || "e2e-only-secret-not-used-outside-tests-0123456789",
+        // Requirements extraction uses the keyword-based demo provider.
         LLM_PROVIDER: "demo",
+        // Drafts ignore LLM_PROVIDER: they use this Ollama endpoint (the stand-in above) and a
+        // model name, and refuse anything that is not local.
+        OLLAMA_URL: FAKE_OLLAMA_URL,
+        LLM_MODEL: "e2e-fake-model",
         // The demo provider needs an explicit development or test environment.
         NODE_ENV: "test",
       },

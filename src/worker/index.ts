@@ -21,7 +21,21 @@ import {
   createStaleRecovery,
   extractJobRequirements,
 } from "@/features/job-analysis";
+import {
+  DRAFT_QUEUE_NAME,
+  DRAFT_RETRY_DELAY_MAX_SECONDS,
+  DRAFT_RETRY_DELAY_SECONDS,
+  DRAFT_RETRY_LIMIT,
+  createDraftProcessor,
+  createDraftQueue,
+  createDraftRepository,
+  createDraftSources,
+  createStaleRecovery as createDraftStaleRecovery,
+  draftExpireInSeconds,
+  findSkillKeys,
+} from "@/features/job-drafts";
 import { createJobTextReader } from "@/features/job-intake/reader";
+import { createLocalDraftGateway } from "@/lib/ai";
 import { env } from "@/lib/env";
 import { log } from "@/lib/log";
 import { createWorkerQueue } from "@/lib/queue";
@@ -54,6 +68,24 @@ async function main() {
     llmTimeoutMs: env.LLM_TIMEOUT_MS,
   });
 
+  // Job drafts: the processor reads the profile as the run's owner and talks only to a verified
+  // local Ollama. The queue message it receives carries ids only.
+  const draftRepository = createDraftRepository(db);
+  const draftProcessor = createDraftProcessor({
+    repository: draftRepository,
+    sources: createDraftSources(db),
+    getGateway: createLocalDraftGateway,
+    findSkillKeys,
+    llmTimeoutMs: env.LLM_TIMEOUT_MS,
+  });
+  const draftRecovery = createDraftStaleRecovery({
+    repository: draftRepository,
+    queue: createDraftQueue({
+      send: (name, payload, options) => queue.send(name, payload, options),
+    }),
+    llmTimeoutMs: env.LLM_TIMEOUT_MS,
+  });
+
   const worker = createAnalysisWorker({
     queue,
     queueName: ANALYSIS_QUEUE_NAME,
@@ -66,6 +98,21 @@ async function main() {
     },
     processor,
     recovery,
+    additional: [
+      {
+        label: "draft",
+        queueName: DRAFT_QUEUE_NAME,
+        queueSettings: {
+          policy: "short",
+          retryLimit: DRAFT_RETRY_LIMIT,
+          retryDelaySeconds: DRAFT_RETRY_DELAY_SECONDS,
+          retryDelayMaxSeconds: DRAFT_RETRY_DELAY_MAX_SECONDS,
+          expireInSeconds: draftExpireInSeconds(env.LLM_TIMEOUT_MS),
+        },
+        processor: draftProcessor,
+        recovery: draftRecovery,
+      },
+    ],
     logger: log,
   });
 

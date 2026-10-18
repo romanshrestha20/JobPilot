@@ -3,6 +3,7 @@ import { env } from "@/lib/env";
 import type { DemoHandlers } from "./demo-provider";
 import { createProviderFromConfig } from "./factory";
 import { createAiGateway } from "./gateway";
+import { checkDraftModel, createLocalOllamaGateway } from "./local-gateway";
 import type { AiGateway } from "./types";
 
 /**
@@ -25,6 +26,26 @@ export function createConfiguredGateway(demoHandlers: DemoHandlers): AiGateway {
   });
 }
 
+/**
+ * The gateway for job drafts, the only one that may receive candidate data. It ignores
+ * `LLM_PROVIDER`: it always uses the configured Ollama, and only if that endpoint is local.
+ * Throws `LocalModelRequiredError` otherwise, before any profile data has been read.
+ */
+export function createLocalDraftGateway(): AiGateway {
+  return createLocalOllamaGateway({
+    ollamaUrl: env.OLLAMA_URL,
+    model: env.LLM_MODEL,
+    timeoutMs: env.LLM_TIMEOUT_MS,
+  });
+}
+
+/** Whether drafts can run with the current configuration (no connection is made). */
+export function checkConfiguredDraftModel() {
+  return checkDraftModel({ ollamaUrl: env.OLLAMA_URL, model: env.LLM_MODEL });
+}
+
+export { LocalModelRequiredError } from "./local-gateway";
+export type { DraftModelProblem } from "./local-gateway";
 export { AI_ERROR_CODES, AI_ERROR_MESSAGES, AiError } from "./errors";
 export type { AiErrorCode } from "./errors";
 export type { AiGateway, AiResult, AiTask, LlmProvider } from "./types";

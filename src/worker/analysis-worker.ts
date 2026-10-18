@@ -31,12 +31,22 @@ export class RetryDelivery extends Error {
  */
 export class HandlerFailure extends Error {
   readonly code: string;
-  constructor(code: string) {
-    super(`Analysis handler failed (${code}).`);
+  constructor(code: string, subject = "Analysis") {
+    super(`${subject} handler failed (${code}).`);
     this.name = "HandlerFailure";
     this.code = code;
   }
 }
+
+/** Another queue the same process serves, with its own use case and recovery (job drafts). */
+export type AdditionalQueue = {
+  /** Prefix of its log events and the subject of its failure message, e.g. "draft". */
+  label: string;
+  queueName: string;
+  queueSettings: QueueSettings;
+  processor: { process(payload: unknown): Promise<{ kind: string }> };
+  recovery: { recover(): Promise<unknown> };
+};
 
 export type AnalysisWorkerDeps = {
   queue: WorkerQueuePort;
@@ -44,6 +54,7 @@ export type AnalysisWorkerDeps = {
   queueSettings: QueueSettings;
   processor: { process(payload: unknown): Promise<{ kind: string }> };
   recovery: { recover(): Promise<unknown> };
+  additional?: AdditionalQueue[];
   logger: Logger;
   concurrency?: number;
   recoveryIntervalMs?: number;
@@ -62,14 +73,23 @@ export function createAnalysisWorker(deps: AnalysisWorkerDeps) {
   let timer: ReturnType<typeof setInterval> | undefined;
   let sweeping = false;
 
+  const queues: AdditionalQueue[] = [
+    { label: "analysis", queueName, queueSettings, processor, recovery },
+    ...(deps.additional ?? []),
+  ];
+
   async function sweep() {
     // One pass at a time: a slow pass must not stack up behind itself.
     if (sweeping) return;
     sweeping = true;
     try {
-      await recovery.recover();
-    } catch {
-      logger.error({ event: "analysis.recovery_failed", code: "recovery_failed" });
+      for (const entry of queues) {
+        try {
+          await entry.recovery.recover();
+        } catch {
+          logger.error({ event: `${entry.label}.recovery_failed`, code: "recovery_failed" });
+        }
+      }
     } finally {
       sweeping = false;
     }
@@ -78,22 +98,25 @@ export function createAnalysisWorker(deps: AnalysisWorkerDeps) {
   return {
     async start() {
       await queue.start();
-      await queue.ensureQueue(queueName, queueSettings);
-      await queue.work(
-        queueName,
-        { concurrency: deps.concurrency ?? 1, pollingIntervalSeconds: 2 },
-        async (payload) => {
-          let outcome: { kind: string };
-          try {
-            outcome = await processor.process(payload);
-          } catch (error) {
-            const code = safeErrorCode(error);
-            logger.error({ event: "analysis.handler_failed", code });
-            throw new HandlerFailure(code);
-          }
-          if (outcome.kind === "retry") throw new RetryDelivery();
-        },
-      );
+      for (const entry of queues) {
+        await queue.ensureQueue(entry.queueName, entry.queueSettings);
+        const subject = entry.label.charAt(0).toUpperCase() + entry.label.slice(1);
+        await queue.work(
+          entry.queueName,
+          { concurrency: deps.concurrency ?? 1, pollingIntervalSeconds: 2 },
+          async (payload) => {
+            let outcome: { kind: string };
+            try {
+              outcome = await entry.processor.process(payload);
+            } catch (error) {
+              const code = safeErrorCode(error);
+              logger.error({ event: `${entry.label}.handler_failed`, code });
+              throw new HandlerFailure(code, subject);
+            }
+            if (outcome.kind === "retry") throw new RetryDelivery();
+          },
+        );
+      }
       await sweep();
       timer = setInterval(() => void sweep(), recoveryIntervalMs);
       logger.info({ event: "worker.started" });

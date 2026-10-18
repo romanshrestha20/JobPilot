@@ -2,7 +2,7 @@ import type { ZodType } from "zod";
 import type { AiErrorCode } from "./errors";
 
 /** Tasks the gateway knows about. Each one has a schema owned by the feature that asks. */
-export type AiTask = "extract_job_requirements";
+export type AiTask = "extract_job_requirements" | "draft_cv_tailoring" | "draft_cover_letter";
 
 export type ProviderName = "ollama" | "demo";
 

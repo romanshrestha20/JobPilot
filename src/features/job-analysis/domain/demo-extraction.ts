@@ -1,4 +1,5 @@
-import { LANGUAGE_NAMES, SCAN_TERMS } from "./skill-dictionary";
+import { LANGUAGE_NAMES } from "./skill-dictionary";
+import { SKILL_PATTERNS } from "./skill-scan";
 import {
   REQUIREMENT_LIMITS,
   REQUIREMENTS_SCHEMA_VERSION,
@@ -13,14 +14,6 @@ export const DEMO_LABEL = "Demo extraction (no AI model)";
 const PREFERRED_CUE = /nice[- ]to[- ]have|preferred|bonus|a plus|is a plus|desirable/iu;
 const REQUIRED_CUE =
   /requirements?|required|must[- ]have|qualifications|responsibilities|you have/iu;
-
-const escape = (term: string) => term.replace(/[.*+?^${}()|[\]\\/]/gu, "\\$&");
-
-const SKILL_PATTERNS = SCAN_TERMS.map((entry) => ({
-  ...entry,
-  // Not preceded or followed by letters, digits, "+" or "#": "Java" must not match "JavaScript".
-  pattern: new RegExp(`(?<![\\p{L}\\p{N}_+#])${escape(entry.term)}(?![\\p{L}\\p{N}_+#])`, "iu"),
-}));
 
 const YEARS = new RegExp(
   `(?<![\\p{L}\\p{N}])(\\d{1,2}|${Object.keys(NUMBER_WORDS).join("|")})\\+?\\s*(?:years?|yrs?)(?![\\p{L}])`,

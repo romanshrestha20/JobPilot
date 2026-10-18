@@ -115,9 +115,9 @@ Job descriptions are written by third parties and are untrusted. They may contai
 
 ### Privacy and data minimization
 
-- The model receives the **job description text** only (the extraction prompt takes no title, company or other field). The candidate profile, skills, location, CV text and any document are never sent in this feature. Matching runs locally in application code.
+- The **requirements extraction** sends the **job description text** only (the extraction prompt takes no title, company or other field). The candidate profile, skills, location, CV text and any document are never sent by it. Matching runs locally in application code and stays deterministic and computed on read. The one exception, for job drafts, is described in "Job drafts" below.
 - With `LLM_PROVIDER=ollama` inference runs on the operator's own Ollama host; no data leaves that machine unless the operator points `OLLAMA_URL` elsewhere, which then becomes a deployment and privacy decision. Hosted providers are not supported.
-- Any later feature that sends profile data or documents to a model (an AI explanation, CV tailoring) needs its own review, user-visible disclosure and this document updated first.
+- Any other feature that sends profile data or documents to a model (an AI explanation, say) needs its own review, user-visible disclosure and this document updated first. Job drafts are the only approved exception.
 - Analysis rows are owner-scoped, deleted with the job or the user (`ON DELETE CASCADE`), and contain no data the user did not already provide, apart from the extraction derived from it.
 - Queue payloads contain ids only.
 
@@ -178,6 +178,44 @@ Drizzle builds its error message from the SQL and every bound parameter (`Failed
 
 The match score measures how much of the requirements **stated in a job description** the user's own profile covers, using fixed, versioned rules, and it reports how much information it could use (coverage). It is not a prediction of hiring, interview or offer probability, and the product must not present it as one. Missing information on either side is shown as missing, not scored as a gap.
 
+### Job drafts (CV tailoring and cover letters): the narrow privacy exception
+
+Approved for this feature only (decision recorded 2026-10-18). Candidate profile data may be sent to an Ollama instance that is **verified local**, solely to write the draft the user asked for. Nothing else changes: requirements extraction still sees only the job text, and the match path (`job-matching`) stays local, deterministic and computed on read.
+
+**What the model receives (strict allowlist, built in one place, `src/features/job-drafts/domain/model-input.ts`):**
+
+- Job: title, company, and the grounded requirements (skill names, minimum years, languages, work mode). Not the description, the link, the location or the notes.
+- Profile: headline, summary, total years of experience, languages, and the skills with their level, years and evidence text. Not the name, e-mail, account or user ids, location or work modes.
+- Cover letters are signed `[Your name]` by code; the model is never given a name. The greeting and closing are added by code as well.
+
+**Locality is enforced, not assumed (`src/lib/ai/local-endpoint.ts`, `local-fetch.ts`):**
+
+1. The configured `OLLAMA_URL` must be `http:`, carry no credentials, and name `localhost` or a loopback IP literal (`127.0.0.0/8`, `::1`, IPv4-mapped loopback). The URL is parsed first, so decimal, octal and hexadecimal spellings are normalized before the check, and `localhost.example.com`, `127.0.0.1.example.com`, `user@host` tricks, `0.0.0.0`, private LAN addresses and `host.docker.internal` are refused.
+2. At connection time the request goes through `node:http` with its own DNS lookup that accepts only loopback answers, so a name that resolves elsewhere (DNS rebinding included) cannot be used. No proxy is used and a redirect is never followed.
+3. After the connection is made and **before a single byte of the request is written**, the peer address of the socket must be loopback. Otherwise the connection is destroyed.
+4. Any failure is final: the draft ends `local_only_required`. There is no fallback to the demo provider, another endpoint or a hosted model. `LLM_PROVIDER` is ignored for drafts, and a missing `LLM_MODEL` also refuses.
+
+**Limits of that guarantee (stated, not hidden):** "local" means the TCP peer is a loopback address. A service listening on loopback that forwards to another machine (an SSH tunnel, a port forward, a reverse proxy, a container port mapping to a remote host) cannot be detected from inside the application, and neither can an operating system whose `localhost` entry was altered. Deployments must not point loopback at a remote model. A genuinely local Ollama reached through a private address or `host.docker.internal` is refused rather than trusted.
+
+**Other guarantees:**
+
+- Generation starts only when the user presses the button, after the privacy notice on the Drafts card. Nothing is generated in the background or on page load.
+- The queue payload is `{ draftId, userId }`. The worker reloads the job, the requirements and the profile from the database and checks ownership; the web request never hands profile data to the queue.
+- Prompts, generated text, evidence and provider error bodies are never logged. Failures are reported as fixed codes; database errors go through the existing sanitizing boundary.
+- Drafts are owner-scoped rows (composite foreign key to the job, deleted with the job or the user), shown only on the owner's job page. They are not used by analytics or by any other AI task.
+
+**Output checks (`domain/grounding.ts`) and what they do not prove.** Valid JSON is not accepted as true. Every generated item must cite fact ids that exist, and is dropped unless all of these hold:
+
+- **Skills:** it names only skills the candidate listed (or that the cited text itself names). A requirement of the job that the candidate lacks is never claimed.
+- **Claims:** if it uses a word from a claim family (leadership, management, mentoring, ownership or responsibility, founding, awards and recognition, improvements and growth, degrees, certifications and licences, schools, publications and talks, seniority and titles, durations such as "a decade" or "months", percentages), a cited fact, which the candidate wrote, must use the same family. "Led a team" needs "led/lead/leader" in a cited fact; citing a fact about something else does not help.
+- **Years and numbers:** "N years" must match a number a cited fact states; any other number, in digits or spelled out ("five", "millions"), must appear in a cited fact.
+- **Wording:** most content words must come from the cited facts. Words that only the job supplies (requirement names, its phrasing, the years it asks for) do not count: the job description says what the employer wants, not what the candidate has. The job's title and company may be written out exactly, to name the role, and nothing more.
+- **Form:** no placeholders in brackets, links or e-mail addresses; bullets must cite the candidate's own evidence.
+
+An item that fails is removed and counted ("1 sentence was removed because your profile did not support it"). A summary that fails fails the draft, and a draft with nothing left fails as `invalid_output`; nothing unchecked is stored.
+
+**What this cannot do:** prove that a sentence is true. The claim families are a fixed English word list; a claim made in words outside it ("ran the department", "built the company's core product") is checked only by the word-overlap rule, not by a claim rule. The candidate's own evidence can be cited for a sentence it does not actually support, if the claim word appears in it. The checks work on words, not meaning. The overlap thresholds are untuned policy, and the whole set has been tested with synthetic sentences and a stand-in model, never a real one. Drafts are labelled AI-assisted and must be reviewed before use.
+
 ### Match path: candidate data stays local
 
 `src/features/job-matching/` reads the signed-in user's profile and skills only after the job's ownership and a completed analysis are confirmed, and compares them in-process with `scoreMatch`. It has no access to the AI gateway, the extraction use case or the queue (its composition binds a queue that throws), and nothing is stored. Tests: a byte-identical model request (URL, method, headers, body) for the same job text with no profile, with a full profile and for another user, with unique profile markers absent from every request; import-boundary tests for the match path, the worker, the queue and the AI layer; an integration test that another user's skills never change a result and that foreign, missing and malformed ids are one `not_found`.
@@ -216,6 +254,8 @@ Threat checks to complete and record here: injection tests passing, schema and g
 - When AI job analysis ships: run the queue worker as a separate process with the same environment validation, keep Ollama reachable only from the application hosts, and review the log output for redaction (see "AI features").
 
 ## Verification status
+
+**Job drafts:** tested as described in `docs/testing.md` (unit, PostgreSQL, a real pg-boss queue, Playwright with a stand-in local Ollama). **Not tested:** a real Ollama model (so no evidence about the quality or the grounding pass rate of real output, and the overlap thresholds in `grounding.ts` are unvalidated policy), a loopback listener that forwards to another machine (cannot be detected), a modified `localhost` entry in the operating system, and `OLLAMA_URL` values other than loopback addresses. DNS answers and a non-loopback peer are simulated with a stub resolver and a fake socket.
 
 Tested: origin validation and the rate-limit rules through the real Better Auth handler with in-memory counters (`src/lib/auth-config.test.ts`), the database-backed counters, concurrency, several instances and forwarding headers against PostgreSQL (`src/lib/auth-rate-limit.integration.test.ts`), proxy list validation (`src/lib/trusted-proxies.test.ts`), redirect rules (`src/lib/safe-redirect.test.ts`), proxy behavior (`src/proxy.test.ts`), and a manual smoke test against `next start` over plain HTTP on localhost.
 

@@ -16,5 +16,18 @@ export function createJobTextReader(db: PostgresJsDatabase) {
       const record = await repository.findForUser(userId, jobId);
       return record ? { description: record.description } : null;
     },
+
+    /**
+     * Title and company only, for job drafts: the least that makes a letter job-specific. The
+     * description, link, location and notes are not part of it.
+     */
+    async findJobHeader(
+      userId: string,
+      jobId: string,
+    ): Promise<{ title: string; company: string } | null> {
+      if (!jobIdSchema.safeParse(jobId).success) return null;
+      const record = await repository.findForUser(userId, jobId);
+      return record ? { title: record.title, company: record.company } : null;
+    },
   };
 }
