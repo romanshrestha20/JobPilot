@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isFileInside } from "./paths";
+import { EVAL_OUTPUT_DIR, isFileInside } from "./paths";
 
 let root: string;
 let outside: string;
@@ -20,6 +20,16 @@ beforeAll(() => {
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
+});
+
+describe("EVAL_OUTPUT_DIR", () => {
+  it("is not the folder Playwright empties on every e2e run", () => {
+    const config = readFileSync(join(process.cwd(), "playwright.config.ts"), "utf8");
+    const playwrightDir = /outputDir:\s*"([^"]+)"/.exec(config)?.[1];
+    expect(playwrightDir).toBeDefined();
+    expect(isFileInside(join(EVAL_OUTPUT_DIR, "x.json"), playwrightDir!)).toBe(false);
+    expect(isFileInside(join(playwrightDir!, "x.json"), EVAL_OUTPUT_DIR)).toBe(false);
+  });
 });
 
 const inside = (path: string) => isFileInside(path, "test-results", root);

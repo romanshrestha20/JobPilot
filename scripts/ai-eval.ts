@@ -17,7 +17,7 @@
  *   --runs N                              repetitions per case, 1 to 20 (default 1)
  *   --out FILE                            write the report as stable, sorted JSON
  *   --export-for-review FILE              drafts only: write the SYNTHETIC drafts to a file under
- *                                         test-results/ for a human audit
+ *                                         eval-results/ for a human audit
  *   --strict                              exit 1 when any acceptance criterion is missed
  *   --compare A.json B.json               print the numeric differences between two reports
  *
@@ -48,7 +48,7 @@ import {
 } from "@/features/job-drafts/eval/draft-eval";
 import { LocalModelRequiredError, createLocalOllamaGateway } from "@/lib/ai/local-gateway";
 import { formatCriteria, formatDeltas } from "@/lib/eval/format";
-import { isFileInside } from "@/lib/eval/paths";
+import { EVAL_OUTPUT_DIR, isFileInside } from "@/lib/eval/paths";
 import { compareNumbers, stableStringify } from "@/lib/eval/stats";
 import { createProviderFromConfig } from "@/lib/ai/factory";
 import { createAiGateway } from "@/lib/ai/gateway";
@@ -157,7 +157,7 @@ function ollamaSettings() {
 }
 
 /** Reports and review files may only be written inside this git-ignored folder. */
-const OUTPUT_DIR = "test-results";
+const OUTPUT_DIR = EVAL_OUTPUT_DIR;
 
 /** Checked before any run, so a bad path never costs a long model run. */
 function assertOutputPaths() {

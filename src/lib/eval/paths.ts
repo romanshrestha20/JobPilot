@@ -18,6 +18,12 @@ function landing(path: string): string {
   return resolve(realpathSync(existing), ...rest);
 }
 
+/**
+ * Where evaluation reports and review sheets go (git-ignored). Not `test-results/`: Playwright
+ * empties that folder at the start of every `pnpm test:e2e`, which deleted a holdout run's files.
+ */
+export const EVAL_OUTPUT_DIR = "eval-results";
+
 const escapes = (rel: string) =>
   rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 
