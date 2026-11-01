@@ -1,0 +1,93 @@
+# Production-shaped stack: web, worker, PostgreSQL. See docs/deployment.md for the release procedure.
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.production build
+#   docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops run --rm migrate
+#   docker compose -f docker-compose.prod.yml --env-file .env.production up -d
+#
+# Migrations never run on start: `migrate` is a profile-gated one-shot you run on purpose.
+# PostgreSQL has no published port. The web port is bound to loopback for a reverse proxy.
+
+name: jobpilot-prod
+
+x-app: &app
+  build: .
+  image: jobpilot:${JOBPILOT_TAG:-local}
+  init: true
+  restart: unless-stopped
+  env_file: .env.production
+  environment:
+    # Built here so the password is written once. Use a URL-safe password (hex).
+    DATABASE_URL: postgresql://jobpilot:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/jobpilot
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jobpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: jobpilot
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobpilot -d jobpilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    <<: *app
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    stop_grace_period: 30s
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ["node_modules/.bin/tsx", "--conditions=react-server", "src/worker/index.ts"]
+    depends_on:
+      db: { condition: service_healthy }
+    # An in-flight model call can run for LLM_TIMEOUT_MS (at most 300 s). A run cut off by a
+    # forced stop is picked up by stale-run recovery on the next start.
+    stop_grace_period: 120s
+
+  # Optional local model for the worker. It joins the worker's network namespace, so the worker
+  # reaches it at http://localhost:11434, which is the only kind of address the privacy rule
+  # accepts for candidate data. Nothing else can reach it: it publishes no port.
+  # Enable with `--profile ollama`; then `docker compose ... exec ollama ollama pull <LLM_MODEL>`
+  # (and <LLM_DRAFT_MODEL> if set).
+  ollama:
+    image: ollama/ollama:latest
+    profiles: [ollama]
+    restart: unless-stopped
+    network_mode: "service:worker"
+    volumes:
+      - ollama_models:/root/.ollama
+    depends_on: [worker]
+
+  migrate:
+    <<: *app
+    profiles: [ops]
+    restart: "no"
+    command: ["node_modules/.bin/tsx", "scripts/migrate.ts"]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pg_data:
+  ollama_models:

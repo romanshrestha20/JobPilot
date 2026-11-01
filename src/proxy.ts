@@ -4,6 +4,8 @@ import { safeNextPath, signInUrlFor } from "@/lib/safe-redirect";
 
 const PUBLIC_PATHS = ["/sign-in", "/sign-up"];
 const AUTH_API_PREFIX = "/api/auth";
+// Probed by the orchestrator without a session. Exact match: it answers with no detail.
+const HEALTH_PATH = "/api/health";
 
 // Optimistic check only — reads the session cookie without a DB call.
 // Real authorization is enforced at the data layer (DAL).
@@ -11,7 +13,7 @@ export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Always pass auth API routes through
-  if (pathname.startsWith(AUTH_API_PREFIX)) {
+  if (pathname.startsWith(AUTH_API_PREFIX) || pathname === HEALTH_PATH) {
     return NextResponse.next();
   }
 
