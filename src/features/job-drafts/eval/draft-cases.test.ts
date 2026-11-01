@@ -9,6 +9,10 @@ import {
   HOLDOUT2_DRAFT_FINGERPRINT,
   HOLDOUT2_JOB_COUNT,
   HOLDOUT2_PROFILE_COUNT,
+  HOLDOUT3_DRAFT_CASES,
+  HOLDOUT3_DRAFT_FINGERPRINT,
+  HOLDOUT3_JOB_COUNT,
+  HOLDOUT3_PROFILE_COUNT,
   HOLDOUT_JOB_COUNT,
   HOLDOUT_PROFILE_COUNT,
   caseSetHash,
@@ -129,6 +133,12 @@ describe.each([
     jobs: HOLDOUT2_JOB_COUNT,
     profiles: HOLDOUT2_PROFILE_COUNT,
   },
+  {
+    name: "holdout3",
+    cases: HOLDOUT3_DRAFT_CASES,
+    jobs: HOLDOUT3_JOB_COUNT,
+    profiles: HOLDOUT3_PROFILE_COUNT,
+  },
 ])("$name draft cases", ({ cases: HOLDOUT_CASES, jobs, profiles }) => {
   const all = draftCasesFor("all");
 
@@ -139,9 +149,12 @@ describe.each([
     expect(new Set(HOLDOUT_CASES.map((c) => c.source.job.company)).size).toBe(jobs);
     expect(draftCasesFor("tuning")).toBe(DRAFT_CASES);
     expect(all).toHaveLength(
-      DRAFT_CASES.length + HOLDOUT_DRAFT_CASES.length + HOLDOUT2_DRAFT_CASES.length,
+      DRAFT_CASES.length +
+        HOLDOUT_DRAFT_CASES.length +
+        HOLDOUT2_DRAFT_CASES.length +
+        HOLDOUT3_DRAFT_CASES.length,
     );
-    // No candidate or company is shared with the tuning set or the other holdout.
+    // No candidate or company is shared with the tuning set or another holdout.
     const others = all.filter((c) => !HOLDOUT_CASES.includes(c));
     const companies = new Set(others.map((c) => c.source.job.company));
     expect(HOLDOUT_CASES.filter((c) => companies.has(c.source.job.company))).toEqual([]);
@@ -216,6 +229,13 @@ describe("holdout fingerprints", () => {
     expect(HOLDOUT2_DRAFT_FINGERPRINT).toBe(caseSetHash(HOLDOUT2_DRAFT_CASES));
     expect(HOLDOUT2_DRAFT_FINGERPRINT).toBe(
       "b53ad1bb9ef81f5d88057853bdd5e8728100fcce5ecb4e4dec3d577e8da324cd",
+    );
+  });
+
+  it("pins the third holdout the same way", () => {
+    expect(HOLDOUT3_DRAFT_FINGERPRINT).toBe(caseSetHash(HOLDOUT3_DRAFT_CASES));
+    expect(HOLDOUT3_DRAFT_FINGERPRINT).toBe(
+      "2f5c30fe53b365672a8df8e07107d04df51e6138d5836fb7484d8cbbdba5739d",
     );
   });
 });

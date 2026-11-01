@@ -1,7 +1,7 @@
 /**
  * Evaluation of CV tailoring and cover-letter drafts.
  *
- *   pnpm ai:eval:drafts --provider ollama [--model NAME] [--runs N] [--split tuning|holdout|holdout2|all]
+ *   pnpm ai:eval:drafts --provider ollama [--model NAME] [--runs N] [--split tuning|holdout|holdout2|holdout3|all]
  *       [--max-attempts N] [--out FILE] [--review-out FILE] [--strict]
  *   pnpm ai:eval:drafts --only reliability            no model; fault injection only
  *   pnpm ai:eval:drafts --score-review FILE           read back a human-scored review sheet
@@ -192,8 +192,8 @@ async function main() {
   const runs = requireInt("--runs", 1, 1, 20);
   const maxAttempts = requireInt("--max-attempts", DRAFT_MAX_ATTEMPTS, 1, DRAFT_MAX_ATTEMPTS);
   const split = (flagValue("--split") ?? "tuning") as DraftSplit;
-  if (!["tuning", "holdout", "holdout2", "all"].includes(split)) {
-    throw new Error("--split must be tuning, holdout, holdout2 or all.");
+  if (!["tuning", "holdout", "holdout2", "holdout3", "all"].includes(split)) {
+    throw new Error("--split must be tuning, holdout, holdout2, holdout3 or all.");
   }
   const cases = draftCasesFor(split);
   const timeoutMs = timeoutFromEnv();

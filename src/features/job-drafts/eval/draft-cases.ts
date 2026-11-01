@@ -1296,11 +1296,400 @@ export const HOLDOUT2_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT2_DRAFT_CASES);
 export const HOLDOUT2_JOB_COUNT = HOLDOUT2_JOBS.length;
 export const HOLDOUT2_PROFILE_COUNT = HOLDOUT2_PROFILES.length;
 
-export type DraftSplit = "tuning" | "holdout" | "holdout2" | "all";
+// ----------------------------------------------------------------------------- holdout 3
+//
+// A third, independent holdout, written on 2026-11-01 before any of its outputs were seen. Holdout 2
+// sentences were read to fix the skill-level rule (ADR 0007, "Revision 2"), so holdout 2 is tuning
+// data now. Same shape: ten candidates, thirty jobs in ten fields, 100 cases, new names and wording.
+// `HOLDOUT3_DRAFT_FINGERPRINT` pins it.
+
+const HOLDOUT3_PROFILES: { id: string; field: string; tags: DraftCaseTag[]; profile: Profile }[] = [
+  {
+    id: "k01-android",
+    field: "android",
+    tags: ["rich"],
+    profile: {
+      headline: "Android developer",
+      summary: "Developer who builds Android apps for public transport.",
+      yearsOfExperience: 5,
+      languages: ["English", "Norwegian"],
+      skills: [
+        sk("Kotlin", "advanced", 5, "Built the ticket purchase flow of an Android app in Kotlin."),
+        sk(
+          "Java",
+          "intermediate",
+          4,
+          "Kept the older Java parts of the app working during the move to Kotlin.",
+        ),
+        sk("Git", "intermediate", 5, null),
+        sk("CI/CD", "beginner", 1, "Added a build step that runs the unit tests on each change."),
+      ],
+    },
+  },
+  {
+    id: "k02-data-loads",
+    field: "data",
+    tags: ["rich"],
+    profile: {
+      headline: "Data engineer",
+      summary: "Engineer who builds the daily data loads for a retail chain.",
+      yearsOfExperience: 6,
+      languages: ["English", "Portuguese"],
+      skills: [
+        sk(
+          "Python",
+          "advanced",
+          6,
+          "Wrote Python jobs that load 2,500,000 sales rows each morning.",
+        ),
+        sk("SQL", "advanced", 6, "Rewrote the slowest reporting queries in SQL."),
+        sk("Docker", "intermediate", 3, "Packaged the load jobs in Docker images."),
+        sk("AWS", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "k03-go-services",
+    field: "go",
+    tags: ["rich"],
+    profile: {
+      headline: "Backend developer",
+      summary: "Backend developer who writes small network services.",
+      yearsOfExperience: 4,
+      languages: ["English"],
+      skills: [
+        sk("Go", "advanced", 3, "Wrote a rate limiting service in Go."),
+        sk(
+          "PostgreSQL",
+          "intermediate",
+          4,
+          "Designed the tables for the customer accounts service.",
+        ),
+        sk("Kubernetes", "beginner", 1, "Deployed the services to a test cluster on Kubernetes."),
+        sk("Linux", "intermediate", 4, null),
+      ],
+    },
+  },
+  {
+    id: "k04-fullstack-ts",
+    field: "fullstack",
+    tags: ["rich"],
+    profile: {
+      headline: "Full stack developer",
+      summary: null,
+      yearsOfExperience: 3,
+      languages: ["English", "Spanish"],
+      skills: [
+        sk("TypeScript", "intermediate", 3, "Built an event booking site in TypeScript."),
+        sk("React", "intermediate", 3, "Built the seat picker in React."),
+        sk("Node.js", "intermediate", 2, "Wrote the booking API in Node.js."),
+        sk("GraphQL", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "k05-embedded-negation",
+    field: "embedded",
+    tags: ["rich", "negation"],
+    profile: {
+      headline: "Embedded software engineer",
+      summary: "Embedded engineer for industrial sensors. I have never built web front ends.",
+      yearsOfExperience: 9,
+      languages: ["English", "German"],
+      skills: [
+        sk("C++", "advanced", 9, "Wrote the firmware for a vibration sensor in C++."),
+        sk("Linux", "advanced", 7, "Built the Linux images for the sensor gateways."),
+        sk("Python", "beginner", 2, "Wrote Python scripts that read test data from the sensors."),
+        sk("Git", "intermediate", 6, null),
+      ],
+    },
+  },
+  {
+    id: "k06-graduate",
+    field: "entry",
+    tags: ["minimal", "no-years"],
+    profile: {
+      headline: "Computer science graduate",
+      summary: "Graduated in 2026 with a thesis on route planning.",
+      yearsOfExperience: null,
+      languages: ["English"],
+      skills: [
+        sk("Java", "beginner", null, "Wrote the route planning thesis project in Java."),
+        sk("Python", "beginner", null),
+        sk("SQL", "beginner", null),
+      ],
+    },
+  },
+  {
+    id: "k07-engineering-manager",
+    field: "management",
+    tags: ["rich", "leadership"],
+    profile: {
+      headline: "Engineering manager",
+      summary: "Engineering manager for a team of six backend developers.",
+      yearsOfExperience: 14,
+      languages: ["English", "Danish"],
+      skills: [
+        sk("Java", "advanced", 10, "Led the rewrite of the order service in Java."),
+        sk("Spring", "advanced", 8, null),
+        sk("AWS", "intermediate", 4, "Moved the team's test environments to AWS."),
+        sk("Kubernetes", "beginner", 2, null),
+      ],
+    },
+  },
+  {
+    id: "k08-ui-developer",
+    field: "ui",
+    tags: ["rich"],
+    profile: {
+      headline: "UI developer",
+      summary: "Developer who turns product designs into accessible web pages.",
+      yearsOfExperience: 7,
+      languages: ["English", "Spanish"],
+      skills: [
+        sk("CSS", "advanced", 7, "Wrote the shared CSS styles used by three products."),
+        sk("HTML", "advanced", 7, null),
+        sk("Tailwind CSS", "intermediate", 2, "Moved the marketing pages to Tailwind CSS."),
+        sk("JavaScript", "beginner", 2, "Wrote small interactive widgets in JavaScript."),
+      ],
+    },
+  },
+  {
+    id: "k09-skills-and-years",
+    field: "backend",
+    tags: ["minimal", "no-evidence"],
+    profile: {
+      headline: null,
+      summary: null,
+      yearsOfExperience: 2,
+      languages: ["English"],
+      skills: [
+        sk("Java", "intermediate", 2),
+        sk("SQL", "intermediate", 2),
+        sk("Spring", "beginner", 1),
+      ],
+    },
+  },
+  {
+    id: "k10-angular",
+    field: "angular",
+    tags: ["rich"],
+    profile: {
+      headline: "Frontend developer",
+      summary: "Frontend developer on internal banking tools.",
+      yearsOfExperience: 4,
+      languages: ["English", "Finnish"],
+      skills: [
+        sk("Angular", "intermediate", 3, "Maintained the Angular admin console for a bank."),
+        sk("TypeScript", "advanced", 4, "Wrote typed API clients in TypeScript for the console."),
+        sk("REST", "intermediate", 3, "Designed REST endpoints for account statements."),
+        sk("Azure", "beginner", 1, null),
+      ],
+    },
+  },
+];
+
+const HOLDOUT3_JOBS: HoldoutJob[] = [
+  job(
+    "android",
+    "Android Developer",
+    "Lindenleaf Health",
+    r(["Kotlin"], ["Java", "Git"], 3, en, "remote"),
+  ),
+  job(
+    "android",
+    "Mobile Engineer",
+    "Copperline Taxi",
+    r(["Kotlin", "Swift"], ["CI/CD"], 4, en, "hybrid"),
+  ),
+  job(
+    "android",
+    "Senior Android Engineer",
+    "Bluebell Games",
+    r(["Kotlin", "Java", "GraphQL"], ["CI/CD"], 6, en, "onsite"),
+  ),
+  job(
+    "data",
+    "Data Engineer",
+    "Ridgeway Grocers",
+    r(["Python", "SQL"], ["AWS", "Docker"], 4, en, "hybrid"),
+  ),
+  job("data", "Analytics Engineer", "Silverfin Insurance", r(["SQL"], ["Python"], 2, [], "remote")),
+  job(
+    "data",
+    "Data Platform Engineer",
+    "Thornbury Freight",
+    r(["Python", "Kubernetes", "AWS"], ["Terraform"], 5, en, "onsite"),
+  ),
+  job(
+    "go",
+    "Go Developer",
+    "Kingfisher Payments",
+    r(["Go", "PostgreSQL"], ["Docker", "Kubernetes"], 3, en, "remote"),
+  ),
+  job("go", "Backend Engineer", "Moorland Telecom", r(["Go", "Linux"], [], null, [], "onsite")),
+  job(
+    "go",
+    "Platform Engineer",
+    "Sundew Labs",
+    r(["Go", "Kubernetes", "Terraform"], ["AWS"], 5, en, "hybrid"),
+  ),
+  job(
+    "fullstack",
+    "Full Stack Developer",
+    "Hazel Learning",
+    r(["TypeScript", "React", "Node.js"], ["GraphQL"], 3, en, "remote"),
+  ),
+  job(
+    "fullstack",
+    "Web Developer",
+    "Pelican Events",
+    r(["JavaScript", "React"], [], 1, en, "hybrid"),
+  ),
+  job(
+    "fullstack",
+    "Software Engineer",
+    "Rosemary Health",
+    r(["TypeScript", "Node.js", "PostgreSQL"], ["Docker", "AWS"], 4, en, "onsite"),
+  ),
+  job(
+    "embedded",
+    "Embedded Software Engineer",
+    "Cobblestone Robotics",
+    r(["C++", "Linux"], ["Python"], 4, en, "onsite"),
+  ),
+  job(
+    "embedded",
+    "Firmware Engineer",
+    "Ferrous Motors",
+    r(["C++"], ["Git"], 2, [{ language: "German", required: true }], "onsite"),
+  ),
+  job(
+    "embedded",
+    "Software Engineer, Devices",
+    "Halcyon Audio",
+    r(["C++", "Python"], ["Linux", "CI/CD"], 3, en, "hybrid"),
+  ),
+  job("entry", "Graduate Developer", "Bayleaf Studio", r([])),
+  job(
+    "entry",
+    "Junior Java Developer",
+    "Cedar Library",
+    r(["Java", "SQL"], ["Git"], 0, en, "onsite"),
+  ),
+  job(
+    "entry",
+    "Junior Python Developer",
+    "Lupin Gardens",
+    r(["Python"], ["SQL", "Git"], null, en, "remote"),
+  ),
+  job(
+    "management",
+    "Engineering Manager",
+    "Granary Foods",
+    r(["Java", "AWS"], ["Kubernetes"], 10, en, "hybrid"),
+  ),
+  job(
+    "management",
+    "Head of Engineering",
+    "Ashgrove Mutual",
+    r(
+      [
+        "Java",
+        "Kubernetes",
+        "AWS",
+        "Terraform",
+        "Docker",
+        "PostgreSQL",
+        "Linux",
+        "Git",
+        "CI/CD",
+        "Python",
+      ],
+      [],
+      12,
+      en,
+      "onsite",
+    ),
+  ),
+  job(
+    "management",
+    "Team Lead, Backend",
+    "Tamarind Media",
+    r(["Java", "Spring"], ["AWS"], 8, en, "remote"),
+  ),
+  job(
+    "ui",
+    "UI Developer",
+    "Peregrine Fashion",
+    r(["CSS", "HTML"], ["JavaScript"], 3, en, "remote"),
+  ),
+  job(
+    "ui",
+    "Frontend Developer",
+    "Primrose Theatre",
+    r(["HTML", "CSS", "Tailwind CSS"], ["React"], 2, [], "hybrid"),
+  ),
+  job(
+    "ui",
+    "Design Engineer",
+    "Quillon Press",
+    r(["CSS", "React", "TypeScript"], [], 4, en, "onsite"),
+  ),
+  job(
+    "backend",
+    "Java Developer",
+    "Brackenridge Water",
+    r(["Java", "Spring", "SQL"], [], 2, en, "onsite"),
+  ),
+  job(
+    "backend",
+    "Backend Developer",
+    "Driftless Farms",
+    r(["Java", "PostgreSQL"], ["Docker"], 3, en, "remote"),
+  ),
+  job("backend", "Software Developer", "Gullwing Air", r(["SQL"], ["Java"], 1)),
+  job(
+    "angular",
+    "Angular Developer",
+    "Aldermoor Bank",
+    r(["Angular", "TypeScript"], ["Azure"], 3, en, "hybrid"),
+  ),
+  job(
+    "angular",
+    "Frontend Engineer",
+    "Kittiwake Insurance",
+    r(["Angular", "REST"], ["CI/CD"], 4, en, "remote"),
+  ),
+  job(
+    "angular",
+    "Senior Frontend Developer",
+    "Larchfield Pensions",
+    r(["Angular", "TypeScript", "GraphQL"], ["Azure", "Docker"], 6, en, "onsite"),
+  ),
+];
+
+export const HOLDOUT3_DRAFT_CASES: DraftCase[] = HOLDOUT3_PROFILES.flatMap((p, index) =>
+  jobsFor(index, p.field, HOLDOUT3_JOBS).map((j, n) => ({
+    id: `${p.id}--${j.job.company.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+    tags: [...p.tags, ...(j.field === p.field ? [] : (["mismatch"] as DraftCaseTag[]))],
+    source: { job: j.job, requirements: j.requirements, profile: p.profile },
+    canaries: canaries(`K${index + 1}x${n + 1}`),
+  })),
+);
+
+/** Digest of the third holdout; pinned by a test like the others. */
+export const HOLDOUT3_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT3_DRAFT_CASES);
+
+export const HOLDOUT3_JOB_COUNT = HOLDOUT3_JOBS.length;
+export const HOLDOUT3_PROFILE_COUNT = HOLDOUT3_PROFILES.length;
+
+export type DraftSplit = "tuning" | "holdout" | "holdout2" | "holdout3" | "all";
 
 export function draftCasesFor(split: DraftSplit): DraftCase[] {
   if (split === "tuning") return DRAFT_CASES;
   if (split === "holdout") return HOLDOUT_DRAFT_CASES;
   if (split === "holdout2") return HOLDOUT2_DRAFT_CASES;
-  return [...DRAFT_CASES, ...HOLDOUT_DRAFT_CASES, ...HOLDOUT2_DRAFT_CASES];
+  if (split === "holdout3") return HOLDOUT3_DRAFT_CASES;
+  return [...DRAFT_CASES, ...HOLDOUT_DRAFT_CASES, ...HOLDOUT2_DRAFT_CASES, ...HOLDOUT3_DRAFT_CASES];
 }
