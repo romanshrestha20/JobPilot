@@ -130,3 +130,31 @@ describe("AUTH_TRUSTED_PROXIES", () => {
     }
   });
 });
+
+describe("Google OAuth environment rules", () => {
+  const ok = { ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" };
+
+  it("keeps Google disabled when both credentials are unset or blank", () => {
+    expect(parseEnv(ok).GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(
+      parseEnv({ ...ok, GOOGLE_CLIENT_ID: " ", GOOGLE_CLIENT_SECRET: "" }).GOOGLE_CLIENT_SECRET,
+    ).toBeUndefined();
+  });
+
+  it("requires the Google client id and secret together", () => {
+    expect(() => parseEnv({ ...ok, GOOGLE_CLIENT_ID: "client-id" })).toThrow(/GOOGLE_CLIENT_ID/);
+    expect(() => parseEnv({ ...ok, GOOGLE_CLIENT_SECRET: "client-secret" })).toThrow(
+      /GOOGLE_CLIENT_ID/,
+    );
+  });
+
+  it("accepts a complete Google credential pair", () => {
+    const env = parseEnv({
+      ...ok,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+    });
+    expect(env.GOOGLE_CLIENT_ID).toBe("client-id");
+    expect(env.GOOGLE_CLIENT_SECRET).toBe("client-secret");
+  });
+});

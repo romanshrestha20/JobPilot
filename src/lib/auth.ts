@@ -5,6 +5,7 @@ import {
   authAdvanced,
   authIpAddress,
   authRateLimit,
+  googleSocialProvider,
   resolveTrustedOrigins,
 } from "@/lib/auth-config";
 import { reportAuthError, reportAuthLog } from "@/lib/auth-error";
@@ -36,6 +37,7 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
+  socialProviders: googleSocialProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
 });
 
 export type Session = typeof auth.$Infer.Session;
