@@ -16,8 +16,12 @@ import { DraftPoller } from "./draft-poller";
 import {
   AI_ASSISTED_NOTICE,
   FAILURE_MESSAGES,
+  OWN_PARAGRAPH_NOTICE,
+  OWN_SUMMARY_NOTICE,
   PRIVACY_NOTICE,
   modelProblemMessage,
+  usesOwnParagraph,
+  usesOwnSummary,
 } from "./messages";
 import { RequestDraftForm } from "./request-form";
 import { getDraftService } from "./server";
@@ -74,6 +78,12 @@ function Finished({ draft, label }: { draft: DraftDto; label: string }) {
             ? "1 sentence was removed because your profile did not support it."
             : `${draft.droppedUnsupported} sentences were removed because your profile did not support them.`}
         </p>
+      ) : null}
+      {usesOwnSummary(draft.promptVersion) ? (
+        <p className="text-body-sm text-muted-foreground">{OWN_SUMMARY_NOTICE}</p>
+      ) : null}
+      {usesOwnParagraph(draft.promptVersion) ? (
+        <p className="text-body-sm text-muted-foreground">{OWN_PARAGRAPH_NOTICE}</p>
       ) : null}
       {draft.content?.kind === "cv_tailoring" && draft.content.bullets.length === 0 ? (
         <Alert variant="info">

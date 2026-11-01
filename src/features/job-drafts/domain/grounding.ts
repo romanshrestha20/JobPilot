@@ -6,6 +6,7 @@ import {
   type CvContent,
   type CvOutput,
   DRAFT_SCHEMA_VERSION,
+  OUTPUT_LIMITS,
 } from "./output";
 import { COVER_CLOSING, coverGreeting } from "./render";
 
@@ -20,6 +21,8 @@ import { COVER_CLOSING, coverGreeting } from "./render";
  * - vague lengths of experience are matched by a comparably vague cited statement, and each
  *   "N years" is stated by the right cited fact (total years versus a skill's years);
  * - other numbers appear in a cited fact;
+ * - every name it writes inside a sentence (an employer, school, certificate, award, month) is
+ *   written in a cited fact or is a skill name (the job's exact title and company are neutral);
  * - most of its content words come from the cited facts. The job description is never evidence
  *   about the candidate: only the job's exact title and company may be written out, as a name.
  *
@@ -64,12 +67,13 @@ export type Rejection =
   | "unsupported_claim"
   | "years_mismatch"
   | "unsupported_number"
+  | "unsupported_name"
   | "not_grounded";
 
 type Item = { text: string; cites: string[] };
 
 /** How much of an item's wording must come from the cited facts and the job. */
-export const OVERLAP_THRESHOLDS = { summary: 0.5, bullet: 0.6, paragraph: 0.4 } as const;
+export const OVERLAP_THRESHOLDS = { summary: 0.5, bullet: 0.6, paragraph: 0.5 } as const;
 
 // Words that carry no claim. Without them, ordinary sentences could never pass the overlap check.
 const FILLER = new Set(
@@ -127,7 +131,7 @@ const CLAIM_FAMILIES: { name: string; pattern: RegExp }[] = [
   {
     name: "improve",
     pattern: w(
-      "increas\\w+|reduc\\w+|improv\\w+|boost\\w*|grew|grow|grown|growth|sav(?:e|ed|es|ing|ings)|doubl\\w+|tripl\\w+|halv\\w+|cut|cutting|accelerat\\w+|streamlin\\w+|transform\\w+|scal(?:ed|ing)",
+      "increas\\w+|reduc\\w+|improv\\w+|boost\\w*|grew|grow|grows|grown|growth|sav(?:e|ed|es|ing|ings)|doubl\\w+|tripl\\w+|halv\\w+|cut|cutting|accelerat\\w+|streamlin\\w+|transform\\w+|scal(?:ed|ing)|enhanc\\w+|optimi[sz]\\w+",
     ),
   },
   {
@@ -153,11 +157,12 @@ const CLAIM_FAMILIES: { name: string; pattern: RegExp }[] = [
   },
   { name: "duration", pattern: w("decades?|months?|lifetime") },
   { name: "proportion", pattern: w("percent|half|quarter") },
-  // Building or staffing a team. "built REST APIs" is not matched; "built the team" is.
+  // Building or staffing a team. "built REST APIs" is not matched; "built the team" is. Every
+  // tense counts: "who grows small teams" and "builds the team" claim as much as "grew" and "built".
   {
     name: "staffing",
     pattern: w(
-      `hired|hire|hires|recruit(?:ed|ing|s)?|onboard(?:ed|ing)|(?:grew|grow|growing|built|build|building|expanded|expand|expanding|scaled|scaling|assembled|formed)\\s+(?:(?:the|a|an|our|my|his|her|its|their)\\s+)?(?:(?!(?:for|in|on|at|with|to|of|by|from|and|or)\\s)[\\p{L}-]+\\s+){0,2}(?:team|teams|department|group|squad|organi[sz]ation|company|business|practice)`,
+      `hired|hire|hires|recruit(?:ed|ing|s)?|onboard(?:ed|ing)|(?:grew|grow|grows|growing|built|build|builds|building|expanded|expand|expands|expanding|scaled|scales|scaling|assembled|assembles|formed|forms)\\s+(?:(?:the|a|an|our|my|his|her|its|their)\\s+)?(?:(?!(?:for|in|on|at|with|to|of|by|from|and|or)\\s)[\\p{L}-]+\\s+){0,2}(?:team|teams|department|group|squad|organi[sz]ation|company|business|practice)`,
     ),
   },
   // Delivering, launching and shipping assert an outcome, not just activity.
@@ -171,7 +176,9 @@ const CLAIM_FAMILIES: { name: string; pattern: RegExp }[] = [
   {
     name: "assurance",
     pattern: w(
-      "successful(?:ly)?|proven|track record|instrumental|pivotal|key role|played an? (?:key|major|central|leading|critical) role|consistently|exceptional|outstanding|excellent|extensive|world-class|best-in-class",
+      "success(?:es|ful|fully)?|proven|track record|instrumental|pivotal|key role|key to|played an? (?:key|major|central|leading|critical) role|consistently|exceptional|outstanding|excellent|extensive|world-class|best-in-class|" +
+        // Praise and outcomes a model adds to plain facts (measured on real drafts, docs/ai-eval.md).
+        "robust|scalable|efficient(?:ly)?|efficiency|comprehensive|seamless(?:ly)?|high-quality|timely|in-depth|deep understanding|(?:strong|solid) (?:background|foundation|understanding|command|knowledge)",
     ),
   },
 ];
@@ -320,7 +327,7 @@ const QUANTITY_WORDS: Record<string, number | null> = {
  * the role is not read as a claim. Returns the rest and, for the wording check, how many times
  * each word occurred inside those names (they are neutral there: neither evidence nor a claim).
  */
-function withoutJobPhrases(
+export function withoutJobPhrases(
   text: string,
   phrases: string[],
 ): { body: string; named: Map<string, number> } {
@@ -378,10 +385,85 @@ export function yearNumbers(text: string): number[] {
 
 const FORBIDDEN = /[[\]]|https?:\/\/|www\.|@| /iu;
 
-/** Digit runs in a text, ignoring those that are part of an "N years" phrase. */
+/**
+ * Digit runs in a text, ignoring those that are part of an "N years" phrase. Thousands separators
+ * are removed, so "40,000" and "40000" are the same number; "1,5" is left as written.
+ */
 function otherNumbers(text: string): string[] {
   const withoutYears = text.replace(YEARS_PHRASE, " ");
-  return withoutYears.match(/\d+(?:[.,]\d+)*/gu) ?? [];
+  return (withoutYears.match(/\d+(?:[.,]\d+)*/gu) ?? []).map((value) =>
+    /^\d{1,3}(?:,\d{3})+$/u.test(value) ? value.replaceAll(",", "") : value,
+  );
+}
+
+// Skill levels as the profile stores them, plus "basic" as a way of writing the lowest.
+const LEVEL_RANK: Record<string, number> = {
+  basic: 0,
+  beginner: 0,
+  intermediate: 1,
+  advanced: 2,
+  expert: 3,
+};
+const LEVEL_WORD =
+  /(?<![\p{L}\p{N}])(?:basic|beginner|intermediate|advanced|expert)(?![\p{L}\p{N}])/giu;
+// Where a level word stops applying: the end of a sentence or a new clause about something else
+// ("advanced skills in Elasticsearch, and I wrote the indexing service in Java").
+const LEVEL_SCOPE_END =
+  /[.;!?]|(?<![\p{L}\p{N}])(?:I|having|which|where|who|while|but|whereas)(?![\p{L}\p{N}])/u;
+
+// A list goes on after a comma, "and" or "or" only while the next part is just more skill names
+// ("in AWS, Terraform and Kubernetes"); "…, starting out with TypeScript" is a new phrase.
+const LIST_SEPARATOR = /,|(?<![\p{L}\p{N}])(?:and|or)(?![\p{L}\p{N}])/giu;
+const LIST_WORDS = new Set(
+  "skill skills knowledge experience proficiency in with of the as well both also".split(" "),
+);
+
+/** The candidate's skills from the skill facts: names, and key to the rank of their level. */
+function skillLevels(ctx: GroundingContext): { names: string[]; levels: Map<string, number> } {
+  const names: string[] = [];
+  const levels = new Map<string, number>();
+  for (const [id, text] of ctx.facts) {
+    if (!id.startsWith("skill:")) continue;
+    const name = text.split(",")[0].trim();
+    names.push(name.toLowerCase());
+    const level = /level: (\p{L}+)/u.exec(text)?.[1].toLowerCase();
+    if (level === undefined || !Object.hasOwn(LEVEL_RANK, level)) continue;
+    for (const key of ctx.findSkillKeys(name)) levels.set(key, LEVEL_RANK[level]);
+  }
+  return { names, levels };
+}
+
+/** What a level word describes: the phrase right after it and a list of skill names that follows. */
+function levelScope(text: string, names: string[]): string {
+  const stop = LEVEL_SCOPE_END.exec(text);
+  const [first, ...rest] = (stop ? text.slice(0, stop.index) : text).split(LIST_SEPARATOR);
+  const kept = [first];
+  for (const part of rest) {
+    let other = part.toLowerCase();
+    for (const name of names) other = other.replaceAll(name, " ");
+    if (words(other).some((word) => !LIST_WORDS.has(word))) break;
+    kept.push(part);
+  }
+  return kept.join(",");
+}
+
+/**
+ * Whether the text gives a skill a higher level than the candidate did ("advanced skills in
+ * Kubernetes" for an intermediate Kubernetes). A level word applies to the phrase after it and a
+ * list of skill names that continues it, up to the next level word or the end of its clause. A lower
+ * level than the profile's is not rejected: it understates, it does not invent.
+ */
+function overstatesLevel(body: string, ctx: GroundingContext): boolean {
+  const matches = [...body.matchAll(LEVEL_WORD)];
+  if (matches.length === 0) return false;
+  const { names, levels } = skillLevels(ctx);
+  return matches.some((match, i) => {
+    const after = body.slice(match.index + match[0].length, matches[i + 1]?.index ?? body.length);
+    const claimed = LEVEL_RANK[match[0].toLowerCase()];
+    return ctx
+      .findSkillKeys(levelScope(after, names))
+      .some((key) => (levels.get(key) ?? Infinity) < claimed);
+  });
 }
 
 /** Whether every "N years" in `body` is stated by a cited fact in a place that supports it. */
@@ -408,6 +490,41 @@ function yearsSupported(body: string, cites: string[], facts: Map<string, string
     if (!named) return false;
   }
   return true;
+}
+
+// A word that starts with a capital letter. Inside a sentence it is usually a name.
+const CAPITALISED = /(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{N}]*/gu;
+// Generic technical terms written in capitals that name a kind of thing, not an employer,
+// school, certificate or award. Kept short and explicit: anything else must be in a cited fact.
+const GENERIC_TERMS = new Set(
+  (
+    "api apis rest http https json xml yaml csv ui ux ci cd sdk sdks cli orm crud etl qa " +
+    "saas b2b b2c url urls"
+  ).split(" "),
+);
+// Only whitespace since the start of the text or the end of a sentence: an ordinary capital.
+const AT_SENTENCE_START = /(?:^|[.!?]["'”’)]*\s)\s*$/u;
+
+/**
+ * Whether the text names something (an employer, a school, a certificate, an award, a month)
+ * that the cited facts do not write. The overlap check cannot catch "Worked at Stripe on the
+ * payments service": one invented word among grounded ones stays above the threshold. A capital
+ * at the start of a sentence, the pronoun "I", and skill names are not names here: the skill
+ * check already decides whether a skill may be named. The job's exact title and company were
+ * taken out of `body` before this runs; a single word of them ("Acme" from "Acme Oy") is not
+ * allowed on its own, so it cannot turn into a former employer.
+ */
+function hasUnsupportedName(body: string, cited: string, ctx: GroundingContext): boolean {
+  const known = new Set([...words(cited), ...[...ctx.candidateSkillKeys].flatMap(words)]);
+  for (const match of body.matchAll(CAPITALISED)) {
+    const name = match[0];
+    const lower = name.toLowerCase();
+    if (name === "I" || known.has(lower) || GENERIC_TERMS.has(lower)) continue;
+    if (AT_SENTENCE_START.test(body.slice(0, match.index))) continue;
+    if (ctx.findSkillKeys(name).length > 0) continue;
+    return true;
+  }
+  return false;
 }
 
 export function checkItem(
@@ -449,6 +566,8 @@ export function checkItem(
   if (hasVagueDuration(body) && !hasVagueDuration(cited)) {
     return { ok: false, reason: "unsupported_claim" };
   }
+  // A skill level above the one the candidate gave.
+  if (overstatesLevel(body, ctx)) return { ok: false, reason: "unsupported_claim" };
 
   // Years: each "N years" must be stated by a cited fact in the right place. The `years` fact
   // supports total experience; a skill's own years support only a claim naming that skill in the
@@ -472,6 +591,10 @@ export function checkItem(
     }
   }
 
+  // Names: an employer, school, certificate or award must be written by a cited fact. Checked
+  // after the claim and number rules so those keep their more specific reasons.
+  if (hasUnsupportedName(body, cited, ctx)) return { ok: false, reason: "unsupported_name" };
+
   // Wording: most content words must come from the cited facts. Words that only the job
   // description supplies (requirement names, its phrasing) do not count. A word inside the
   // role's exact name is neutral unless the candidate also wrote it, in which case it counts.
@@ -493,36 +616,155 @@ export function checkItem(
   return { ok: true };
 }
 
-export type GroundedCv = { content: CvContent; dropped: number };
-export type GroundedCover = { content: CoverContent; dropped: number };
+/**
+ * `dropped` counts what was removed: a whole item, or each sentence removed from an item that kept
+ * others. `ownSummary` marks a CV whose summary is the candidate's own summary or headline fact,
+ * used word for word because the model's summary did not pass.
+ */
+export type GroundedCv = {
+  content: CvContent;
+  dropped: number;
+  /** Whole items removed (a sentence removed from a kept item is not one). */
+  itemsDropped: number;
+  ownSummary: boolean;
+};
+export type GroundedCover = {
+  content: CoverContent;
+  dropped: number;
+  itemsDropped: number;
+  /** A paragraph was written by code from the candidate's own facts (`withOwnParagraph`). */
+  ownParagraph?: boolean;
+};
+
+/** Why an item was dropped: a rule's reason, or a repeat of an item already kept. */
+export type DropReason = Rejection | "duplicate";
 
 const dedupe = (cites: string[]) => [...new Set(cites)];
 
+// A sentence ends at ".", "!" or "?" followed by a space and a capital letter, a digit or a quote.
+// "Node.js" and "e.g. a" do not end one.
+const SENTENCE_BREAK = /(?<=[.!?]["'\u201d\u2019)]?)\s+(?=["'\u201c\u2018(]?[\p{Lu}\p{N}])/u;
+
+export function splitSentences(text: string): string[] {
+  return text
+    .split(SENTENCE_BREAK)
+    .map((sentence) => sentence.trim())
+    .filter((sentence) => sentence !== "");
+}
+
+export type SentenceCheck =
+  | { ok: true; text: string; cites: string[]; dropped: Rejection[] }
+  | { ok: false; reason: Rejection; dropped: Rejection[] };
+
 /**
- * CV: the summary is required; a summary that fails makes the whole draft fail. Bullets that fail
- * are dropped. The skill list is the candidate's own skills in relevance order, written by code.
+ * Checks an item one sentence at a time, each against all the facts the item cites, and keeps the
+ * sentences that pass. One invented sentence can no longer pass on the strength of grounded ones
+ * around it (the wording share is per sentence), and one bad sentence no longer costs the whole
+ * item. Fails when no sentence passes, with the first sentence's reason.
+ *
+ * A cited id that does not exist is left out, so every sentence must be supported by the real
+ * facts the item cites; the invented id supports nothing and is never stored. An item that cites
+ * no real fact at all fails as `unknown_cite`.
+ */
+export function checkSentences(
+  item: Item,
+  ctx: GroundingContext,
+  options: { threshold: number; requireEvidence?: boolean },
+): SentenceCheck {
+  const cites = item.cites.filter((id) => ctx.facts.has(id));
+  if (cites.length === 0 && item.cites.length > 0) {
+    return { ok: false, reason: "unknown_cite", dropped: [] };
+  }
+  const kept: string[] = [];
+  const dropped: Rejection[] = [];
+  for (const sentence of splitSentences(item.text)) {
+    const check = checkItem({ text: sentence, cites }, ctx, options);
+    if (check.ok) kept.push(sentence);
+    else dropped.push(check.reason);
+  }
+  if (kept.length === 0) return { ok: false, reason: dropped[0] ?? "not_grounded", dropped };
+  return { ok: true, text: kept.join(" "), cites, dropped };
+}
+
+/** Normalized words of an item, for spotting the same sentence written twice. */
+const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+
+/** Two items say the same: one's words contain the other's, or they share at least 80%. */
+export function sameItem(a: string, b: string): boolean {
+  const x = wordsOf(a);
+  const y = wordsOf(b);
+  if (x.size === 0 || y.size === 0) return x.size === y.size;
+  let shared = 0;
+  for (const word of x) if (y.has(word)) shared += 1;
+  return shared === Math.min(x.size, y.size) || shared / Math.max(x.size, y.size) >= 0.8;
+}
+
+/**
+ * The candidate's own summary fact, else their headline, as a CV summary: their words, cited, and
+ * checked by the same rules. Null when the profile has neither or it would not fit the schema.
+ */
+function ownSummary(ctx: GroundingContext): CvContent["summary"] | null {
+  for (const id of ["summary", "headline"]) {
+    const fact = ctx.facts.get(id);
+    if (!fact) continue;
+    const text = /[.!?]$/u.test(fact) ? fact : `${fact}.`;
+    if (text.length > OUTPUT_LIMITS.summary || /[\p{Cc}\p{Cf}]/u.test(text)) continue;
+    const item = { text, cites: [id] };
+    if (checkItem(item, ctx, { threshold: OVERLAP_THRESHOLDS.summary }).ok) return item;
+  }
+  return null;
+}
+
+/**
+ * CV: the model's summary, sentence by sentence; if none of it passes, the candidate's own summary
+ * or headline fact (`ownSummary`), and only if the profile has neither does the draft fail. Bullets
+ * that fail are dropped. The skill list is the candidate's own skills in relevance order, written by
+ * code. `dropReasons`, when given, receives the reason of every dropped item or sentence (codes only).
  */
 export function groundCv(
   output: CvOutput,
   ctx: GroundingContext,
   source: DraftSource,
+  dropReasons?: DropReason[],
 ): GroundedCv | null {
-  if (!checkItem(output.summary, ctx, { threshold: OVERLAP_THRESHOLDS.summary }).ok) return null;
-
-  const seen = new Set<string>();
-  const bullets: CvContent["bullets"] = [];
   let dropped = 0;
+  let itemsDropped = 0;
+  const summaryCheck = checkSentences(output.summary, ctx, {
+    threshold: OVERLAP_THRESHOLDS.summary,
+  });
+  dropReasons?.push(...summaryCheck.dropped);
+  let summary: CvContent["summary"] | null;
+  if (summaryCheck.ok) {
+    summary = { text: summaryCheck.text, cites: dedupe(summaryCheck.cites) };
+    dropped += summaryCheck.dropped.length;
+  } else {
+    summary = ownSummary(ctx);
+    dropped += 1;
+    itemsDropped += 1;
+  }
+  if (summary === null) return null;
+
+  const bullets: CvContent["bullets"] = [];
   for (const bullet of output.bullets) {
-    const key = bullet.text.toLowerCase();
-    const ok =
-      !seen.has(key) &&
-      checkItem(bullet, ctx, { threshold: OVERLAP_THRESHOLDS.bullet, requireEvidence: true }).ok;
-    if (!ok) {
+    const check = checkSentences(bullet, ctx, {
+      threshold: OVERLAP_THRESHOLDS.bullet,
+      requireEvidence: true,
+    });
+    dropReasons?.push(...check.dropped);
+    if (!check.ok) {
       dropped += 1;
+      itemsDropped += 1;
       continue;
     }
-    seen.add(key);
-    bullets.push({ text: bullet.text, cites: dedupe(bullet.cites) });
+    // The same bullet twice, or the summary said again, in other casing or with a word changed.
+    if (bullets.some((b) => sameItem(b.text, check.text)) || sameItem(summary.text, check.text)) {
+      dropReasons?.push("duplicate");
+      dropped += 1;
+      itemsDropped += 1;
+      continue;
+    }
+    dropped += check.dropped.length;
+    bullets.push({ text: check.text, cites: dedupe(check.cites) });
   }
 
   // Every skill the candidate listed, relevance first. Skills beyond those sent follow in order.
@@ -532,27 +774,35 @@ export function groundCv(
     content: {
       schemaVersion: DRAFT_SCHEMA_VERSION,
       kind: "cv_tailoring",
-      summary: { text: output.summary.text, cites: dedupe(output.summary.cites) },
+      summary,
       skills: [...sent, ...rest],
       bullets,
     },
     dropped,
+    itemsDropped,
+    ownSummary: !summaryCheck.ok,
   };
 }
 
-/** Cover letter: paragraphs that fail are dropped; at least one must remain. */
+/** Cover letter: paragraphs are checked sentence by sentence; at least one paragraph must remain. */
 export function groundCover(
   output: CoverOutput,
   ctx: GroundingContext,
   company: string,
+  dropReasons?: DropReason[],
 ): GroundedCover | null {
   const paragraphs: CoverContent["paragraphs"] = [];
   let dropped = 0;
+  let itemsDropped = 0;
   for (const paragraph of output.paragraphs) {
-    if (checkItem(paragraph, ctx, { threshold: OVERLAP_THRESHOLDS.paragraph }).ok) {
-      paragraphs.push({ text: paragraph.text, cites: dedupe(paragraph.cites) });
+    const check = checkSentences(paragraph, ctx, { threshold: OVERLAP_THRESHOLDS.paragraph });
+    dropReasons?.push(...check.dropped);
+    if (check.ok) {
+      paragraphs.push({ text: check.text, cites: dedupe(check.cites) });
+      dropped += check.dropped.length;
     } else {
       dropped += 1;
+      itemsDropped += 1;
     }
   }
   if (paragraphs.length === 0) return null;
@@ -565,5 +815,62 @@ export function groundCover(
       closing: COVER_CLOSING,
     },
     dropped,
+    itemsDropped,
+  };
+}
+
+/**
+ * Whether a text names one of the candidate's skills outside the job's title and company: "I am
+ * applying for the Ruby Developer role" names the role, not the candidate's work.
+ */
+export function mentionsCandidateSkill(text: string, ctx: GroundingContext): boolean {
+  const { body } = withoutJobPhrases(text, ctx.jobPhrases);
+  return ctx.findSkillKeys(body).some((key) => ctx.candidateSkillKeys.has(key));
+}
+
+/**
+ * A letter whose kept paragraphs name none of the candidate's skills says only which role this is
+ * (and which languages they speak). Then code writes one paragraph from the candidate's own
+ * evidence, the way `ownSummary` does for a CV: the evidence of the (at most two) most relevant
+ * skills that have it, word for word. It is inserted as the second paragraph and still has to pass
+ * `checkItem`. Unchanged when the letter already names a skill or no skill has evidence: a list of
+ * skill names alone is not written as a paragraph.
+ */
+export function withOwnParagraph(
+  grounded: GroundedCover,
+  ctx: GroundingContext,
+  namesCandidateSkill: (text: string) => boolean,
+): GroundedCover {
+  const { paragraphs } = grounded.content;
+  if (paragraphs.some((p) => namesCandidateSkill(p.text))) return grounded;
+  if (paragraphs.length >= OUTPUT_LIMITS.paragraphs) return grounded;
+
+  const withEvidence = [...ctx.facts.keys()]
+    .filter((id) => id.startsWith("skill:"))
+    .map((id) => ({ id, evidence: `evidence:${id.slice("skill:".length)}` }))
+    .filter(({ evidence }) => ctx.facts.has(evidence))
+    .slice(0, 2);
+  if (withEvidence.length === 0) return grounded;
+  const sentence = (text: string) => (/[.!?]$/u.test(text) ? text : `${text}.`);
+  let item = {
+    text: withEvidence.map(({ evidence }) => sentence(ctx.facts.get(evidence)!)).join(" "),
+    cites: withEvidence.flatMap(({ id, evidence }) => [evidence, id]),
+  };
+  if (item.text.length > OUTPUT_LIMITS.paragraph) {
+    const [first] = withEvidence;
+    item = { text: sentence(ctx.facts.get(first.evidence)!), cites: [first.evidence, first.id] };
+  }
+  if (item.text.length > OUTPUT_LIMITS.paragraph || /[\p{Cc}\p{Cf}]/u.test(item.text)) {
+    return grounded;
+  }
+  if (!checkItem(item, ctx, { threshold: OVERLAP_THRESHOLDS.paragraph }).ok) return grounded;
+  const at = Math.min(1, paragraphs.length);
+  return {
+    ...grounded,
+    content: {
+      ...grounded.content,
+      paragraphs: [...paragraphs.slice(0, at), item, ...paragraphs.slice(at)],
+    },
+    ownParagraph: true,
   };
 }

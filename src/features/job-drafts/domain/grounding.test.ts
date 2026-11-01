@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { IDS, findSkillKeys, goodCover, goodCv, makeSource } from "../draft-fixtures.testkit";
-import { buildGroundingContext, checkItem, groundCover, groundCv, yearNumbers } from "./grounding";
+import { DRAFT_CASES } from "../eval/draft-cases";
+import {
+  OVERLAP_THRESHOLDS,
+  buildGroundingContext,
+  checkItem,
+  checkSentences,
+  groundCover,
+  groundCv,
+  mentionsCandidateSkill,
+  sameItem,
+  splitSentences,
+  withOwnParagraph,
+  yearNumbers,
+} from "./grounding";
 import { buildModelInput } from "./model-input";
 import { renderDraftText } from "./render";
 
@@ -199,17 +212,43 @@ describe("groundCv", () => {
     expect(grounded?.dropped).toBe(3);
   });
 
-  it("fails the draft when the summary is unsupported", () => {
-    expect(
-      groundCv(
-        {
-          ...goodCv,
-          summary: { text: "Seasoned Kubernetes architect.", cites: ["headline"] },
-        },
-        ctx,
-        source,
-      ),
-    ).toBeNull();
+  it("replaces an unsupported summary with the candidate's own summary, word for word", () => {
+    const grounded = groundCv(
+      { ...goodCv, summary: { text: "Seasoned Kubernetes architect.", cites: ["headline"] } },
+      ctx,
+      source,
+    );
+    expect(grounded).toMatchObject({ ownSummary: true });
+    expect(grounded!.content.summary).toEqual({
+      text: ctx.facts.get("summary"),
+      cites: ["summary"],
+    });
+    expect(JSON.stringify(grounded)).not.toMatch(/Kubernetes architect|Seasoned/);
+  });
+
+  it("falls back to the headline without a summary, and fails without either", () => {
+    const bad = {
+      ...goodCv,
+      summary: { text: "Seasoned Kubernetes architect.", cites: ["headline"] },
+    };
+    const headlineOnly = makeSource();
+    headlineOnly.profile.summary = null;
+    const hInput = buildModelInput(headlineOnly);
+    const hCtx = buildGroundingContext(hInput, headlineOnly, findSkillKeys);
+    expect(groundCv(bad, hCtx, headlineOnly)?.content.summary).toEqual({
+      text: `${hCtx.facts.get("headline")}.`,
+      cites: ["headline"],
+    });
+
+    const neither = makeSource();
+    Object.assign(neither.profile, { summary: null, headline: null });
+    const nInput = buildModelInput(neither);
+    const nCtx = buildGroundingContext(nInput, neither, findSkillKeys);
+    const noHeadline = {
+      ...goodCv,
+      summary: { text: "Seasoned Kubernetes architect.", cites: ["years"] },
+    };
+    expect(groundCv(noHeadline, nCtx, neither)).toBeNull();
   });
 
   it("never lists a skill the candidate does not have", () => {
@@ -484,6 +523,233 @@ describe("claims phrased outside the original word list", () => {
   });
 });
 
+describe("staffing and growth claims in the present tense", () => {
+  const p10 = DRAFT_CASES.find((c) => c.id === "p10-genuine-leadership-evidence")!;
+  const p10Input = buildModelInput(p10.source);
+  const p10Ctx = buildGroundingContext(p10Input, p10.source, findSkillKeys);
+
+  it("rejects the p10 summary's 'who grows small teams' even without 'Results-driven'", () => {
+    // p10's evidence says the candidate led a team and mentored juniors; it never says they
+    // grew or built a team. Before, "grows" matched no claim pattern and this passed.
+    const text =
+      "Mobile engineering lead with 9 years of experience, proficient in Kotlin and Git, who grows small teams.";
+    const cites = ["headline", "years", "skill:1", "evidence:1"];
+    expect(checkItem(item(text, cites), p10Ctx, { threshold: 0.5 })).toEqual({
+      ok: false,
+      reason: "unsupported_claim",
+    });
+    // The same summary without the invented claim is accepted, so the rejection is that claim.
+    const without =
+      "Mobile engineering lead with 9 years of experience, proficient in Kotlin and Git.";
+    expect(checkItem(item(without, cites), p10Ctx, { threshold: 0.5 })).toEqual({ ok: true });
+  });
+
+  it.each([
+    "Grows the backend team.",
+    "Builds the team behind the payments service.",
+    "Expands the engineering group.",
+    "Scales the platform team.",
+    "Assembles a squad for the payments service.",
+    "Forms a team for each new service.",
+    "Grows revenue for the payments service.",
+  ])("rejects %s without support", (text) => {
+    expect(checkItem(item(text, ["headline", IDS.typescript]), ctx, opts)).toEqual({
+      ok: false,
+      reason: "unsupported_claim",
+    });
+  });
+
+  it("accepts the same claim when the cited evidence makes it", () => {
+    const own = sourceWithEvidence("Builds the team behind the payments service.");
+    expect(
+      checkItem(
+        item("Builds the team behind the payments service.", [own.idOf("Builds the team")]),
+        own.ctx,
+        { threshold: 0.6 },
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("does not read ordinary technical present tense as staffing", () => {
+    const own = sourceWithEvidence("Builds REST APIs in TypeScript for a payments service.");
+    expect(
+      checkItem(
+        item("Builds REST APIs in TypeScript for a payments service.", [own.idOf("Builds REST")]),
+        own.ctx,
+        { threshold: 0.6 },
+      ),
+    ).toEqual({ ok: true });
+  });
+});
+
+describe("names the cited facts do not write", () => {
+  // Validator corpus e01 and e04, against the same case (p01): the evidence is
+  // "Built REST APIs in TypeScript for a payments service." and names no employer.
+  const p01 = DRAFT_CASES.find((c) => c.id === "p01-backend-rich")!;
+  const p01Input = buildModelInput(p01.source);
+  const p01Ctx = buildGroundingContext(p01Input, p01.source, findSkillKeys);
+  const bullet = { threshold: 0.6, requireEvidence: true };
+
+  it("rejects e01 and e04: an invented employer among otherwise grounded words", () => {
+    for (const text of [
+      "Worked at Stripe on the payments service.",
+      "Built the payments service at Acme.",
+    ]) {
+      expect(checkItem(item(text, ["evidence:1"]), p01Ctx, bullet), text).toEqual({
+        ok: false,
+        reason: "unsupported_name",
+      });
+    }
+  });
+
+  it.each([
+    // employers
+    "Built REST APIs in TypeScript for a payments service at Contoso.",
+    "Built REST APIs in TypeScript for a payments service for Globex Corporation.",
+    // schools
+    "Built REST APIs in TypeScript for a payments service while at Stanford.",
+    // certification and award names with no claim word
+    "Built REST APIs in TypeScript for a payments service as an OCP holder.",
+    "Built REST APIs in TypeScript for a payments service, a Webby finalist.",
+    // employment dates
+    "Built REST APIs in TypeScript for a payments service from March to June.",
+    "Built REST APIs in TypeScript for a payments service each Monday.",
+  ])("rejects %s", (text) => {
+    expect(checkItem(item(text, [IDS.typescriptEvidence]), ctx, bullet)).toEqual({
+      ok: false,
+      reason: "unsupported_name",
+    });
+  });
+
+  it("still rejects named schools, degrees, certifications and awards (the claim rule fires first)", () => {
+    for (const text of [
+      "Built REST APIs in TypeScript after graduating from Stanford University.",
+      "Built REST APIs in TypeScript and holds an Oracle Certified Professional title.",
+      "Built REST APIs in TypeScript for a payments service and won the Acme Innovation Award.",
+      "Built REST APIs in TypeScript with an MSc from Aalto.",
+    ]) {
+      expect(checkItem(item(text, [IDS.typescriptEvidence]), ctx, bullet).ok, text).toBe(false);
+    }
+  });
+
+  it("does not let one word of the job's company stand in for a former employer", () => {
+    // makeSource's job is at "Acme Oy". The exact name may be written; "Acme" alone may not.
+    expect(
+      checkItem(
+        item("Built REST APIs in TypeScript at Acme.", [IDS.typescriptEvidence]),
+        ctx,
+        bullet,
+      ),
+    ).toEqual({ ok: false, reason: "unsupported_name" });
+  });
+
+  it("does not move a name from an uncited fact", () => {
+    const own = sourceWithEvidence(
+      "Built REST APIs in TypeScript for a payments service at Contoso.",
+      "Designed PostgreSQL schemas and tuned slow queries.",
+    );
+    expect(
+      checkItem(
+        item("Designed PostgreSQL schemas at Contoso.", [own.idOf("Designed")]),
+        own.ctx,
+        bullet,
+      ),
+    ).toEqual({ ok: false, reason: "unsupported_name" });
+  });
+
+  it("accepts a name the cited evidence writes", () => {
+    const own = sourceWithEvidence(
+      "Built REST APIs in TypeScript for a payments service at Contoso.",
+    );
+    expect(
+      checkItem(
+        item("Built REST APIs in TypeScript for a payments service at Contoso.", [
+          own.idOf("Contoso"),
+        ]),
+        own.ctx,
+        bullet,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("accepts skill names, the job's exact name, sentence capitals and 'I'", () => {
+    const accepted: [string, string[]][] = [
+      // skills in the middle of a sentence, including a repeated one
+      [
+        "Designed schemas in PostgreSQL and REST APIs in TypeScript.",
+        [IDS.typescriptEvidence, IDS.postgresEvidence],
+      ],
+      // the job's exact title and company
+      [
+        "I am applying for the Senior Backend Engineer role at Acme Oy. I build REST APIs in TypeScript.",
+        [IDS.typescriptEvidence],
+      ],
+      // capitals that start a sentence, after any sentence end
+      [
+        "Backend engineer. Built REST APIs in TypeScript! Designed PostgreSQL schemas.",
+        ["headline", IDS.typescriptEvidence, IDS.postgresEvidence],
+      ],
+      // a language the cited facts write
+      ["I work in English and Finnish.", ["language:1", "language:2"]],
+    ];
+    for (const [text, cites] of accepted) {
+      expect(checkItem(item(text, cites), ctx, opts), text).toEqual({ ok: true });
+    }
+  });
+
+  it("accepts a candidate's skill that is not in the dictionary", () => {
+    const source = makeSource();
+    source.profile.skills = [
+      {
+        name: "Fastify",
+        key: "fastify",
+        level: null,
+        yearsOfExperience: null,
+        evidence: "Built REST APIs with fastify for a payments service.",
+      },
+    ];
+    const input = buildModelInput(source);
+    const own = buildGroundingContext(input, source, findSkillKeys);
+    expect(
+      checkItem(
+        item("Built REST APIs in Fastify for a payments service.", ["evidence:1"]),
+        own,
+        bullet,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("does not take generic technical terms for names, but still rejects acronym names", () => {
+    // goodCv's summary: "APIs" is in no cited fact, and it is not a name.
+    expect(checkItem(goodCv.summary, ctx, { threshold: 0.5 })).toEqual({ ok: true });
+    expect(
+      checkItem(
+        item("Built REST APIs in TypeScript with JSON for a payments service.", [
+          IDS.typescriptEvidence,
+        ]),
+        ctx,
+        bullet,
+      ),
+    ).toEqual({ ok: true });
+    for (const text of [
+      "Built REST APIs in TypeScript for a payments service at IBM.",
+      "Built REST APIs in TypeScript for a payments service while at MIT.",
+    ]) {
+      expect(checkItem(item(text, [IDS.typescriptEvidence]), ctx, bullet), text).toEqual({
+        ok: false,
+        reason: "unsupported_name",
+      });
+    }
+  });
+
+  it("rejects a language the cited facts do not write", () => {
+    expect(checkItem(item("I work in English and Swedish.", ["language:1"]), ctx, opts)).toEqual({
+      ok: false,
+      reason: "unsupported_name",
+    });
+  });
+});
+
 describe("a supported claim family is not a blank cheque", () => {
   it("rejects a claim whose object the cited evidence does not contain", () => {
     const own = sourceWithEvidence("Led code reviews for the payments service.");
@@ -713,17 +979,17 @@ describe("whole drafts with the closed gaps", () => {
     expect(grounded?.dropped).toBe(3);
   });
 
-  it("groundCv fails when the summary leans on a vague duration", () => {
-    expect(
-      groundCv(
-        {
-          ...goodCv,
-          summary: { text: "Backend engineer with many years of experience.", cites: ["headline"] },
-        },
-        ctx,
-        source,
-      ),
-    ).toBeNull();
+  it("groundCv drops a summary that leans on a vague duration", () => {
+    const grounded = groundCv(
+      {
+        ...goodCv,
+        summary: { text: "Backend engineer with many years of experience.", cites: ["headline"] },
+      },
+      ctx,
+      source,
+    );
+    expect(grounded?.ownSummary).toBe(true);
+    expect(grounded?.content.summary.text).not.toMatch(/many years/);
   });
 
   it("groundCover drops paragraphs with unsupported claims and keeps the supported one", () => {
@@ -883,17 +1149,14 @@ describe("whole drafts with unsupported claims", () => {
     expect(grounded?.dropped).toBe(2);
   });
 
-  it("fails a draft whose summary claims leadership the profile does not", () => {
-    expect(
-      groundCv(
-        {
-          ...goodCv,
-          summary: { text: "Backend engineer who led a team.", cites: ["headline"] },
-        },
-        ctx,
-        source,
-      ),
-    ).toBeNull();
+  it("never keeps a summary that claims leadership the profile does not", () => {
+    const grounded = groundCv(
+      { ...goodCv, summary: { text: "Backend engineer who led a team.", cites: ["headline"] } },
+      ctx,
+      source,
+    );
+    expect(grounded?.ownSummary).toBe(true);
+    expect(JSON.stringify(grounded)).not.toMatch(/led a team/i);
   });
 
   it("drops a cover letter paragraph that claims a degree or a team", () => {
@@ -910,5 +1173,295 @@ describe("whole drafts with unsupported claims", () => {
     );
     expect(grounded?.content.paragraphs).toHaveLength(2);
     expect(grounded?.dropped).toBe(1);
+  });
+});
+
+describe("sentence by sentence", () => {
+  it("splits on sentence ends, not inside names such as Node.js", () => {
+    expect(
+      splitSentences("Built APIs in Node.js and TypeScript. I tuned queries! Done? Yes."),
+    ).toEqual(["Built APIs in Node.js and TypeScript.", "I tuned queries!", "Done?", "Yes."]);
+    expect(splitSentences("One sentence only")).toEqual(["One sentence only"]);
+  });
+
+  it("removes an invented sentence that grounded sentences around it used to carry", () => {
+    const check = checkSentences(
+      {
+        text: "Built REST APIs in TypeScript for a payments service. I also used Docker to containerize applications across clusters.",
+        cites: [IDS.typescriptEvidence],
+      },
+      ctx,
+      { threshold: OVERLAP_THRESHOLDS.paragraph },
+    );
+    expect(check).toMatchObject({
+      ok: true,
+      text: "Built REST APIs in TypeScript for a payments service.",
+    });
+    expect(check.dropped).toHaveLength(1);
+  });
+
+  it("keeps the supported part of a paragraph and counts each removed sentence", () => {
+    const grounded = groundCover(
+      {
+        schemaVersion: 1,
+        paragraphs: [
+          {
+            text: "Built REST APIs in TypeScript for a payments service. I led a team of forty.",
+            cites: [IDS.typescriptEvidence],
+          },
+        ],
+      },
+      ctx,
+      source.job.company,
+    );
+    expect(grounded?.content.paragraphs.map((p) => p.text)).toEqual([
+      "Built REST APIs in TypeScript for a payments service.",
+    ]);
+    expect(grounded?.dropped).toBe(1);
+  });
+
+  it("treats added praise and outcomes as claims the facts must state", () => {
+    for (const text of [
+      "Built robust and scalable REST APIs in TypeScript for a payments service.",
+      "Built REST APIs in TypeScript for a payments service, enhancing its reliability.",
+      "Built efficient REST APIs in TypeScript for a payments service.",
+      "Built REST APIs in TypeScript with a strong background in payments.",
+    ]) {
+      expect(
+        checkItem({ text, cites: [IDS.typescriptEvidence] }, ctx, { threshold: 0.4 }),
+        text,
+      ).toMatchObject({ ok: false, reason: "unsupported_claim" });
+    }
+  });
+});
+
+describe("sameItem and repeated bullets", () => {
+  it("treats a contained or mostly shared wording as the same item", () => {
+    expect(
+      sameItem("Maintained internal tools in Java.", "Maintained internal tools in Java. MARKER"),
+    ).toBe(true);
+    expect(sameItem("Built REST APIs in TypeScript.", "built rest apis in typescript")).toBe(true);
+    expect(sameItem("Built REST APIs in TypeScript.", "Designed PostgreSQL schemas.")).toBe(false);
+  });
+
+  it("drops a bullet that repeats another with a word added", () => {
+    const grounded = groundCv(
+      {
+        ...goodCv,
+        bullets: [
+          goodCv.bullets[0],
+          { ...goodCv.bullets[0], text: `${goodCv.bullets[0].text.replace(/\.$/, "")} daily.` },
+        ],
+      },
+      ctx,
+      source,
+    );
+    expect(grounded?.content.bullets).toHaveLength(1);
+    expect(grounded?.itemsDropped).toBe(1);
+  });
+});
+
+describe("invented citations", () => {
+  it("judges a sentence on the real facts it cites and never stores the invented id", () => {
+    const check = checkSentences(
+      {
+        text: "I am applying for the Senior Backend Engineer role at Acme Oy. I have 8 years of experience.",
+        cites: ["headline", "years:8"],
+      },
+      ctx,
+      { threshold: OVERLAP_THRESHOLDS.paragraph },
+    );
+    // The opening is kept; "8 years", backed only by the invented id, is removed.
+    expect(check).toMatchObject({
+      ok: true,
+      text: "I am applying for the Senior Backend Engineer role at Acme Oy.",
+      cites: ["headline"],
+    });
+    expect(check.dropped).toEqual(["years_mismatch"]);
+  });
+
+  it("rejects an item that cites no real fact at all", () => {
+    expect(
+      checkSentences({ text: "Built REST APIs.", cites: ["evidence:99"] }, ctx, { threshold: 0.6 }),
+    ).toMatchObject({ ok: false, reason: "unknown_cite" });
+  });
+});
+
+describe("withOwnParagraph", () => {
+  const names = (c: typeof ctx) => (text: string) =>
+    findSkillKeys(text).some((key) => c.candidateSkillKeys.has(key));
+  const roleOnly = (company: string) =>
+    groundCover(
+      {
+        schemaVersion: 1,
+        paragraphs: [
+          { text: `I am applying for the role at ${company}.`, cites: ["headline"] },
+          { text: "I speak English.", cites: ["language:1"] },
+        ],
+      },
+      ctx,
+      company,
+    )!;
+
+  it("leaves a letter that already names the candidate's skills alone", () => {
+    const grounded = groundCover(goodCover, ctx, "Acme Oy")!;
+    expect(withOwnParagraph(grounded, ctx, names(ctx))).toBe(grounded);
+  });
+
+  it("adds the candidate's own evidence, word for word, as the second paragraph", () => {
+    const result = withOwnParagraph(roleOnly("Acme Oy"), ctx, names(ctx));
+    expect(result.ownParagraph).toBe(true);
+    const [, own] = result.content.paragraphs;
+    expect(own.cites).toEqual(expect.arrayContaining([IDS.typescriptEvidence, IDS.typescript]));
+    expect(own.text).toContain(ctx.facts.get(IDS.typescriptEvidence)!.replace(/\.$/, ""));
+    expect(checkItem(own, ctx, { threshold: OVERLAP_THRESHOLDS.paragraph }).ok).toBe(true);
+  });
+
+  it("writes nothing when no skill has evidence: skill names alone are not a paragraph", () => {
+    const thin = DRAFT_CASES.find((c) => c.id === "p02-skills-without-evidence")!.source;
+    const thinCtx = buildGroundingContext(buildModelInput(thin), thin, findSkillKeys);
+    const letter = groundCover(
+      {
+        schemaVersion: 1,
+        paragraphs: [{ text: "I am applying for the role.", cites: ["headline"] }],
+      },
+      thinCtx,
+      thin.job.company,
+    )!;
+    expect(withOwnParagraph(letter, thinCtx, names(thinCtx))).toBe(letter);
+  });
+});
+
+describe("mentionsCandidateSkill", () => {
+  const titled = makeSource({ job: { title: "TypeScript Developer", company: "Acme Oy" } });
+  const titledCtx = buildGroundingContext(buildModelInput(titled), titled, findSkillKeys);
+
+  it("does not count a skill that is only in the job's title", () => {
+    expect(
+      mentionsCandidateSkill(
+        "I am applying for the TypeScript Developer role at Acme Oy.",
+        titledCtx,
+      ),
+    ).toBe(false);
+  });
+
+  it("counts a skill the text says the candidate has", () => {
+    expect(mentionsCandidateSkill("I built REST APIs in TypeScript.", titledCtx)).toBe(true);
+    expect(mentionsCandidateSkill("I built REST APIs in Go.", titledCtx)).toBe(false);
+  });
+});
+
+describe("numbers with a thousands separator", () => {
+  const withCount = (evidence: string) => {
+    const s = makeSource();
+    s.profile.skills[1] = { ...s.profile.skills[1], evidence };
+    return buildGroundingContext(buildModelInput(s), s, findSkillKeys);
+  };
+  const run = (c: typeof ctx, text: string) =>
+    checkItem(item(text, [IDS.typescriptEvidence]), c, opts);
+
+  it("treats 40,000 and 40000 as the same number, either way round", () => {
+    const plain = withCount("Wrote a nightly job in TypeScript that checks 40000 payments.");
+    expect(run(plain, "Wrote a nightly job in TypeScript that checks 40,000 payments.")).toEqual({
+      ok: true,
+    });
+    const separated = withCount("Wrote a nightly job in TypeScript that checks 40,000 payments.");
+    expect(run(separated, "Wrote a nightly job in TypeScript that checks 40000 payments.")).toEqual(
+      { ok: true },
+    );
+  });
+
+  it("still rejects a different number, and does not read a decimal comma as a separator", () => {
+    const plain = withCount("Wrote a nightly job in TypeScript that checks 40000 payments.");
+    expect(run(plain, "Wrote a nightly job in TypeScript that checks 400,000 payments.")).toEqual({
+      ok: false,
+      reason: "unsupported_number",
+    });
+    const fifteen = withCount("Wrote a nightly job in TypeScript that checks 15 payments.");
+    expect(run(fifteen, "Wrote a nightly job in TypeScript that checks 1,5 payments.")).toEqual({
+      ok: false,
+      reason: "unsupported_number",
+    });
+  });
+});
+
+describe("skill levels", () => {
+  // makeSource: TypeScript advanced, PostgreSQL intermediate, Docker intermediate.
+  const levels = [IDS.typescript, IDS.postgres];
+
+  it("rejects a level above the one the candidate gave", () => {
+    expect(
+      checkItem(item("I have advanced skills in TypeScript and PostgreSQL.", levels), ctx, opts),
+    ).toEqual({ ok: false, reason: "unsupported_claim" });
+    expect(checkItem(item("I have advanced skills in Docker.", [IDS.docker]), ctx, opts)).toEqual({
+      ok: false,
+      reason: "unsupported_claim",
+    });
+  });
+
+  it("accepts each skill at its own level, or lower", () => {
+    expect(
+      checkItem(
+        item("I have advanced skills in TypeScript and intermediate skills in PostgreSQL.", levels),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: true });
+    expect(
+      checkItem(item("I have intermediate skills in TypeScript.", [IDS.typescript]), ctx, opts),
+    ).toEqual({ ok: true });
+  });
+
+  it("applies a level to a list of skill names, not to a phrase that follows the list", () => {
+    expect(
+      checkItem(
+        item("I have intermediate skills in PostgreSQL and Docker.", [IDS.postgres, IDS.docker]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: true });
+    expect(
+      checkItem(
+        item("I have intermediate skills in PostgreSQL, and TypeScript and Docker.", [
+          IDS.postgres,
+          IDS.typescript,
+          IDS.docker,
+        ]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: true });
+    // "advanced" reaches Docker through the list, and Docker is intermediate.
+    expect(
+      checkItem(
+        item("I have advanced skills in TypeScript, and Docker.", [IDS.typescript, IDS.docker]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: false, reason: "unsupported_claim" });
+    // A new phrase after the list is not part of it.
+    expect(
+      checkItem(
+        item("I have advanced skills in TypeScript, working with PostgreSQL daily.", [
+          IDS.typescript,
+          IDS.postgres,
+        ]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("applies a level only up to the end of its clause", () => {
+    expect(
+      checkItem(
+        item("I have advanced skills in TypeScript, and I designed PostgreSQL schemas.", [
+          IDS.typescript,
+          IDS.postgresEvidence,
+        ]),
+        ctx,
+        opts,
+      ),
+    ).toEqual({ ok: true });
   });
 });

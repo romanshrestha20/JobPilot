@@ -47,7 +47,11 @@ function answer(task: "cv" | "cover", input: Input) {
         text: `I am applying for the ${input.job.title} role at ${input.job.company}. ${sentence}`,
         cites,
       },
-      ...evidence.slice(0, 2).map((fact) => ({ text: fact.text, cites: [fact.id] })),
+      // The schema asks for two or three paragraphs: evidence, else the skill facts restated.
+      ...(evidence.length > 0 ? evidence.slice(0, 2) : skills.slice(0, 1)).map((fact) => ({
+        text: fact.text,
+        cites: [fact.id],
+      })),
     ],
   };
 }

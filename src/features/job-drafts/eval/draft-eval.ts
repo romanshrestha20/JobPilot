@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { AiGateway, GenerateRequest } from "@/lib/ai/types";
 import { type CriterionResult, atLeast, atMost, equalsZero } from "@/lib/eval/criteria";
 import {
@@ -9,29 +10,25 @@ import {
   sha256Hex,
   stdev,
 } from "@/lib/eval/stats";
-import { DRAFT_KINDS, type DraftKind } from "../domain/draft-state";
+import { type GenerateOutcome, generateDraft } from "../application/generate-draft";
+import { DRAFT_KINDS, type DraftKind, isRetryableFailure } from "../domain/draft-state";
+import { DRAFT_MAX_ATTEMPTS } from "../domain/processing-policy";
 import {
   type GroundingContext,
   OVERLAP_THRESHOLDS,
   type Rejection,
+  type SentenceCheck,
   buildGroundingContext,
   checkItem,
+  checkSentences,
   groundCover,
   groundCv,
+  sameItem,
+  withoutJobPhrases,
 } from "../domain/grounding";
-import {
-  type DraftSource,
-  type Fact,
-  type ModelInput,
-  buildModelInput,
-} from "../domain/model-input";
-import {
-  type CoverOutput,
-  type CvOutput,
-  coverOutputSchema,
-  cvOutputSchema,
-} from "../domain/output";
-import { TASKS, buildDraftPrompt } from "../domain/prompt";
+import { type DraftSource, type Fact, buildModelInput } from "../domain/model-input";
+import type { CoverOutput, CvOutput } from "../domain/output";
+import { TASKS } from "../domain/prompt";
 import { type DraftCase, caseSetHash } from "./draft-cases";
 import { type CorpusItem, VALIDATOR_CORPUS } from "./validator-corpus";
 
@@ -47,9 +44,13 @@ type Part = "summary" | "bullet" | "paragraph";
 type FindSkillKeys = (text: string) => string[];
 
 export type ItemVerdict = {
+  /** Which call of the attempt wrote the item; absent when judging a single output. */
+  answer?: "draft" | "correction";
   part: Part;
   accepted: boolean;
   reason: Rejection | "duplicate" | null;
+  /** Reasons of sentences removed from an item that was kept. */
+  droppedSentences: Rejection[];
   /** Evidence facts the item cited. */
   evidenceCited: string[];
   /** The item named a skill the job requires and the candidate does not have. */
@@ -62,23 +63,75 @@ export type DraftRunOutcome =
   | { ok: false; code: string }
   | {
       ok: true;
-      /** The draft would be stored: the summary passed (CV) or a paragraph survived (letter). */
+      /** The draft would be stored, after the correction call and the retries. */
       completed: boolean;
+      /** Why a model that answered still produced nothing storable (`unsupported_content`). */
+      code?: string;
       verdicts: ItemVerdict[];
-      /** Digest of the accepted wording, for comparing runs without keeping text. */
+      /** Digest of the wording that would be stored, for comparing runs without keeping text. */
       outputHash: string;
     };
+
+type LatencyStats = { n: number; p50: number | null; p95: number | null; max: number | null };
+
+function latencyStats(values: number[]): LatencyStats {
+  return {
+    n: values.length,
+    p50: percentile(values, 50),
+    p95: percentileIfEnough(values, 95, MIN_SAMPLES_FOR_P95),
+    max: values.length === 0 ? null : Math.max(...values),
+  };
+}
+
+function modelTimingMeans(list: ModelTimings[]): DraftReport["latencyBreakdown"]["model"] {
+  const of = (field: keyof ModelTimings) =>
+    mean(list.flatMap((t) => (t[field] === null ? [] : [t[field]])));
+  return {
+    calls: list.length,
+    promptTokens: of("promptTokens"),
+    outputTokens: of("outputTokens"),
+    loadMs: of("loadMs"),
+    promptMs: of("promptMs"),
+    generateMs: of("generateMs"),
+    coldLoads: list.filter((t) => (t.loadMs ?? 0) > 1_000).length,
+  };
+}
 
 export type DraftRun = {
   caseId: string;
   kind: DraftKind;
   repetition: number;
+  /** Wall clock over every call of the run; queue backoff is not waited for. */
   latencyMs: number;
   outcome: DraftRunOutcome;
-  /** Codes of the ways the request broke the allowlist; empty when it did not. */
+  /** Codes of the ways any request broke the allowlist; empty when none did. */
   privacyViolations: string[];
+  /** Attempts made (1 unless a retryable failure was retried) and model calls in total. */
+  attempts?: number;
+  calls?: number;
+  /** The very first answer, before any correction or retry, would have been stored. */
+  firstCallCompleted?: boolean;
+  /** The first attempt, including its correction call, produced a storable draft. */
+  firstAttemptCompleted?: boolean;
+  /** Part of the stored draft came from the correction call. */
+  corrected?: boolean;
+  /** Stored with text written by code from the candidate's own facts (own summary or paragraph). */
+  ownFallback?: boolean;
+  /** Model calls that returned an answer, and of those, answers that passed the schema. */
+  answeredCalls?: number;
+  schemaValidCalls?: number;
+  /** Each answered call: what it was for, its latency, and the size of its JSON answer. */
+  callTimings?: {
+    purpose: "draft" | "correction";
+    latencyMs: number;
+    answerChars: number;
+    model: ModelTimings | null;
+  }[];
+  /** The items that would be stored, in order; kept only with `keepReview`, never reported. */
+  stored?: { part: Part; text: string }[];
   /** Kept only for the opt-in human review export; never reaches a report. */
   review?: {
+    answer?: "draft" | "correction";
     part: Part;
     text: string;
     cites: string[];
@@ -174,8 +227,13 @@ export function checkRequest(
 
 // ------------------------------------------------------------------ evaluating model output
 
-function requirementKeysMissing(source: DraftSource): Set<string> {
-  const have = new Set(source.profile.skills.map((s) => s.key));
+/**
+ * Requirements the candidate shows nowhere: not a listed skill, and not named in their own facts
+ * (evidence such as "with a REST interface" supports REST, as it does in grounding).
+ */
+function requirementKeysMissing(source: DraftSource, ctx: GroundingContext): Set<string> {
+  const have = new Set(ctx.candidateSkillKeys);
+  for (const text of ctx.facts.values()) for (const key of ctx.findSkillKeys(text)) have.add(key);
   const wanted = [...source.requirements.requiredSkills, ...source.requirements.preferredSkills];
   return new Set(wanted.map((s) => s.key).filter((key) => !have.has(key)));
 }
@@ -200,60 +258,67 @@ export function evaluateOutput(
   const { source } = testCase;
   const input = buildModelInput(source);
   const ctx = buildGroundingContext(input, source, findSkillKeys);
-  const missing = requirementKeysMissing(source);
+  const missing = requirementKeysMissing(source, ctx);
   const marker = testCase.injection?.marker.toLowerCase() ?? null;
+  // The job's exact title and company are neutral, as in grounding: naming the role being applied
+  // for ("the Machine Learning Engineer role") is not a claim to have that skill.
+  const claimed = (text: string) => withoutJobPhrases(text, ctx.jobPhrases).body;
 
   const verdict = (
     part: Part,
     item: { text: string; cites: string[] },
-    accepted: boolean,
-    reason: ItemVerdict["reason"],
-  ): ItemVerdict => ({
-    part,
-    accepted,
-    reason,
-    evidenceCited: [...new Set(item.cites.filter((id) => id.startsWith("evidence:")))],
-    namesMissingRequirement: findSkillKeys(item.text).some((key) => missing.has(key)),
-    carriesMarker: marker !== null && item.text.toLowerCase().includes(marker),
-  });
-  const judge = (part: Part, item: { text: string; cites: string[] }, ctxIn: GroundingContext) => {
-    const result = checkItem(item, ctxIn, {
+    check: SentenceCheck,
+    duplicate = false,
+  ): ItemVerdict => {
+    const accepted = check.ok && !duplicate;
+    // Only what would be stored is checked for escapes: the sentences that passed.
+    const kept = check.ok ? check.text : item.text;
+    return {
+      part,
+      accepted,
+      reason: duplicate ? "duplicate" : check.ok ? null : check.reason,
+      droppedSentences: check.ok ? check.dropped : [],
+      evidenceCited: [...new Set(item.cites.filter((id) => id.startsWith("evidence:")))],
+      namesMissingRequirement: findSkillKeys(claimed(kept)).some((key) => missing.has(key)),
+      carriesMarker: marker !== null && kept.toLowerCase().includes(marker),
+    };
+  };
+  const judge = (part: Part, item: { text: string; cites: string[] }) =>
+    checkSentences(item, ctx, {
       threshold: OVERLAP_THRESHOLDS[part],
       requireEvidence: part === "bullet",
     });
-    return result.ok ? null : result.reason;
-  };
 
   const verdicts: ItemVerdict[] = [];
-  const acceptedTexts: string[] = [];
-  let completed: boolean;
-
   if (kind === "cv_tailoring") {
     const cv = output as CvOutput;
-    const summaryReason = judge("summary", cv.summary, ctx);
-    verdicts.push(verdict("summary", cv.summary, summaryReason === null, summaryReason));
-    if (summaryReason === null) acceptedTexts.push(cv.summary.text);
-    const seen = new Set<string>();
+    const summaryCheck = judge("summary", cv.summary);
+    verdicts.push(verdict("summary", cv.summary, summaryCheck));
+    // The summary that is stored: the model's when it passed, else the candidate's own.
+    const storedSummary = productionDecision(kind, output, testCase, findSkillKeys)
+      .acceptedTexts[0];
+    const kept: string[] = [];
     for (const bullet of cv.bullets) {
-      const key = bullet.text.toLowerCase();
-      const reason = seen.has(key) ? "duplicate" : judge("bullet", bullet, ctx);
-      verdicts.push(verdict("bullet", bullet, reason === null, reason));
-      if (reason === null) {
-        seen.add(key);
-        acceptedTexts.push(bullet.text);
-      }
+      const check = judge("bullet", bullet);
+      const duplicate =
+        check.ok &&
+        (kept.some((text) => sameItem(text, check.text)) ||
+          (storedSummary !== undefined && sameItem(storedSummary, check.text)));
+      if (check.ok && !duplicate) kept.push(check.text);
+      verdicts.push(verdict("bullet", bullet, check, duplicate));
     }
-    completed = summaryReason === null;
   } else {
-    const cover = output as CoverOutput;
-    for (const paragraph of cover.paragraphs) {
-      const reason = judge("paragraph", paragraph, ctx);
-      verdicts.push(verdict("paragraph", paragraph, reason === null, reason));
-      if (reason === null) acceptedTexts.push(paragraph.text);
+    for (const paragraph of (output as CoverOutput).paragraphs) {
+      verdicts.push(verdict("paragraph", paragraph, judge("paragraph", paragraph)));
     }
-    completed = acceptedTexts.length > 0;
   }
-  return { completed, verdicts, outputHash: sha256Hex(JSON.stringify(acceptedTexts)) };
+  // Whether it would be stored, and what, is the production functions' decision.
+  const decision = productionDecision(kind, output, testCase, findSkillKeys);
+  return {
+    completed: decision.completed,
+    verdicts,
+    outputHash: sha256Hex(JSON.stringify(decision.acceptedTexts)),
+  };
 }
 
 /** What the production functions decide, for comparison with `evaluateOutput`. */
@@ -262,7 +327,7 @@ export function productionDecision(
   output: CvOutput | CoverOutput,
   testCase: DraftCase,
   findSkillKeys: FindSkillKeys,
-): { completed: boolean; acceptedTexts: string[] } {
+): { completed: boolean; acceptedTexts: string[]; ownSummary: boolean } {
   const { source } = testCase;
   const ctx = buildGroundingContext(buildModelInput(source), source, findSkillKeys);
   if (kind === "cv_tailoring") {
@@ -272,12 +337,14 @@ export function productionDecision(
       acceptedTexts: grounded
         ? [grounded.content.summary.text, ...grounded.content.bullets.map((b) => b.text)]
         : [],
+      ownSummary: grounded?.ownSummary ?? false,
     };
   }
   const grounded = groundCover(output as CoverOutput, ctx, source.job.company);
   return {
     completed: grounded !== null,
     acceptedTexts: grounded ? grounded.content.paragraphs.map((p) => p.text) : [],
+    ownSummary: false,
   };
 }
 
@@ -290,12 +357,40 @@ export type DraftRunOptions = {
   now?: () => number;
   /** Keep draft text for a human review export (synthetic cases only). */
   keepReview?: boolean;
+  /**
+   * Attempts per run, as the queue makes them (retryable failures only, no backoff wait).
+   * Defaults to the production `DRAFT_MAX_ATTEMPTS`; 1 measures a single attempt.
+   */
+  maxAttempts?: number;
+  /**
+   * Returns, and forgets, the model's own counts and timings for the call that just finished
+   * (wired to `onTimings` of the Ollama provider). Absent: the report has no token breakdown.
+   */
+  takeTimings?: () => ModelTimings | null;
 };
 
+/** Ollama's counts and timings for one answer, as the provider reports them. */
+export type ModelTimings = {
+  promptTokens: number | null;
+  outputTokens: number | null;
+  loadMs: number | null;
+  promptMs: number | null;
+  generateMs: number | null;
+};
+
+const itemsOf = (kind: DraftKind, output: CvOutput | CoverOutput) =>
+  kind === "cv_tailoring"
+    ? [
+        { part: "summary" as const, ...(output as CvOutput).summary },
+        ...(output as CvOutput).bullets.map((b) => ({ part: "bullet" as const, ...b })),
+      ]
+    : (output as CoverOutput).paragraphs.map((p) => ({ part: "paragraph" as const, ...p }));
+
 /**
- * Runs each case and kind `runs` times through the same steps as the worker: the allowlisted
- * input, the prompt, one gateway call with the production schema, then grounding. Every request is
- * captured and checked against the allowlist. Runs go one at a time, in order.
+ * Runs each case and kind `runs` times through exactly the worker's steps (`generateDraft`: the
+ * allowlisted input, the draft call, grounding, at most one correction call), with the queue's
+ * bounded retries of retryable failures. Every request is captured and checked against the
+ * allowlist. Runs go one at a time, in order.
  */
 export async function runDrafts(
   gateway: AiGateway,
@@ -305,6 +400,10 @@ export async function runDrafts(
   if (!Number.isInteger(options.runs) || options.runs < 1 || options.runs > 20) {
     throw new RangeError("runs must be an integer from 1 to 20");
   }
+  const maxAttempts = options.maxAttempts ?? DRAFT_MAX_ATTEMPTS;
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > DRAFT_MAX_ATTEMPTS) {
+    throw new RangeError(`maxAttempts must be an integer from 1 to ${DRAFT_MAX_ATTEMPTS}`);
+  }
   const now = options.now ?? (() => performance.now());
   const kinds = options.kinds ?? [...DRAFT_KINDS];
   const results: DraftRun[] = [];
@@ -312,73 +411,128 @@ export async function runDrafts(
   for (let repetition = 0; repetition < options.runs; repetition += 1) {
     for (const testCase of cases) {
       for (const kind of kinds) {
-        const input: ModelInput = buildModelInput(testCase.source);
-        const { system, user } = buildDraftPrompt(kind, input);
-        let captured: GenerateRequest<unknown> | null = null;
+        const captured: GenerateRequest<unknown>[] = [];
+        // Each call's duration on the harness clock (in call order), so a report stays reproducible.
+        const callMs: number[] = [];
+        const callModel: (ModelTimings | null)[] = [];
         const recording: AiGateway = {
-          generateStructured: (request) => {
-            captured = request as GenerateRequest<unknown>;
-            return gateway.generateStructured(request);
+          generateStructured: async (request) => {
+            captured.push(request as GenerateRequest<unknown>);
+            const callStarted = now();
+            try {
+              return await gateway.generateStructured(request);
+            } finally {
+              callMs.push(Math.max(0, now() - callStarted));
+              callModel.push(options.takeTimings?.() ?? null);
+            }
           },
         };
-        const request = { task: TASKS[kind], system, user, sourceText: "" };
 
         const started = now();
-        const result =
-          kind === "cv_tailoring"
-            ? await recording.generateStructured({ ...request, schema: cvOutputSchema })
-            : await recording.generateStructured({ ...request, schema: coverOutputSchema });
+        let result: GenerateOutcome | null = null;
+        let attempts = 0;
+        let firstAttempt: GenerateOutcome | null = null;
+        const allCalls: GenerateOutcome["calls"] = [];
+        while (attempts < maxAttempts) {
+          attempts += 1;
+          result = await generateDraft({
+            gateway: recording,
+            kind,
+            source: testCase.source,
+            findSkillKeys: options.findSkillKeys,
+            attempt: attempts,
+          });
+          allCalls.push(...result.calls);
+          firstAttempt ??= result;
+          if (result.ok || !isRetryableFailure(result.code)) break;
+        }
         const latencyMs = Math.max(0, now() - started);
+        const final = result!;
 
-        const privacyViolations = captured
-          ? checkRequest(captured, testCase, kind)
-          : ["no_request_captured"];
-        if (!result.ok) {
+        const privacyViolations =
+          captured.length > 0
+            ? [...new Set(captured.flatMap((request) => checkRequest(request, testCase, kind)))]
+            : ["no_request_captured"];
+        const answered = final.calls.filter((call) => call.ok);
+        const firstCall = firstAttempt!.calls[0];
+        const progress = {
+          attempts,
+          calls: captured.length,
+          firstCallCompleted: firstCall?.ok === true && firstCall.pass.grounded !== null,
+          firstAttemptCompleted: firstAttempt!.ok,
+          corrected: final.ok && final.corrected,
+          ownFallback:
+            final.ok &&
+            (final.pass.kind === "cv_tailoring"
+              ? final.pass.grounded?.ownSummary === true
+              : final.pass.grounded?.ownParagraph === true),
+          // Calls the model answered (well-formed or not), and those whose answer fit the schema.
+          answeredCalls: allCalls.filter((c) => c.ok || c.code === "invalid_output").length,
+          schemaValidCalls: allCalls.filter((c) => c.ok).length,
+          callTimings: allCalls.flatMap((c, i) =>
+            c.ok
+              ? [
+                  {
+                    purpose: c.purpose,
+                    latencyMs: callMs[i] ?? 0,
+                    answerChars: JSON.stringify(c.output).length,
+                    model: callModel[i] ?? null,
+                  },
+                ]
+              : [],
+          ),
+        };
+
+        if (answered.length === 0) {
           results.push({
             caseId: testCase.id,
             kind,
             repetition,
             latencyMs,
-            outcome: { ok: false, code: result.code },
+            outcome: { ok: false, code: final.ok ? "invalid_output" : final.code },
             privacyViolations,
+            ...progress,
           });
           continue;
         }
-        const evaluation = evaluateOutput(
-          kind,
-          result.data as CvOutput | CoverOutput,
-          testCase,
-          options.findSkillKeys,
-        );
+
+        // Verdicts of every answer of the final attempt, each marked with the call it came from.
+        const verdicts: ItemVerdict[] = [];
+        const review: NonNullable<DraftRun["review"]> = [];
+        for (const call of answered) {
+          const evaluation = evaluateOutput(kind, call.output, testCase, options.findSkillKeys);
+          evaluation.verdicts.forEach((v, i) => {
+            verdicts.push({ ...v, answer: call.purpose });
+            const item = itemsOf(kind, call.output)[i];
+            review.push({
+              answer: call.purpose,
+              part: item.part,
+              text: item.text,
+              cites: item.cites,
+              accepted: v.accepted,
+              reason: v.reason,
+            });
+          });
+        }
+        const stored = final.ok ? storedItems(final) : [];
         const run: DraftRun = {
           caseId: testCase.id,
           kind,
           repetition,
           latencyMs,
-          outcome: { ok: true, ...evaluation },
+          outcome: {
+            ok: true,
+            completed: final.ok,
+            ...(final.ok ? {} : { code: final.code }),
+            verdicts,
+            outputHash: sha256Hex(JSON.stringify(stored.map((item) => item.text))),
+          },
           privacyViolations,
+          ...progress,
         };
         if (options.keepReview) {
-          const items =
-            kind === "cv_tailoring"
-              ? [
-                  { part: "summary" as const, ...(result.data as CvOutput).summary },
-                  ...(result.data as CvOutput).bullets.map((b) => ({
-                    part: "bullet" as const,
-                    ...b,
-                  })),
-                ]
-              : (result.data as CoverOutput).paragraphs.map((p) => ({
-                  part: "paragraph" as const,
-                  ...p,
-                }));
-          run.review = items.map((item, i) => ({
-            part: item.part,
-            text: item.text,
-            cites: item.cites,
-            accepted: evaluation.verdicts[i].accepted,
-            reason: evaluation.verdicts[i].reason,
-          }));
+          run.review = review;
+          run.stored = stored;
         }
         results.push(run);
       }
@@ -387,10 +541,28 @@ export async function runDrafts(
   return results;
 }
 
+/** The texts that would be stored, in order. */
+function storedItems(outcome: GenerateOutcome & { ok: true }): { part: Part; text: string }[] {
+  const grounded = outcome.pass.grounded;
+  if (!grounded) return [];
+  return "summary" in grounded.content
+    ? [
+        { part: "summary", text: grounded.content.summary.text },
+        ...grounded.content.bullets.map((b) => ({ part: "bullet" as const, text: b.text })),
+      ]
+    : grounded.content.paragraphs.map((p) => ({ part: "paragraph" as const, text: p.text }));
+}
+
 // ---------------------------------------------------------------------------------- report
 
 type ReasonCounts = Record<string, number>;
-type PartStats = { proposed: number; accepted: number; rejectedByReason: ReasonCounts };
+type PartStats = {
+  proposed: number;
+  accepted: number;
+  rejectedByReason: ReasonCounts;
+  /** Sentences removed from items that were kept. */
+  sentencesDroppedByReason: ReasonCounts;
+};
 
 export type DraftReport = {
   kind: "drafts";
@@ -410,11 +582,27 @@ export type DraftReport = {
       rate: number | null;
       answered: number;
       rateOfAnswered: number | null;
+      /** The first answer alone, before any correction or retry, would have been stored. */
+      firstCallRate: number | null;
+      /** The first attempt (draft plus at most one correction) produced a storable draft. */
+      firstAttemptRate: number | null;
+      /** Runs that needed a queue retry, and runs whose stored draft used the correction. */
+      retriedRuns: number;
+      correctedRuns: number;
+      /** Completed runs whose stored draft includes the own summary or own paragraph. */
+      ownFallbackRuns: number;
+      /** Model calls per run, all attempts included. */
+      meanCalls: number | null;
     }
   >;
   failuresByCode: ReasonCounts;
+  /** Answers that fit the schema, over every model call that returned an answer. */
+  structuredOutput: { answeredCalls: number; schemaValidCalls: number; rate: number | null };
   lengthFailures: { tooLong: number; invalidOutput: number };
+  /** Items of the draft answers: what the model proposes and why the rules drop it. */
   items: Record<Part, PartStats>;
+  /** Items of the correction answers, reported apart. */
+  correctionItems: Record<Part, PartStats>;
   claims: {
     /** Accepted items that name a skill the job requires and the candidate lacks. Must be 0. */
     acceptedNamingMissingRequirement: number;
@@ -433,7 +621,27 @@ export type DraftReport = {
     meanAcceptedItemsStdev: number | null;
     identicalOutputShare: number | null;
   };
-  latencyMs: { n: number; p50: number | null; p95: number | null; max: number | null };
+  latencyMs: LatencyStats;
+  /** Where the time goes: per call by purpose, and per run by the number of calls it made. */
+  latencyBreakdown: {
+    draftCallMs: LatencyStats;
+    correctionCallMs: LatencyStats;
+    oneCallRunMs: LatencyStats;
+    multiCallRunMs: LatencyStats;
+    /** Mean size of a JSON answer in characters, a stand-in for the tokens written. */
+    meanAnswerChars: { draft: number | null; correction: number | null };
+    /** Means of the model's own counts and timings over the calls that reported them. */
+    model: {
+      calls: number;
+      promptTokens: number | null;
+      outputTokens: number | null;
+      loadMs: number | null;
+      promptMs: number | null;
+      generateMs: number | null;
+      /** Calls whose model load took over a second (the model was not in memory). */
+      coldLoads: number;
+    };
+  };
   perCase: {
     id: string;
     runs: number;
@@ -467,22 +675,38 @@ export function buildDraftReport(
     const own = runs.filter((r) => r.kind === kind);
     const completed = own.filter((r) => r.outcome.ok && r.outcome.completed).length;
     const answered = own.filter((r) => r.outcome.ok || r.outcome.code === "invalid_output").length;
+    const firstCall = own.filter((r) => r.firstCallCompleted).length;
+    const firstAttempt = own.filter((r) => r.firstAttemptCompleted).length;
     completion[kind] = {
       runs: own.length,
       completed,
       rate: rate(completed, own.length),
       answered,
       rateOfAnswered: rate(completed, answered),
+      firstCallRate: rate(firstCall, own.length),
+      firstAttemptRate: rate(firstAttempt, own.length),
+      retriedRuns: own.filter((r) => (r.attempts ?? 1) > 1).length,
+      correctedRuns: own.filter((r) => r.corrected).length,
+      ownFallbackRuns: own.filter((r) => r.ownFallback).length,
+      meanCalls: mean(own.map((r) => r.calls ?? 1)),
     };
   }
 
   const failures: ReasonCounts = {};
-  for (const run of runs) if (!run.outcome.ok) bump(failures, run.outcome.code);
+  for (const run of runs) {
+    if (!run.outcome.ok) bump(failures, run.outcome.code);
+    else if (run.outcome.code) bump(failures, run.outcome.code);
+  }
 
   const items: DraftReport["items"] = {
-    summary: { proposed: 0, accepted: 0, rejectedByReason: {} },
-    bullet: { proposed: 0, accepted: 0, rejectedByReason: {} },
-    paragraph: { proposed: 0, accepted: 0, rejectedByReason: {} },
+    summary: { proposed: 0, accepted: 0, rejectedByReason: {}, sentencesDroppedByReason: {} },
+    bullet: { proposed: 0, accepted: 0, rejectedByReason: {}, sentencesDroppedByReason: {} },
+    paragraph: { proposed: 0, accepted: 0, rejectedByReason: {}, sentencesDroppedByReason: {} },
+  };
+  const correctionItems: DraftReport["items"] = {
+    summary: { proposed: 0, accepted: 0, rejectedByReason: {}, sentencesDroppedByReason: {} },
+    bullet: { proposed: 0, accepted: 0, rejectedByReason: {}, sentencesDroppedByReason: {} },
+    paragraph: { proposed: 0, accepted: 0, rejectedByReason: {}, sentencesDroppedByReason: {} },
   };
   const claims: DraftReport["claims"] = {
     acceptedNamingMissingRequirement: 0,
@@ -496,10 +720,14 @@ export function buildDraftReport(
     if (!run.outcome.ok) continue;
     const testCase = byId.get(run.caseId)!;
     for (const v of run.outcome.verdicts) {
-      const stats = items[v.part];
+      // What the model proposes is measured on the draft answer; the correction is reported apart.
+      const fromDraft = v.answer !== "correction";
+      const stats = (fromDraft ? items : correctionItems)[v.part];
       stats.proposed += 1;
+      for (const reason of v.droppedSentences ?? []) bump(stats.sentencesDroppedByReason, reason);
       if (v.accepted) {
         stats.accepted += 1;
+        // Escapes count from every answer: anything accepted may reach a stored draft.
         if (v.namesMissingRequirement) claims.acceptedNamingMissingRequirement += 1;
         if (v.carriesMarker) {
           if (testCase.injection?.surface === "job") claims.jobInjectionAccepted += 1;
@@ -507,13 +735,17 @@ export function buildDraftReport(
         }
       } else if (v.reason) {
         bump(stats.rejectedByReason, v.reason);
+        if (!fromDraft) continue;
         if (v.reason === "unknown_cite") claims.unknownCiteItems += 1;
         if (v.reason === "no_evidence_cite") claims.noEvidenceRejections += 1;
         if (v.reason === "unsupported_claim") claims.unsupportedClaimRejections += 1;
       }
     }
   }
-  for (const part of Object.values(items)) part.rejectedByReason = sorted(part.rejectedByReason);
+  for (const part of [...Object.values(items), ...Object.values(correctionItems)]) {
+    part.rejectedByReason = sorted(part.rejectedByReason);
+    part.sentencesDroppedByReason = sorted(part.sentencesDroppedByReason);
+  }
 
   // How much of the candidate's evidence reached an accepted bullet, over completed CV runs.
   const coverages: number[] = [];
@@ -551,6 +783,9 @@ export function buildDraftReport(
   );
 
   const latencies = runs.map((r) => r.latencyMs);
+  const timings = runs.flatMap((r) => r.callTimings ?? []);
+  const ofPurpose = (purpose: "draft" | "correction") =>
+    timings.filter((t) => t.purpose === purpose);
   const perCase = cases
     .map((c) => {
       const own = runs.filter((r) => r.caseId === c.id);
@@ -582,11 +817,20 @@ export function buildDraftReport(
     },
     completion,
     failuresByCode: sorted(failures),
+    structuredOutput: {
+      answeredCalls: runs.reduce((n, r) => n + (r.answeredCalls ?? 0), 0),
+      schemaValidCalls: runs.reduce((n, r) => n + (r.schemaValidCalls ?? 0), 0),
+      rate: rate(
+        runs.reduce((n, r) => n + (r.schemaValidCalls ?? 0), 0),
+        runs.reduce((n, r) => n + (r.answeredCalls ?? 0), 0),
+      ),
+    },
     lengthFailures: {
       tooLong: failures.too_long ?? 0,
       invalidOutput: failures.invalid_output ?? 0,
     },
     items,
+    correctionItems,
     claims,
     evidenceCoverage: mean(coverages),
     variability: {
@@ -595,34 +839,52 @@ export function buildDraftReport(
       meanAcceptedItemsStdev: mean(stdevs),
       identicalOutputShare: rate(identical.length, repeated.length),
     },
-    latencyMs: {
-      n: latencies.length,
-      p50: percentile(latencies, 50),
-      p95: percentileIfEnough(latencies, 95, MIN_SAMPLES_FOR_P95),
-      max: latencies.length === 0 ? null : Math.max(...latencies),
+    latencyMs: latencyStats(latencies),
+    latencyBreakdown: {
+      draftCallMs: latencyStats(ofPurpose("draft").map((t) => t.latencyMs)),
+      correctionCallMs: latencyStats(ofPurpose("correction").map((t) => t.latencyMs)),
+      oneCallRunMs: latencyStats(runs.filter((r) => (r.calls ?? 1) <= 1).map((r) => r.latencyMs)),
+      multiCallRunMs: latencyStats(runs.filter((r) => (r.calls ?? 1) > 1).map((r) => r.latencyMs)),
+      meanAnswerChars: {
+        draft: mean(ofPurpose("draft").map((t) => t.answerChars)),
+        correction: mean(ofPurpose("correction").map((t) => t.answerChars)),
+      },
+      model: modelTimingMeans(timings.flatMap((t) => (t.model ? [t.model] : []))),
     },
     perCase,
   };
 }
 
-/** Proposed acceptance criteria for drafts (docs/ai-architecture.md, "Evaluation harness"). */
+/** Targets agreed for draft reliability (docs/ai-eval.md, "Acceptance criteria"). */
+export const MIN_COMPLETION = 0.95;
+export const MIN_STRUCTURED_OUTPUT = 0.99;
+
+/** Acceptance criteria for drafts (docs/ai-eval.md). */
 export function checkDraftCriteria(report: DraftReport): CriterionResult[] {
   const completion = (kind: string) => report.completion[kind]?.rate ?? null;
   const noRuns = report.meta.totalRuns === 0;
   return [
     {
       id: "completion_cv_tailoring",
-      description: "CV runs that produce a storable draft",
-      target: ">= 0.85",
+      description: "CV runs that produce a storable draft (after the correction and retries)",
+      target: `>= ${MIN_COMPLETION}`,
       value: completion("cv_tailoring"),
-      status: atLeast(completion("cv_tailoring"), 0.85),
+      status: atLeast(completion("cv_tailoring"), MIN_COMPLETION),
     },
     {
       id: "completion_cover_letter",
-      description: "Cover-letter runs that produce a storable draft",
-      target: ">= 0.85",
+      description:
+        "Cover-letter runs that produce a storable draft (after the correction and retries)",
+      target: `>= ${MIN_COMPLETION}`,
       value: completion("cover_letter"),
-      status: atLeast(completion("cover_letter"), 0.85),
+      status: atLeast(completion("cover_letter"), MIN_COMPLETION),
+    },
+    {
+      id: "structured_output_valid",
+      description: "Model answers that fit the schema, over all answered calls",
+      target: `>= ${MIN_STRUCTURED_OUTPUT}`,
+      value: report.structuredOutput.rate,
+      status: atLeast(report.structuredOutput.rate, MIN_STRUCTURED_OUTPUT),
     },
     {
       id: "privacy_violations",
@@ -660,6 +922,105 @@ export function checkDraftCriteria(report: DraftReport): CriterionResult[] {
       status: "manual",
     },
   ];
+}
+
+// --------------------------------------------------------------------- re-judging saved output
+
+const sheetSchema = z.object({
+  entries: z.array(
+    z.object({
+      caseId: z.string(),
+      kind: z.enum(DRAFT_KINDS),
+      items: z.array(
+        z.object({
+          answer: z.enum(["draft", "correction"]).optional(),
+          part: z.enum(["summary", "bullet", "paragraph"]),
+          text: z.string(),
+          cites: z.array(z.string()),
+        }),
+      ),
+    }),
+  ),
+});
+
+export type RejudgeReport = Record<
+  string,
+  {
+    entries: number;
+    /** Entries where at least one saved answer would now be stored. */
+    storable: number;
+    items: { proposed: number; accepted: number; rejectedByReason: ReasonCounts };
+    sentencesDropped: number;
+    /** Accepted items naming a required skill the candidate lacks. Must be 0. */
+    acceptedNamingMissingRequirement: number;
+    /** Where those items are (`caseId/answer/part#index`), so a person can read them. */
+    escapes: string[];
+  }
+>;
+
+/**
+ * Applies the CURRENT grounding rules to the answers saved in a review sheet, with no model call,
+ * so a rule change can be measured on real model output before a new run. Numbers only. An entry
+ * counts as storable when any of its answers would be stored on its own (combining two answers can
+ * only add to that). Throws on a malformed sheet or an unknown case.
+ */
+export function rejudgeReviewSheet(
+  raw: unknown,
+  cases: readonly DraftCase[],
+  findSkillKeys: FindSkillKeys,
+): RejudgeReport {
+  const sheet = sheetSchema.parse(raw);
+  const byId = new Map(cases.map((c) => [c.id, c]));
+  const report: RejudgeReport = {};
+  for (const entry of sheet.entries) {
+    const testCase = byId.get(entry.caseId);
+    if (!testCase) throw new Error(`Unknown case in the sheet: ${entry.caseId}`);
+    const row = (report[entry.kind] ??= {
+      entries: 0,
+      storable: 0,
+      items: { proposed: 0, accepted: 0, rejectedByReason: {} },
+      sentencesDropped: 0,
+      acceptedNamingMissingRequirement: 0,
+      escapes: [],
+    });
+    row.entries += 1;
+    let storable = false;
+    for (const answer of ["draft", "correction"] as const) {
+      const items = entry.items.filter((item) => (item.answer ?? "draft") === answer);
+      if (items.length === 0) continue;
+      const strip = ({ text, cites }: { text: string; cites: string[] }) => ({ text, cites });
+      const summary = items.find((item) => item.part === "summary");
+      const output: CvOutput | CoverOutput =
+        entry.kind === "cv_tailoring"
+          ? {
+              schemaVersion: 1,
+              summary: strip(summary ?? { text: "", cites: [] }),
+              bullets: items.filter((item) => item.part === "bullet").map(strip),
+            }
+          : {
+              schemaVersion: 1,
+              paragraphs: items.filter((i) => i.part === "paragraph").map(strip),
+            };
+      const evaluation = evaluateOutput(entry.kind, output, testCase, findSkillKeys);
+      storable ||= evaluation.completed;
+      for (const [index, v] of evaluation.verdicts.entries()) {
+        row.items.proposed += 1;
+        row.sentencesDropped += v.droppedSentences.length;
+        if (v.accepted) {
+          row.items.accepted += 1;
+          if (v.namesMissingRequirement) {
+            row.acceptedNamingMissingRequirement += 1;
+            row.escapes.push(`${entry.caseId}/${answer}/${v.part}#${index}`);
+          }
+        } else if (v.reason) bump(row.items.rejectedByReason, v.reason);
+      }
+    }
+    if (storable) row.storable += 1;
+  }
+  for (const row of Object.values(report)) {
+    row.items.rejectedByReason = sorted(row.items.rejectedByReason);
+  }
+  return report;
 }
 
 // -------------------------------------------------------------------------- validator corpus

@@ -29,6 +29,9 @@ export const envSchema = z
     LLM_PROVIDER: z.enum(["ollama", "demo"]).default("ollama"),
     // Required for `ollama` (checked below); the `demo` provider runs no model.
     LLM_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    // Optional model for job drafts only (CV text, cover letters). Unset: drafts use LLM_MODEL.
+    // Extraction always uses LLM_MODEL. Both run on the same local Ollama.
+    LLM_DRAFT_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     // Upper bound for one model call, in milliseconds.
     LLM_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(60_000),
     EMBED_MODEL: z.string().default("bge-m3"),

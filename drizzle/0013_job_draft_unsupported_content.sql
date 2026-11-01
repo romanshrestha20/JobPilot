@@ -1,0 +1,2 @@
+ALTER TABLE "job_draft" DROP CONSTRAINT "job_draft_failure_code_allowed";--> statement-breakpoint
+ALTER TABLE "job_draft" ADD CONSTRAINT "job_draft_failure_code_allowed" CHECK ("job_draft"."failure_code" IS NULL OR "job_draft"."failure_code" IN ('provider_unavailable', 'model_unavailable', 'timeout', 'invalid_output', 'unsupported_content', 'too_long', 'local_only_required', 'insufficient_profile', 'needs_analysis', 'job_missing', 'enqueue_failed', 'retries_exhausted'));

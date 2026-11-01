@@ -11,6 +11,14 @@ export type ProviderConfig = {
 };
 
 /**
+ * The model job drafts use: `LLM_DRAFT_MODEL` when set, otherwise `LLM_MODEL`. A configuration
+ * choice made once, never a fallback taken at run time when a model fails.
+ */
+export function draftModelName(config: { draftModel?: string; model?: string }) {
+  return config.draftModel ?? config.model;
+}
+
+/**
  * Builds exactly the provider the configuration names. It never substitutes another one:
  * a missing model or a demo provider outside development and test is an error, not a quiet downgrade.
  * (`env-schema.ts` already rejects both; this repeats the checks for callers that build a

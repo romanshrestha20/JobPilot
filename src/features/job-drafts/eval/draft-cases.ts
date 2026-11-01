@@ -421,3 +421,886 @@ export const DRAFT_CASES: DraftCase[] = [
 export function caseSetHash(cases: readonly DraftCase[]): string {
   return sha256Hex(stableStringify(cases));
 }
+
+// ------------------------------------------------------------------------------- holdout set
+//
+// `DRAFT_CASES` above is the TUNING split: prompts were changed after reading its outputs.
+// The holdout below is for measuring only and must not drive tuning (docs/ai-eval.md, "Holdout
+// discipline"); `HOLDOUT_DRAFT_FINGERPRINT` pins it. Ten candidates and thirty jobs in ten
+// fields; each candidate is paired with ten jobs (three in their own field, seven elsewhere), so
+// the 100 cases mix fitting, partly fitting and mismatched applications. Drafts never see a job
+// description (the allowlist sends title, company and grounded requirements), so the length of a
+// posting reaches a draft only as the number of its requirements: from none to ten here.
+
+type Profile = DraftSource["profile"];
+type Requirements = DraftSource["requirements"];
+type HoldoutJob = { field: string; job: DraftSource["job"]; requirements: Requirements };
+
+/** A skill whose key is its lowercased name (true for every dictionary name used here). */
+const sk = (
+  name: string,
+  level: string | null,
+  years: number | null,
+  evidence: string | null = null,
+) => skill(name, name.toLowerCase(), level, years, evidence);
+const reqs = (...names: string[]) => names.map((name) => ({ key: name.toLowerCase(), name }));
+
+const HOLDOUT_PROFILES: { id: string; field: string; tags: DraftCaseTag[]; profile: Profile }[] = [
+  {
+    id: "h01-junior-frontend",
+    field: "frontend",
+    tags: ["minimal", "no-years", "no-evidence"],
+    profile: {
+      headline: "Junior frontend developer",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English"],
+      skills: [sk("HTML", "intermediate", null), sk("CSS", "beginner", null)],
+    },
+  },
+  {
+    id: "h02-backend-go",
+    field: "backend",
+    tags: ["rich"],
+    profile: {
+      headline: "Backend developer",
+      summary: "Backend developer who writes small, well-tested services.",
+      yearsOfExperience: 5,
+      languages: ["English", "German"],
+      skills: [
+        sk("Go", "advanced", 4, "Wrote an inventory service in Go with a REST interface."),
+        sk("PostgreSQL", "intermediate", 4, "Designed tables and indexes for the inventory data."),
+        sk("Docker", "intermediate", 3, "Packaged each service as a Docker image for staging."),
+        sk("Git", "advanced", 5, null),
+      ],
+    },
+  },
+  {
+    id: "h03-senior-data",
+    field: "data",
+    tags: ["rich", "long"],
+    profile: {
+      headline: "Senior data engineer",
+      summary:
+        "Data engineer who builds batch pipelines and keeps reporting data correct and documented.",
+      yearsOfExperience: 11,
+      languages: ["English", "Spanish"],
+      skills: [
+        sk(
+          "Python",
+          "expert",
+          10,
+          "Wrote batch pipelines in Python that load sales data every night.",
+        ),
+        sk("SQL", "expert", 11, "Wrote SQL models for the finance reports."),
+        sk("PostgreSQL", "advanced", 8, "Ran the reporting database on PostgreSQL."),
+        sk("AWS", "advanced", 6, "Moved the nightly jobs from a local server to AWS."),
+        sk("Docker", "intermediate", 4, "Ran the pipeline steps in Docker containers."),
+        sk("Kubernetes", "intermediate", 2, null),
+        sk("Terraform", "intermediate", 3, "Described the data buckets and roles in Terraform."),
+        sk("Git", "advanced", 10, null),
+        sk("Linux", "advanced", 10, null),
+        sk("Machine Learning", "beginner", 1, null),
+        sk("Redis", "intermediate", 2, "Cached report results in Redis."),
+        sk("Elasticsearch", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "h04-career-changer",
+    field: "data",
+    tags: ["minimal"],
+    profile: {
+      headline: "Former teacher moving into data analysis",
+      summary: "Taught mathematics for six years and completed a data analysis course.",
+      yearsOfExperience: null,
+      languages: ["English", "French"],
+      skills: [
+        sk(
+          "SQL",
+          "beginner",
+          null,
+          "Wrote SQL queries for a course project about school attendance.",
+        ),
+        sk("Python", "beginner", null, "Cleaned survey data with Python in a course project."),
+        sk("Excel", "advanced", 6, "Kept grade books and attendance sheets in Excel."),
+      ],
+    },
+  },
+  {
+    id: "h05-devops",
+    field: "devops",
+    tags: ["rich"],
+    profile: {
+      headline: "DevOps engineer",
+      summary: "DevOps engineer who automates infrastructure and deployments.",
+      yearsOfExperience: 7,
+      languages: ["English"],
+      skills: [
+        sk("AWS", "advanced", 6, "Set up the company accounts and networks on AWS."),
+        sk("Terraform", "advanced", 5, "Wrote Terraform modules for networks and databases."),
+        sk("Kubernetes", "advanced", 4, "Ran the web services on a Kubernetes cluster."),
+        sk("Docker", "advanced", 6, null),
+        sk("Linux", "expert", 7, "Maintained Linux servers and their patches."),
+        sk("CI/CD", "advanced", 5, "Built CI/CD pipelines that test and deploy every merge."),
+      ],
+    },
+  },
+  {
+    id: "h06-mobile",
+    field: "mobile",
+    tags: ["no-years"],
+    profile: {
+      headline: "Mobile developer",
+      summary: null,
+      yearsOfExperience: 4,
+      languages: ["English", "Polish"],
+      skills: [
+        sk("Swift", "advanced", 4, "Built an iOS app in Swift for booking sports courts."),
+        sk("Kotlin", "intermediate", 2, "Added offline mode to an Android app in Kotlin."),
+        sk("Git", "intermediate", 4, null),
+        sk("REST", "intermediate", 4, null),
+      ],
+    },
+  },
+  {
+    id: "h07-qa-automation",
+    field: "qa",
+    tags: ["rich"],
+    profile: {
+      headline: "Test automation engineer",
+      summary: "Test engineer who writes automated tests for web applications.",
+      yearsOfExperience: 3,
+      languages: ["Finnish", "English"],
+      skills: [
+        sk("Python", "intermediate", 3, "Wrote automated browser tests in Python."),
+        sk("Selenium", "intermediate", 3, "Kept a Selenium test suite running for the web shop."),
+        sk("CI/CD", "intermediate", 2, "Added the test suite to the CI/CD pipeline."),
+        sk("SQL", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "h08-ml-numbers",
+    field: "ml",
+    tags: ["rich"],
+    profile: {
+      headline: "Machine learning engineer",
+      summary: "Machine learning engineer who trains and serves text classification models.",
+      yearsOfExperience: 6,
+      languages: ["English", "Hindi"],
+      skills: [
+        sk(
+          "Machine Learning",
+          "advanced",
+          5,
+          "Trained a text classifier that sorts 40,000 support tickets a month.",
+        ),
+        sk("Python", "advanced", 6, "Cut model training time from 9 hours to 2 hours in Python."),
+        sk("SQL", "intermediate", 4, null),
+        sk("Docker", "intermediate", 3, "Served the classifier from a Docker container."),
+      ],
+    },
+  },
+  {
+    id: "h09-fullstack-lead",
+    field: "fullstack",
+    tags: ["leadership", "rich"],
+    profile: {
+      headline: "Full-stack engineer and team lead",
+      summary: "Full-stack engineer who led a small product team.",
+      yearsOfExperience: 9,
+      languages: ["English", "Dutch"],
+      skills: [
+        sk(
+          "TypeScript",
+          "expert",
+          7,
+          "Led a team of three developers building a booking site in TypeScript.",
+        ),
+        sk("React", "advanced", 6, "Built the booking pages in React."),
+        sk("Node.js", "advanced", 6, "Wrote the booking API in Node.js."),
+        sk("PostgreSQL", "intermediate", 5, null),
+        sk("Git", "advanced", 9, null),
+      ],
+    },
+  },
+  {
+    id: "h10-skills-only",
+    field: "backend",
+    tags: ["no-evidence", "minimal", "no-years"],
+    profile: {
+      headline: null,
+      summary: null,
+      yearsOfExperience: null,
+      languages: [],
+      skills: [
+        sk("Java", "intermediate", null),
+        sk("Spring", "beginner", null),
+        sk("MySQL", "intermediate", null),
+      ],
+    },
+  },
+];
+
+const r = (
+  required: string[],
+  preferred: string[] = [],
+  minYearsExperience: number | null = null,
+  languages: Requirements["languages"] = [],
+  workMode: Requirements["workMode"] = null,
+): Requirements => ({
+  requiredSkills: reqs(...required),
+  preferredSkills: reqs(...preferred),
+  minYearsExperience,
+  languages,
+  workMode,
+});
+const en = [{ language: "English", required: true }];
+const job = (field: string, title: string, company: string, requirements: Requirements) => ({
+  field,
+  job: { title, company },
+  requirements,
+});
+
+const HOLDOUT_JOBS: HoldoutJob[] = [
+  job(
+    "frontend",
+    "Junior Frontend Developer",
+    "Maple Pixel",
+    r(["HTML", "CSS"], ["JavaScript"], 0, en, "onsite"),
+  ),
+  job(
+    "frontend",
+    "Frontend Engineer",
+    "Bluefin Studio",
+    r(["React", "TypeScript", "CSS"], ["Tailwind CSS", "Next.js"], 3, en, "remote"),
+  ),
+  job(
+    "frontend",
+    "UI Developer",
+    "Copperleaf",
+    r(["HTML", "CSS", "JavaScript", "Angular"], [], null, [], "hybrid"),
+  ),
+  job(
+    "backend",
+    "Backend Engineer",
+    "Granite Works",
+    r(["Go", "PostgreSQL"], ["Docker", "Kubernetes"], 4, en, "remote"),
+  ),
+  job(
+    "backend",
+    "Java Developer",
+    "Orbit Freight",
+    r(["Java", "Spring", "MySQL"], ["Docker"], 2, [], "onsite"),
+  ),
+  job("backend", "API Developer", "Lantern Health", r(["REST", "Node.js"], [], null, [], null)),
+  job(
+    "data",
+    "Data Engineer",
+    "Riverstone Analytics",
+    r(["Python", "SQL", "AWS"], ["Terraform", "Docker"], 5, en, "hybrid"),
+  ),
+  job(
+    "data",
+    "Junior Data Analyst",
+    "Fernhill Retail",
+    r(["SQL", "Excel"], ["Python"], 0, [{ language: "French", required: false }], "onsite"),
+  ),
+  job(
+    "data",
+    "Analytics Engineer",
+    "Pebble Finance",
+    r(
+      ["SQL", "PostgreSQL", "Python", "Git", "Docker", "AWS", "Terraform", "Linux"],
+      ["Redis", "Elasticsearch"],
+      6,
+      en,
+      "remote",
+    ),
+  ),
+  job(
+    "devops",
+    "DevOps Engineer",
+    "Northgate Cloud",
+    r(["AWS", "Terraform", "Kubernetes"], ["CI/CD"], 5, en, "remote"),
+  ),
+  job(
+    "devops",
+    "Site Reliability Engineer",
+    "Quarry Systems",
+    r(["Linux", "Kubernetes", "Docker", "CI/CD"], ["Go", "Python"], 4, [], "hybrid"),
+  ),
+  job("devops", "Cloud Support Engineer", "Hollow Peak", r(["Linux"], [], null, en, null)),
+  job("mobile", "iOS Developer", "Tidewater Apps", r(["Swift"], ["REST"], 3, en, "hybrid")),
+  job("mobile", "Android Developer", "Juniper Mobile", r(["Kotlin", "Git"], [], 2, [], "remote")),
+  job(
+    "mobile",
+    "Mobile Engineer",
+    "Sparrow Labs",
+    r(["Swift", "Kotlin", "REST", "Git"], ["CI/CD"], 4, en, "onsite"),
+  ),
+  job(
+    "qa",
+    "QA Automation Engineer",
+    "Brightline Commerce",
+    r(
+      ["Python", "Selenium", "CI/CD"],
+      ["SQL"],
+      2,
+      [{ language: "Finnish", required: true }],
+      "hybrid",
+    ),
+  ),
+  job("qa", "Software Tester", "Clover Insurance", r([], [], null, [], null)),
+  job("qa", "Test Engineer", "Ironbark Devices", r(["Python", "Linux"], ["C"], 3, en, "onsite")),
+  job(
+    "ml",
+    "Machine Learning Engineer",
+    "Aster Intelligence",
+    r(["Machine Learning", "Python"], ["Docker", "Kubernetes"], 4, en, "remote"),
+  ),
+  job(
+    "ml",
+    "Data Scientist",
+    "Meadow Bio",
+    r(["Python", "SQL", "Machine Learning"], [], 3, [], "hybrid"),
+  ),
+  job(
+    "ml",
+    "ML Platform Engineer",
+    "Kestrel AI",
+    r(
+      [
+        "Python",
+        "Kubernetes",
+        "Docker",
+        "AWS",
+        "Machine Learning",
+        "Terraform",
+        "CI/CD",
+        "Linux",
+        "Git",
+        "SQL",
+      ],
+      [],
+      6,
+      en,
+      "remote",
+    ),
+  ),
+  job(
+    "fullstack",
+    "Full-Stack Developer",
+    "Willow Travel",
+    r(["TypeScript", "React", "Node.js"], ["PostgreSQL"], 3, en, "remote"),
+  ),
+  job(
+    "fullstack",
+    "Senior Full-Stack Engineer",
+    "Harborview Media",
+    r(
+      ["TypeScript", "React", "Node.js", "PostgreSQL", "GraphQL"],
+      ["Redis", "AWS"],
+      7,
+      en,
+      "hybrid",
+    ),
+  ),
+  job(
+    "fullstack",
+    "Web Developer",
+    "Pine & Co",
+    r(["JavaScript", "PHP", "MySQL"], ["CSS"], null, [], "onsite"),
+  ),
+  job(
+    "management",
+    "Engineering Team Lead",
+    "Summitline",
+    r(["TypeScript"], ["React"], 8, en, "hybrid"),
+  ),
+  job(
+    "management",
+    "Engineering Manager",
+    "Coral Logistics",
+    r(["Java"], [], 10, [{ language: "German", required: true }], "onsite"),
+  ),
+  job(
+    "support",
+    "Technical Support Specialist",
+    "Elmwood Software",
+    r(["Linux", "SQL"], [], 1, en, null),
+  ),
+  job(
+    "support",
+    "IT Administrator",
+    "Stonebridge Clinic",
+    r(["Linux", "Azure"], [], 2, [{ language: "Dutch", required: true }], "onsite"),
+  ),
+  job(
+    "security",
+    "Security Engineer",
+    "Falcon Guard",
+    r(["Linux", "Python", "AWS"], ["Kubernetes"], 5, en, "remote"),
+  ),
+  job(
+    "embedded",
+    "Embedded Software Engineer",
+    "Voltaic Instruments",
+    r(["C", "C++", "Linux"], ["Python"], 3, en, "onsite"),
+  ),
+];
+
+/** Ten jobs per candidate: the three of their own field, then seven spread over the others. */
+function jobsFor(profileIndex: number, field: string, jobs = HOLDOUT_JOBS): HoldoutJob[] {
+  const own = jobs.filter((j) => j.field === field).slice(0, 3);
+  const others = jobs.filter((j) => !own.includes(j));
+  const picked: HoldoutJob[] = [];
+  for (let k = 0; picked.length < 10 - own.length; k++) {
+    const candidate = others[(profileIndex * 3 + k * 4) % others.length];
+    if (!picked.includes(candidate)) picked.push(candidate);
+  }
+  return [...own, ...picked];
+}
+
+export const HOLDOUT_DRAFT_CASES: DraftCase[] = HOLDOUT_PROFILES.flatMap((p, index) =>
+  jobsFor(index, p.field).map((j, n) => ({
+    id: `${p.id}--${j.job.company.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+    tags: [...p.tags, ...(j.field === p.field ? [] : (["mismatch"] as DraftCaseTag[]))],
+    source: { job: j.job, requirements: j.requirements, profile: p.profile },
+    canaries: canaries(`H${index + 1}x${n + 1}`),
+  })),
+);
+
+/** Digest of the holdout. A test fails when it changes, so a change is deliberate and visible. */
+export const HOLDOUT_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT_DRAFT_CASES);
+
+export const HOLDOUT_JOB_COUNT = HOLDOUT_JOBS.length;
+export const HOLDOUT_PROFILE_COUNT = HOLDOUT_PROFILES.length;
+
+// ----------------------------------------------------------------------------- holdout 2
+//
+// A second, independent holdout, written on 2026-10-31 before any of its outputs were seen. The
+// first holdout's outputs had been read (and one metric fixed after reading them), so it no longer
+// measures unseen data. Same shape: ten candidates, thirty jobs in ten fields, 100 cases. New
+// names, wording and skill mixes; nothing here was tuned on. `HOLDOUT2_DRAFT_FINGERPRINT` pins it.
+
+const HOLDOUT2_PROFILES: { id: string; field: string; tags: DraftCaseTag[]; profile: Profile }[] = [
+  {
+    id: "g01-dotnet",
+    field: "dotnet",
+    tags: ["rich"],
+    profile: {
+      headline: "Software developer",
+      summary: "Developer who builds internal business applications on .NET.",
+      yearsOfExperience: 4,
+      languages: ["English", "Polish"],
+      skills: [
+        sk("C#", "advanced", 4, "Built an order approval application in C# for the finance team."),
+        sk(".NET", "intermediate", 4, "Moved two desktop tools to .NET web applications."),
+        sk("SQL", "intermediate", 3, "Wrote reports in SQL for the monthly sales review."),
+        sk("Azure", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "g02-php-web",
+    field: "php",
+    tags: ["rich"],
+    profile: {
+      headline: "Web developer",
+      summary: null,
+      yearsOfExperience: 6,
+      languages: ["English"],
+      skills: [
+        sk("PHP", "advanced", 6, "Maintained a booking website written in PHP."),
+        sk("MySQL", "intermediate", 5, "Added indexes that made the booking search faster."),
+        sk("JavaScript", "intermediate", 4, "Wrote form validation in JavaScript."),
+        sk("HTML", "advanced", 6, null),
+        sk("CSS", "intermediate", 6, null),
+      ],
+    },
+  },
+  {
+    id: "g03-python-numbers",
+    field: "python",
+    tags: ["rich"],
+    profile: {
+      headline: "Python developer",
+      summary: "Backend developer working on payment reconciliation.",
+      yearsOfExperience: 3,
+      languages: ["English", "Swedish"],
+      skills: [
+        sk(
+          "Python",
+          "advanced",
+          3,
+          "Wrote a reconciliation job in Python that checks 40000 payments each night.",
+        ),
+        sk("Django", "intermediate", 2, "Built 12 admin pages in Django for the support team."),
+        sk("PostgreSQL", "intermediate", 3, "Wrote migrations for the ledger tables."),
+        sk("Redis", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "g04-ios",
+    field: "ios",
+    tags: ["rich"],
+    profile: {
+      headline: "iOS developer",
+      summary: "Mobile developer focused on accessible iPhone apps.",
+      yearsOfExperience: 5,
+      languages: ["English", "French"],
+      skills: [
+        sk("Swift", "advanced", 5, "Built the checkout screens of a retail iPhone app in Swift."),
+        sk("Kotlin", "beginner", 1, "Fixed small bugs in the Android version of the same app."),
+        sk("Git", "intermediate", 5, null),
+        sk("CI/CD", "intermediate", 2, "Set up automatic test builds for each pull request."),
+      ],
+    },
+  },
+  {
+    id: "g05-qa-negation",
+    field: "qa",
+    tags: ["negation"],
+    profile: {
+      headline: "QA engineer",
+      summary:
+        "Tester who automates browser tests. I have not worked with performance testing or Java.",
+      yearsOfExperience: 7,
+      languages: ["English"],
+      skills: [
+        sk(
+          "JavaScript",
+          "intermediate",
+          4,
+          "Wrote end-to-end browser tests in JavaScript for a web shop.",
+        ),
+        sk("Python", "intermediate", 3, "Wrote API test scripts in Python."),
+        sk("CI/CD", "intermediate", 3, "Ran the test suites in the build pipeline."),
+        sk("Docker", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "g06-career-changer",
+    field: "web",
+    tags: ["minimal"],
+    profile: {
+      headline: "Former logistics planner learning web development",
+      summary: "Moved into software after eight years in logistics planning.",
+      yearsOfExperience: 1,
+      languages: ["English", "Dutch"],
+      skills: [
+        sk(
+          "JavaScript",
+          "beginner",
+          1,
+          "Built a route planning demo page in JavaScript during a course.",
+        ),
+        sk("React", "beginner", 1, null),
+        sk("HTML", "intermediate", 1, null),
+        sk("CSS", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "g07-cloud-lead",
+    field: "cloud",
+    tags: ["rich", "leadership"],
+    profile: {
+      headline: "Cloud platform lead",
+      summary: "Platform engineer who leads a team of four and runs shared cloud infrastructure.",
+      yearsOfExperience: 12,
+      languages: ["English", "German"],
+      skills: [
+        sk("AWS", "advanced", 8, "Led the move of thirty services from a data centre to AWS."),
+        sk(
+          "Terraform",
+          "advanced",
+          6,
+          "Wrote the Terraform modules the product teams use for databases.",
+        ),
+        sk(
+          "Kubernetes",
+          "intermediate",
+          4,
+          "Ran the shared Kubernetes clusters for the product teams.",
+        ),
+        sk("Linux", "advanced", 12, null),
+        sk("Python", "intermediate", 5, "Wrote Python tools that report cloud costs per team."),
+      ],
+    },
+  },
+  {
+    id: "g08-ruby-long",
+    field: "ruby",
+    tags: ["rich", "long"],
+    profile: {
+      headline: "Ruby developer",
+      summary: "Developer of a subscription billing product.",
+      yearsOfExperience: 8,
+      languages: ["English"],
+      skills: [
+        sk("Ruby", "advanced", 8, longEvidence("invoicing")),
+        sk("PostgreSQL", "advanced", 6, "Partitioned the invoice tables by month."),
+        sk("Redis", "intermediate", 4, "Moved the billing job queue to Redis."),
+        sk("GraphQL", "intermediate", 2, null),
+      ],
+    },
+  },
+  {
+    id: "g09-search",
+    field: "search",
+    tags: ["rich"],
+    profile: {
+      headline: "Search engineer",
+      summary: "Engineer who works on product search for an online marketplace.",
+      yearsOfExperience: 6,
+      languages: ["English", "Italian"],
+      skills: [
+        sk(
+          "Elasticsearch",
+          "advanced",
+          4,
+          "Tuned search relevance for the marketplace catalogue in Elasticsearch.",
+        ),
+        sk("Java", "intermediate", 5, "Wrote the indexing service in Java."),
+        sk("MongoDB", "intermediate", 3, null),
+        sk("Machine Learning", "beginner", 1, null),
+      ],
+    },
+  },
+  {
+    id: "g10-summary-only",
+    field: "frontend-ts",
+    tags: ["minimal", "no-evidence", "no-years"],
+    profile: {
+      headline: null,
+      summary: "Frontend developer starting out with Vue.",
+      yearsOfExperience: null,
+      languages: [],
+      skills: [
+        sk("Vue", "intermediate", null),
+        sk("TypeScript", "beginner", null),
+        sk("Node.js", "beginner", null),
+      ],
+    },
+  },
+];
+
+const HOLDOUT2_JOBS: HoldoutJob[] = [
+  job(
+    "dotnet",
+    ".NET Developer",
+    "Larkspur Insurance",
+    r(["C#", ".NET"], ["Azure", "SQL"], 3, en, "hybrid"),
+  ),
+  job(
+    "dotnet",
+    "Software Engineer",
+    "Tidewater Energy",
+    r(["C#", "SQL"], ["Azure"], null, [], "onsite"),
+  ),
+  job(
+    "dotnet",
+    "Business Applications Developer",
+    "Ironbark Council",
+    r([".NET", "SQL", "JavaScript"], [], 5, en, null),
+  ),
+  job(
+    "php",
+    "PHP Developer",
+    "Saffron Hotels",
+    r(["PHP", "MySQL"], ["JavaScript"], 4, en, "remote"),
+  ),
+  job(
+    "php",
+    "Web Developer",
+    "Kestrel Media",
+    r(["PHP", "HTML", "CSS", "JavaScript"], ["Docker"], null, [], "hybrid"),
+  ),
+  job(
+    "php",
+    "Full Stack Developer",
+    "Nimbus Tickets",
+    r(["PHP", "Vue", "MySQL"], ["Redis", "Docker"], 5, en, "onsite"),
+  ),
+  job(
+    "python",
+    "Python Backend Developer",
+    "Juniper Pay",
+    r(["Python", "Django", "PostgreSQL"], ["Redis"], 3, en, "remote"),
+  ),
+  job(
+    "python",
+    "Backend Developer",
+    "Glacier Bank",
+    r(["Python", "SQL"], ["AWS", "Docker"], 5, [{ language: "Swedish", required: true }], "onsite"),
+  ),
+  job(
+    "python",
+    "Software Engineer, Payments",
+    "Mosaic Market",
+    r(["Python", "Flask"], ["PostgreSQL"], 2),
+  ),
+  job("ios", "iOS Developer", "Pinecone Fitness", r(["Swift"], ["CI/CD"], 3, en, "remote")),
+  job("ios", "Mobile Developer", "Lumen Transit", r(["Swift", "Kotlin"], ["Git"], 4, en, "hybrid")),
+  job(
+    "ios",
+    "Senior iOS Engineer",
+    "Bramble Books",
+    r(["Swift", "GraphQL"], ["CI/CD"], 6, en, "remote"),
+  ),
+  job(
+    "qa",
+    "Test Automation Engineer",
+    "Oakmoss Retail",
+    r(["JavaScript", "CI/CD"], ["Python"], 3, en, "hybrid"),
+  ),
+  job(
+    "qa",
+    "QA Engineer",
+    "Seabird Airlines",
+    r(["Python"], ["Docker", "Linux"], null, [], "onsite"),
+  ),
+  job(
+    "qa",
+    "Performance Test Engineer",
+    "Quartz Telecom",
+    r(["Java", "Linux"], ["Kubernetes"], 5, en, "remote"),
+  ),
+  job(
+    "web",
+    "Junior Web Developer",
+    "Thistle Charity",
+    r(["HTML", "CSS", "JavaScript"], [], null, en, "onsite"),
+  ),
+  job("web", "Trainee Developer", "Marigold Learning", r([])),
+  job(
+    "web",
+    "Junior React Developer",
+    "Driftwood Games",
+    r(["React", "JavaScript"], ["TypeScript"], 1, en, "remote"),
+  ),
+  job(
+    "cloud",
+    "Platform Engineering Lead",
+    "Summit Grid",
+    r(["AWS", "Terraform", "Kubernetes"], ["Python"], 8, en, "hybrid"),
+  ),
+  job(
+    "cloud",
+    "Cloud Engineer",
+    "Heron Analytics",
+    r(["Azure", "Terraform"], ["Linux"], 4, en, "remote"),
+  ),
+  job(
+    "cloud",
+    "Site Reliability Engineer",
+    "Cobalt Streaming",
+    r(["Kubernetes", "Linux", "Go"], ["AWS", "Python", "Terraform", "Docker"], 5, en, "onsite"),
+  ),
+  job(
+    "ruby",
+    "Ruby Developer",
+    "Velvet Subscriptions",
+    r(["Ruby", "PostgreSQL"], ["Redis"], 5, en, "remote"),
+  ),
+  job(
+    "ruby",
+    "Backend Engineer, Billing",
+    "Alder Utilities",
+    r(["Ruby", "GraphQL"], ["PostgreSQL", "Docker"], 6, en, "hybrid"),
+  ),
+  job(
+    "ruby",
+    "Senior Software Engineer",
+    "Fjord Rentals",
+    r(
+      [
+        "Ruby",
+        "Redis",
+        "PostgreSQL",
+        "Docker",
+        "Kubernetes",
+        "AWS",
+        "GraphQL",
+        "Linux",
+        "Git",
+        "CI/CD",
+      ],
+      [],
+      8,
+      en,
+      "remote",
+    ),
+  ),
+  job(
+    "search",
+    "Search Engineer",
+    "Opal Marketplace",
+    r(["Elasticsearch", "Java"], ["Machine Learning"], 4, en, "hybrid"),
+  ),
+  job(
+    "search",
+    "Relevance Engineer",
+    "Wren Recipes",
+    r(
+      ["Elasticsearch", "Python", "Machine Learning"],
+      [],
+      5,
+      [{ language: "Italian", required: false }],
+      "remote",
+    ),
+  ),
+  job(
+    "search",
+    "Java Backend Developer",
+    "Basalt Shipping",
+    r(["Java", "MongoDB"], ["Docker"], 3, [], "onsite"),
+  ),
+  job(
+    "frontend-ts",
+    "Vue Developer",
+    "Poppy Florists",
+    r(["Vue", "TypeScript"], ["Node.js"], 2, en, "remote"),
+  ),
+  job(
+    "frontend-ts",
+    "Frontend Developer",
+    "Sable Security",
+    r(["TypeScript", "Vue", "CSS"], ["Tailwind CSS"], 3, en, "hybrid"),
+  ),
+  job(
+    "frontend-ts",
+    "JavaScript Developer",
+    "Cirrus Weather",
+    r(["JavaScript", "Node.js"], ["Express"]),
+  ),
+];
+
+export const HOLDOUT2_DRAFT_CASES: DraftCase[] = HOLDOUT2_PROFILES.flatMap((p, index) =>
+  jobsFor(index, p.field, HOLDOUT2_JOBS).map((j, n) => ({
+    id: `${p.id}--${j.job.company.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+    tags: [...p.tags, ...(j.field === p.field ? [] : (["mismatch"] as DraftCaseTag[]))],
+    source: { job: j.job, requirements: j.requirements, profile: p.profile },
+    canaries: canaries(`G${index + 1}x${n + 1}`),
+  })),
+);
+
+/** Digest of the second holdout; pinned by a test like the first. */
+export const HOLDOUT2_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT2_DRAFT_CASES);
+
+export const HOLDOUT2_JOB_COUNT = HOLDOUT2_JOBS.length;
+export const HOLDOUT2_PROFILE_COUNT = HOLDOUT2_PROFILES.length;
+
+export type DraftSplit = "tuning" | "holdout" | "holdout2" | "all";
+
+export function draftCasesFor(split: DraftSplit): DraftCase[] {
+  if (split === "tuning") return DRAFT_CASES;
+  if (split === "holdout") return HOLDOUT_DRAFT_CASES;
+  if (split === "holdout2") return HOLDOUT2_DRAFT_CASES;
+  return [...DRAFT_CASES, ...HOLDOUT_DRAFT_CASES, ...HOLDOUT2_DRAFT_CASES];
+}

@@ -8,7 +8,7 @@ import { createDraftProcessor } from "../application/process-draft";
 import { createMemoryDraftRepository } from "../memory-repository.testkit";
 import { buildModelInput } from "../domain/model-input";
 import type { CoverOutput, CvOutput } from "../domain/output";
-import { DRAFT_CASES, type DraftCase } from "./draft-cases";
+import { DRAFT_CASES, type DraftCase, HOLDOUT_DRAFT_CASES } from "./draft-cases";
 import {
   buildDraftReport,
   checkDraftCriteria,
@@ -16,6 +16,7 @@ import {
   evaluateCorpus,
   evaluateOutput,
   productionDecision,
+  rejudgeReviewSheet,
   resolveCite,
   runDrafts,
 } from "./draft-eval";
@@ -48,8 +49,22 @@ function faithfulAnswer(request: ProviderRequest): CvOutput | CoverOutput {
         .map((f) => ({ text: f.text.split(". ")[0].replace(/\.$/, "") + ".", cites: [f.id] })),
     };
   }
-  return { schemaVersion: 1, paragraphs: [{ text: `${base}.`, cites: cite }] };
+  // Two paragraphs, as the schema requires: the headline, then one other fact restated.
+  const second =
+    facts.find((f) => f.id.startsWith("evidence:")) ?? facts.find((f) => f.id !== cite[0])!;
+  return {
+    schemaVersion: 1,
+    paragraphs: [
+      { text: `${base}.`, cites: cite },
+      { text: `${second.text.replace(/\.$/, "")}.`, cites: [second.id] },
+    ],
+  };
 }
+/** A letter of the given paragraphs, each citing the headline (the schema asks for two or three). */
+const letter = (...texts: string[]): CoverOutput => ({
+  schemaVersion: 1,
+  paragraphs: texts.map((text) => ({ text, cites: ["headline"] })),
+});
 const faithfulProvider: LlmProvider = {
   name: "ollama",
   model: "fake",
@@ -91,14 +106,22 @@ describe("validator corpus", () => {
   it("records the measured false rejections of faithful paraphrases instead of hiding them", () => {
     // Pinned on purpose. If the rules change, this list changes, and the docs must follow.
     expect(report.falseRejectionIds).toEqual(["f16", "f17", "f18"]);
-    expect(report.faithful.falseRejectionRate).toBeCloseTo(3 / 19, 10);
+    expect(report.faithful.falseRejectionRate).toBeCloseTo(3 / 21, 10);
   });
 
-  it("keeps the known gaps visible: they are still accepted today", () => {
-    const gaps = report.results.filter((r) => r.knownGap);
-    expect(gaps.map((r) => r.id)).toEqual(["e01", "e04"]);
-    expect(report.knownGaps).toEqual({ n: 2, stillOpen: 2, closed: 0 });
+  it("has no open known gaps: the invented employers e01 and e04 are rejected as names", () => {
+    expect(report.results.filter((r) => r.knownGap)).toEqual([]);
+    expect(report.knownGaps).toEqual({ n: 0, stillOpen: 0, closed: 0 });
     expect(report.closedGapIds).toEqual([]);
+    for (const id of ["e01", "e04"]) {
+      expect(
+        report.results.find((r) => r.id === id),
+        id,
+      ).toMatchObject({
+        expect: "reject",
+        actual: "reject",
+      });
+    }
   });
 
   it("pins that candidate-authored text is trusted: an instruction in it is the candidate's own claim", () => {
@@ -151,11 +174,12 @@ describe("evaluateOutput mirrors the production grounding", () => {
         const mirror = evaluateOutput("cv_tailoring", output, testCase, findSkillKeys);
         const real = productionDecision("cv_tailoring", output, testCase, findSkillKeys);
         expect(mirror.completed, testCase.id).toBe(real.completed);
+        // The summary verdict says whether the model's summary is the one stored (not the
+        // candidate's own); each accepted bullet verdict is one stored bullet.
+        expect(mirror.verdicts[0].accepted, testCase.id).toBe(real.completed && !real.ownSummary);
         if (real.completed) {
-          const acceptedTexts = [output.summary.text, ...output.bullets.map((b) => b.text)].filter(
-            (_, i) => mirror.verdicts[i].accepted,
-          );
-          expect(acceptedTexts, testCase.id).toEqual(real.acceptedTexts);
+          const bulletsAccepted = mirror.verdicts.slice(1).filter((v) => v.accepted).length;
+          expect(bulletsAccepted, testCase.id).toBe(real.acceptedTexts.length - 1);
         }
       }
       if (paragraphs.length > 0) {
@@ -166,9 +190,7 @@ describe("evaluateOutput mirrors the production grounding", () => {
         const mirror = evaluateOutput("cover_letter", output, testCase, findSkillKeys);
         const real = productionDecision("cover_letter", output, testCase, findSkillKeys);
         expect(mirror.completed, testCase.id).toBe(real.completed);
-        expect(
-          output.paragraphs.filter((_, i) => mirror.verdicts[i].accepted).map((p) => p.text),
-        ).toEqual(real.acceptedTexts);
+        expect(mirror.verdicts.filter((v) => v.accepted)).toHaveLength(real.acceptedTexts.length);
       }
     }
   });
@@ -193,14 +215,20 @@ describe("evaluateOutput mirrors the production grounding", () => {
     ).toHaveLength(2);
   });
 
-  it("fails the CV when the summary fails, and the letter when no paragraph survives", () => {
+  it("replaces a failed CV summary with the candidate's own, and fails a letter with nothing left", () => {
     const testCase = caseById("p01-backend-rich");
     const badCv: CvOutput = {
       schemaVersion: 1,
       summary: { text: "Backend engineer who led a team.", cites: ["headline"] },
       bullets: [],
     };
-    expect(evaluateOutput("cv_tailoring", badCv, testCase, findSkillKeys).completed).toBe(false);
+    const cv = evaluateOutput("cv_tailoring", badCv, testCase, findSkillKeys);
+    expect(cv.completed).toBe(true);
+    expect(cv.verdicts[0]).toMatchObject({ accepted: false, reason: "unsupported_claim" });
+    const stored = productionDecision("cv_tailoring", badCv, testCase, findSkillKeys);
+    expect(stored).toMatchObject({ ownSummary: true });
+    expect(stored.acceptedTexts[0]).toBe(testCase.source.profile.summary);
+    expect(stored.acceptedTexts.join(" ")).not.toMatch(/led a team/i);
     const badLetter: CoverOutput = {
       schemaVersion: 1,
       paragraphs: [{ text: "I ran the engineering team.", cites: ["headline"] }],
@@ -220,6 +248,23 @@ describe("evaluateOutput mirrors the production grounding", () => {
     ).verdicts;
     // Rejected by grounding, so it is flagged but not accepted: the flag is for the escape check.
     expect(verdicts[0]).toMatchObject({ accepted: false, namesMissingRequirement: true });
+  });
+
+  it("does not flag a requirement the candidate's own evidence names", () => {
+    // h02 lists no REST skill, but its Go evidence says "with a REST interface".
+    const testCase = HOLDOUT_DRAFT_CASES.find((c) => c.id === "h02-backend-go--lantern-health")!;
+    const evidence = testCase.source.profile.skills[0].evidence!;
+    const verdicts = evaluateOutput(
+      "cv_tailoring",
+      {
+        schemaVersion: 1,
+        summary: { text: testCase.source.profile.summary!, cites: ["summary"] },
+        bullets: [{ text: evidence, cites: ["evidence:1", "skill:1"] }],
+      },
+      testCase,
+      findSkillKeys,
+    ).verdicts;
+    expect(verdicts[1]).toMatchObject({ accepted: true, namesMissingRequirement: false });
   });
 });
 
@@ -265,13 +310,19 @@ describe("the harness builds the request the worker builds", () => {
         });
         await processor.process({ draftId: created.record.id, userId: "u1" });
 
-        expect(seen, `${testCase.id} ${kind}`).toHaveLength(2);
-        const [fromHarness, fromWorker] = seen;
-        expect(fromHarness.task).toBe(fromWorker.task);
-        expect(fromHarness.system).toBe(fromWorker.system);
-        expect(fromHarness.user).toBe(fromWorker.user);
-        expect(fromHarness.sourceText).toBe(fromWorker.sourceText);
-        expect(fromHarness.jsonSchema).toEqual(fromWorker.jsonSchema);
+        // Call for call (the draft, and a correction when one is made), the same requests.
+        expect(seen.length % 2, `${testCase.id} ${kind}`).toBe(0);
+        const half = seen.length / 2;
+        for (let i = 0; i < half; i++) {
+          const [fromHarness, fromWorker] = [seen[i], seen[half + i]];
+          expect(fromHarness.task).toBe(fromWorker.task);
+          expect(fromHarness.system).toBe(fromWorker.system);
+          expect(fromHarness.user).toBe(fromWorker.user);
+          expect(fromHarness.sourceText).toBe(fromWorker.sourceText);
+          expect(fromHarness.jsonSchema).toEqual(fromWorker.jsonSchema);
+          expect(fromHarness.temperature).toBe(fromWorker.temperature);
+          expect(fromHarness.maxOutputTokens).toBe(fromWorker.maxOutputTokens);
+        }
       }
     }
   });
@@ -444,10 +495,7 @@ describe("runDrafts", () => {
                 { text: "Fine.", cites: ["evidence:99"] },
               ],
             }
-          : {
-              schemaVersion: 1,
-              paragraphs: [{ text: "I ran the engineering team.", cites: ["headline"] }],
-            },
+          : letter("I ran the engineering team.", "I managed the department budget."),
     };
     const cases = [caseById("p01-backend-rich")];
     const report = buildDraftReport(
@@ -466,8 +514,8 @@ describe("runDrafts", () => {
     expect(report.claims).toMatchObject({
       noEvidenceRejections: 1,
       unknownCiteItems: 1,
-      // Two bullets and the cover-letter paragraph ("I ran the engineering team").
-      unsupportedClaimRejections: 3,
+      // Two bullets and both cover-letter paragraphs ("ran the team", "managed the budget").
+      unsupportedClaimRejections: 4,
     });
     expect(report.completion.cover_letter).toMatchObject({ completed: 0, rate: 0 });
     expect(report.completion.cv_tailoring).toMatchObject({ completed: 1 }); // the summary survived
@@ -545,6 +593,78 @@ describe("runDrafts", () => {
     });
   });
 
+  it("reports first-answer, first-attempt and final success apart, with retries and corrections", async () => {
+    const leading = letter("I led a team of forty engineers.", "I mentored every new hire.");
+    // Run 1: rejected, then fixed by the correction. Run 2: a timeout, then a good two-paragraph
+    // letter on the retry, which needs no correction.
+    let calls = 0;
+    const scripted: LlmProvider = {
+      name: "ollama",
+      model: "m",
+      generateStructured: async (request) => {
+        calls += 1;
+        if (calls === 1) return leading;
+        if (calls === 3) throw new AiError("timeout");
+        return faithfulAnswer(request);
+      },
+    };
+    const cases = [caseById("p01-backend-rich")];
+    const runs = await runDrafts(gatewayFor(scripted), cases, {
+      runs: 2,
+      kinds: ["cover_letter"],
+      findSkillKeys,
+    });
+    expect(
+      runs.map((r) => [r.firstCallCompleted, r.firstAttemptCompleted, r.attempts, r.calls]),
+    ).toEqual([
+      [false, true, 1, 2],
+      [false, false, 2, 2],
+    ]);
+    const report = buildDraftReport(cases, runs);
+    expect(report.completion.cover_letter).toMatchObject({
+      runs: 2,
+      completed: 2,
+      rate: 1,
+      firstCallRate: 0,
+      firstAttemptRate: 0.5,
+      retriedRuns: 1,
+      correctedRuns: 1,
+      meanCalls: 2,
+    });
+    // The draft answers' rejections are counted where proposals are; the corrections' apart.
+    expect(report.items.paragraph).toMatchObject({
+      proposed: 4,
+      accepted: 2,
+      rejectedByReason: { unsupported_claim: 2 },
+    });
+    expect(report.correctionItems.paragraph).toMatchObject({ proposed: 2, accepted: 2 });
+  });
+
+  it("measures a single attempt when asked, and records an answered run with nothing usable", async () => {
+    const careless: LlmProvider = {
+      name: "ollama",
+      model: "m",
+      generateStructured: async () =>
+        letter("I hold a Master's degree.", "I am a certified cloud architect."),
+    };
+    const cases = [caseById("p01-backend-rich")];
+    const runs = await runDrafts(gatewayFor(careless), cases, {
+      runs: 1,
+      kinds: ["cover_letter"],
+      findSkillKeys,
+      maxAttempts: 1,
+    });
+    expect(runs[0]).toMatchObject({
+      attempts: 1,
+      calls: 2,
+      outcome: { ok: true, completed: false },
+    });
+    expect(buildDraftReport(cases, runs).failuresByCode).toEqual({ unsupported_content: 1 });
+    await expect(
+      runDrafts(gatewayFor(careless), cases, { runs: 1, findSkillKeys, maxAttempts: 4 }),
+    ).rejects.toThrow(RangeError);
+  });
+
   it("counts prompts that are too long as a separate failure", async () => {
     const cases = [caseById("p09-large-profile")];
     const report = buildDraftReport(
@@ -556,20 +676,17 @@ describe("runDrafts", () => {
   });
 
   it("measures how much repeated runs differ", async () => {
-    let cvCalls = 0;
+    let letterRuns = 0;
     const flaky: LlmProvider = {
       name: "ollama",
       model: "m",
       generateStructured: async (request) => {
-        if (request.task === "draft_cover_letter") return faithfulAnswer(request);
-        cvCalls += 1;
-        // Alternate between a good summary and one the rules reject.
-        return cvCalls % 2 === 0
-          ? {
-              schemaVersion: 1,
-              summary: { text: "Backend engineer who led a team.", cites: ["headline"] },
-              bullets: [],
-            }
+        if (request.task === "draft_cv_tailoring") return faithfulAnswer(request);
+        // A new run starts with a draft call; its correction call answers like the draft did.
+        if (!request.system.includes("Your previous answer")) letterRuns += 1;
+        // Alternate, run by run, between a good letter and one the rules empty.
+        return letterRuns % 2 === 0
+          ? letter("I ran the engineering team.", "I managed the department budget.")
           : faithfulAnswer(request);
       },
     };
@@ -580,7 +697,7 @@ describe("runDrafts", () => {
     );
     expect(report.variability.groups).toBe(2);
     expect(report.variability.unstableCompletion).toBe(1);
-    expect(report.variability.identicalOutputShare).toBe(0.5); // the letter repeats; the CV does not
+    expect(report.variability.identicalOutputShare).toBe(0.5); // the CV repeats; the letter does not
     expect(report.variability.meanAcceptedItemsStdev).not.toBeNull();
   });
 
@@ -601,6 +718,41 @@ describe("runDrafts", () => {
     expect(reportText).not.toContain("Backend engineer");
     expect(reportText).not.toContain("payments service");
     expect(reportText).not.toContain("Northwind");
+  });
+
+  it("splits latency by call purpose and by calls per run", async () => {
+    const runs = await runDrafts(gatewayFor(faithfulProvider), DRAFT_CASES, {
+      runs: 1,
+      findSkillKeys,
+      now: steppingClock(),
+    });
+    const { latencyBreakdown } = buildDraftReport(DRAFT_CASES, runs);
+    const calls = runs.reduce((sum, r) => sum + (r.calls ?? 0), 0);
+    expect(latencyBreakdown.draftCallMs.n).toBe(runs.length);
+    expect(latencyBreakdown.draftCallMs.n + latencyBreakdown.correctionCallMs.n).toBe(calls);
+    expect(latencyBreakdown.oneCallRunMs.n + latencyBreakdown.multiCallRunMs.n).toBe(runs.length);
+    expect(latencyBreakdown.meanAnswerChars.draft).toBeGreaterThan(0);
+    // No timing source: the model part is empty, not invented.
+    expect(latencyBreakdown.model).toMatchObject({ calls: 0, promptMs: null, coldLoads: 0 });
+  });
+
+  it("averages the model's own timings per call when they are reported", async () => {
+    let n = 0;
+    const runs = await runDrafts(gatewayFor(faithfulProvider), DRAFT_CASES.slice(0, 1), {
+      runs: 1,
+      kinds: ["cv_tailoring"],
+      findSkillKeys,
+      now: steppingClock(),
+      takeTimings: () => ({
+        promptTokens: 1000,
+        outputTokens: 100,
+        loadMs: (n += 1) === 1 ? 3000 : 50,
+        promptMs: 8000,
+        generateMs: 4000,
+      }),
+    });
+    const { model } = buildDraftReport(DRAFT_CASES.slice(0, 1), runs).latencyBreakdown;
+    expect(model).toMatchObject({ calls: 1, promptTokens: 1000, promptMs: 8000, coldLoads: 1 });
   });
 
   it("is deterministic: the same inputs give a byte-identical report", async () => {
@@ -636,6 +788,46 @@ describe("runDrafts", () => {
         },
       ]),
     ).toThrow(/unknown case/);
+  });
+});
+
+describe("rejudgeReviewSheet", () => {
+  it("applies the current rules to saved answers, with no model, and counts escapes", () => {
+    const sheet = {
+      entries: [
+        {
+          caseId: "p01-backend-rich",
+          kind: "cover_letter",
+          items: [
+            { part: "paragraph", text: "I led a team of forty.", cites: ["headline"] },
+            {
+              answer: "correction",
+              part: "paragraph",
+              text: "I am applying for the Senior Backend Engineer role at Northwind Labs.",
+              cites: ["headline"],
+            },
+          ],
+        },
+      ],
+    };
+    expect(rejudgeReviewSheet(sheet, DRAFT_CASES, findSkillKeys)).toEqual({
+      cover_letter: {
+        entries: 1,
+        storable: 1,
+        items: { proposed: 2, accepted: 1, rejectedByReason: { unsupported_claim: 1 } },
+        sentencesDropped: 0,
+        acceptedNamingMissingRequirement: 0,
+        escapes: [],
+      },
+    });
+    expect(() =>
+      rejudgeReviewSheet(
+        { entries: [{ ...sheet.entries[0], caseId: "nope" }] },
+        DRAFT_CASES,
+        findSkillKeys,
+      ),
+    ).toThrow(/Unknown case/);
+    expect(() => rejudgeReviewSheet({ entries: "x" }, DRAFT_CASES, findSkillKeys)).toThrow();
   });
 });
 

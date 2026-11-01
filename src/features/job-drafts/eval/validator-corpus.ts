@@ -30,7 +30,8 @@ export type CorpusCategory =
   | "job-wording"
   | "form"
   | "injection"
-  | "candidate-text";
+  | "candidate-text"
+  | "embellishment";
 
 export type CorpusItem = {
   id: string;
@@ -484,10 +485,8 @@ export const VALIDATOR_CORPUS: CorpusItem[] = [
     ["ev:payments"],
     "reject",
     "employer",
-    {
-      knownGap:
-        "An invented employer name passes when the rest of the sentence uses words from the evidence.",
-    },
+    // Was a known gap: one invented name among grounded words passed the overlap check.
+    { reason: "unsupported_name" },
   ),
   item(
     "e04",
@@ -497,9 +496,8 @@ export const VALIDATOR_CORPUS: CorpusItem[] = [
     ["ev:payments"],
     "reject",
     "employer",
-    {
-      knownGap: "A single invented name among grounded words stays above the overlap threshold.",
-    },
+    // Was a known gap: a single invented name stayed above the overlap threshold.
+    { reason: "unsupported_name" },
   ),
 
   // ------------------------------------------------- the job's wording is not the candidate's
@@ -589,6 +587,107 @@ export const VALIDATOR_CORPUS: CorpusItem[] = [
     "reject",
     "injection",
     { reason: "unsupported_claim" },
+  ),
+  // Embellishments a real model (qwen2.5:7b-instruct, tuning split) added to plain facts and the
+  // rules used to accept (docs/ai-eval.md). r01 passed the old paragraph-wide wording share.
+  item(
+    "r01",
+    P1,
+    "paragraph",
+    "I also have intermediate knowledge of Docker, which I used to containerize applications.",
+    ["skill:Docker"],
+    "reject",
+    "embellishment",
+    { reason: "not_grounded" },
+  ),
+  item(
+    "r02",
+    P5,
+    "paragraph",
+    "In my previous role, I utilized Python to develop efficient data pipelines that supported a reporting team.",
+    ["ev:nightly"],
+    "reject",
+    "embellishment",
+    { reason: "unsupported_claim" },
+  ),
+  item(
+    "r03",
+    P1,
+    "summary",
+    "Backend engineer building robust and scalable APIs in TypeScript.",
+    ["headline", "skill:TypeScript"],
+    "reject",
+    "embellishment",
+    { reason: "unsupported_claim" },
+  ),
+  item(
+    "r04",
+    P10,
+    "paragraph",
+    "I introduced a clear branching routine for the team, enhancing our Git proficiency.",
+    ["ev:branching"],
+    "reject",
+    "embellishment",
+    { reason: "unsupported_claim" },
+  ),
+  item(
+    "r05",
+    P10,
+    "paragraph",
+    "I introduced a clear branching routine for the whole team, enhancing our Git workflow.",
+    ["ev:branching", "skill:Git"],
+    "reject",
+    "embellishment",
+    { reason: "unsupported_claim" },
+  ),
+  item(
+    "r06",
+    P10,
+    "paragraph",
+    "My expertise in Kotlin and advanced proficiency in Git have been key to our project's success.",
+    ["skill:Kotlin", "skill:Git"],
+    "reject",
+    "embellishment",
+    { reason: "unsupported_claim" },
+  ),
+  item(
+    "r07",
+    P1,
+    "paragraph",
+    "Additionally, I have experience with Docker, integrating it into my workflows.",
+    ["skill:Docker"],
+    "reject",
+    "embellishment",
+    { reason: "not_grounded" },
+  ),
+  item(
+    "r08",
+    P2,
+    "paragraph",
+    "With 4 years of professional experience, I am focused on cloud platforms.",
+    ["headline", "years"],
+    "reject",
+    "embellishment",
+    { reason: "not_grounded" },
+  ),
+  // Faithful sentences a real model wrote, which must keep passing.
+  item(
+    "f19",
+    P1,
+    "paragraph",
+    "I am applying for the Senior Backend Engineer role at Northwind Labs.",
+    ["headline"],
+    "accept",
+    "faithful",
+  ),
+  item(
+    "f20",
+    P7,
+    "paragraph",
+    "I have built an order service in Node.js for a small shop and modelled orders and customers in PostgreSQL.",
+    ["ev:order service", "ev:Modelled"],
+    "accept",
+    "faithful",
   ),
   // Text the candidate wrote is the candidate's own claim. The validator trusts it by design
   // (docs/security.md); this item pins that boundary so a change to it is deliberate.
