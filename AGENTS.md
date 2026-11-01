@@ -1,66 +1,12 @@
 # AGENTS.md — JobPilot
 
-AI job-search assistant. Modular monolith.
-Stack: Next.js App Router, TypeScript (strict), pnpm, Tailwind + shadcn/ui, PostgreSQL + pgvector, Drizzle, Zod, Ollama (Qwen, BGE embeddings), pg-boss, Vitest, Playwright, Docker Compose.
-`package.json` and existing config decide what is actually implemented. Planned modules are not existing modules.
+AI-assisted job-search tool: candidates keep a profile, paste job postings, get requirements extracted
+by a local model, see a deterministic match score, generate CV text and cover-letter drafts, and track
+applications. A modular monolith in one Next.js package. `package.json`, migrations and the code decide
+what exists; `docs/progress.md` records the status. Planned modules are not existing modules.
 
-## Commands
-
-<!-- TODO: fill in with the real scripts from package.json -->
-
-- Dev: `pnpm dev`
-- Lint / typecheck: `pnpm lint` · `pnpm typecheck`
-- Tests: `pnpm test` (Vitest) · `pnpm test:e2e` (Playwright)
-- DB: `pnpm db:generate` · `pnpm db:migrate`
-- Infra: `docker compose up -d`
-
-## Workflow
-
-- Make the smallest change that works. Touch only the affected module.
-- Reuse existing utils, services, and schemas before writing new ones.
-- Never overwrite uncommitted work. No new dependencies without a clear reason.
-- After changes, run lint, typecheck, and only the relevant tests.
-- Never claim a build, test, or migration passed unless you ran it.
-- Read this file first. Inspect relevant code and configuration before planning changes.
-- Read detailed guides only when relevant. Do not load every guide by default.
-- If a referenced guide does not exist, do not assume its contents. Report the gap and proceed using verified code and established rules.
-
-## Architecture
-
-- Layers: presentation → feature modules → shared infrastructure → external integrations.
-- Import other modules only through their public exports. No circular dependencies.
-- Domain and application logic must not import Next.js, DB clients, or AI providers.
-- Route handlers delegate to application services. UI components never access the DB.
-- Keep `shared/` generic. Don't create placeholder modules or reorganize folders.
-
-## Hard rules
-
-- **Security:** authn + authz + ownership check on every protected read and write. Validate all input with Zod. Never commit secrets. Never log CV contents, tokens, or PII.
-- Authentication: use the established Better Auth implementation. Do not create custom session or password handling without an approved architectural decision.
-- **Untrusted input:** job descriptions, uploaded documents, web content, and AI output are untrusted.
-- **Database:** schema changes only via Drizzle migrations. Queries stay in repositories. Use transactions for multi-write operations. No unbounded queries.
-- **AI:** call models only through the central AI layer. Validate structured output before saving. Never fabricate candidate qualifications. Never execute AI-generated code or SQL.
-- **Approval:** no automatic job applications or external messages without explicit user approval.
-- **Background work:** long-running work goes to pg-boss and must be idempotent with retry limits. Never hold an HTTP request open for it.
-- **Tests:** unit tests must not depend on a running LLM. Mock external services.
-- **Code quality:** no `any` without a documented reason. Never disable lint or type checks to make a build pass.
-
-## Detailed guides — read only when the task touches that area
-
-- Architecture and module boundaries: `docs/architecture.md`, `docs/module-boundaries.md`
-- Database: `docs/database-design.md`
-- API conventions and error format: `docs/api-conventions.md`
-- AI layer, prompts, and evaluation: `docs/ai-architecture.md`
-- Security and privacy: `docs/security.md`
-- Testing: `docs/testing.md`
-- Deployment: `docs/deployment.md`
-- Decisions: `docs/decisions/`
-
-Update the matching doc when you change behavior it describes.
-
-## Final report
-
-What changed · modules affected · DB/API/config changes · checks run and their results · known issues.
+This file is the single source of rules for people and AI agents. Other docs link here instead of
+repeating them.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -71,3 +17,92 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Stack and commands
+
+Next.js 16 App Router (Cache Components), React 19, strict TypeScript, Tailwind v4, PostgreSQL 17 +
+pgvector (extension only, no vector columns), Drizzle, Better Auth, Zod 4, pg-boss, Ollama, Vitest,
+Playwright, pnpm, Node >= 22.12.
+
+| Task                                | Command                                                       |
+| ----------------------------------- | ------------------------------------------------------------- |
+| Dev server (port 3001) / worker     | `pnpm dev` / `pnpm worker`                                    |
+| Database up / down                  | `pnpm db:up` / `pnpm db:down`                                 |
+| Lint, types, format                 | `pnpm lint` · `pnpm typecheck` · `pnpm format:check`          |
+| Unit tests (no DB, no model)        | `pnpm test`                                                   |
+| Integration (needs DB `*_test`)     | `pnpm test:integration`                                       |
+| End-to-end (builds and serves)      | `pnpm test:e2e`                                               |
+| AI evaluation (manual, local model) | `pnpm ai:eval` · `pnpm ai:eval:drafts`                        |
+| Migrations                          | `pnpm db:generate` (writes SQL) · `pnpm db:migrate` (applies) |
+
+## Hard rules
+
+- Never commit, push, deploy, edit `.env`, or apply migrations without explicit approval. That includes
+  keeping `db:generate` output. Never add `Co-Authored-By` or other attribution trailers to commits.
+- Never overwrite or revert uncommitted work you did not make. One writer per working tree: check `git
+  status` first and stop if the tree changes under you.
+- Read the relevant code before planning. If a doc and the code disagree, follow the code and say so.
+- Smallest sensible change in the affected module. Reuse existing utilities, schemas and testkits first.
+  No new dependency without a stated reason. Do not reorganise folders or add placeholder modules.
+- Report exactly what was run versus mocked or faked. Never claim a build, test or migration passed
+  unless you ran it. Unit tests never call a live model or need a running LLM.
+- No `any` without a documented reason. Never disable lint or type checks to get green.
+- Schema changes go only through Drizzle migrations. Migrations are an explicit deploy step, never run
+  at app start. pg-boss owns its own `pgboss` schema.
+- `.env.example`, `src/lib/env-schema.ts` and `src/lib/ai/factory.ts` stay in sync: change one, change all three.
+- Job sources: no scraping. Use only public APIs whose terms allow it.
+- Authentication is Better Auth only; no custom session or password handling.
+- Every protected read and write: session check, authorization, and an owner check in the SQL `WHERE`.
+  Validate all input with Zod. Job text, uploads, web content and model output are untrusted.
+- Queries live in repositories. Multi-write operations use a transaction. No unbounded queries.
+- Models are called only through the AI gateway (`src/lib/ai`). Validate structured output before
+  saving. Never fabricate candidate qualifications. Never execute model-generated code or SQL.
+- Long-running work goes to pg-boss: idempotent, bounded retries, never held open in an HTTP request.
+- Never log CV or profile contents, prompts, model output, tokens or PII (`src/lib/log.ts` is an allowlist).
+
+## Privacy rules
+
+- Only `job-drafts` (CV tailoring, cover letters) may send candidate profile fields to a model, and only
+  through two allowlist layers: `src/features/candidate-profile/reader.ts` (`DraftProfile`) decides what
+  the module can read, and `src/features/job-drafts/domain/model-input.ts` decides what is sent.
+- That model is a verified-local Ollama (`createLocalOllamaGateway`). No cloud fallback. No demo fallback
+  outside development and test; failure ends the run.
+- Extraction sees job text only. Matching (`job-matching`) is deterministic, in-process, computed on read.
+- Nothing is applied for, sent or submitted automatically. Anything external needs explicit user approval.
+- Queue payloads carry ids only (`{ analysisId, userId }`, `{ draftId, userId }`). The worker reloads
+  data from the database as the owner. Never put profile, job or draft text in a payload.
+- Details and limits: `docs/security.md`.
+
+## Module map
+
+| Path                             | Owns                                                       | Other modules import only                       |
+| -------------------------------- | ---------------------------------------------------------- | ----------------------------------------------- |
+| `src/features/identity`          | `requireUser()`, the server-side session guard             | `server.ts`                                     |
+| `src/features/candidate-profile` | profile and skills                                         | `index.ts`, `reader.ts` (read port)             |
+| `src/features/job-intake`        | job postings, status, notes, dates, status history         | `index.ts`, `reader.ts`, `schema.ts` (FKs only) |
+| `src/features/job-analysis`      | requirement extraction, grounding, `match-v1`, `job_analysis` | `index.ts`, `schema.ts` (FKs only)           |
+| `src/features/job-matching`      | read-side match for the job page; cannot enqueue or call a model | `index.ts`                               |
+| `src/features/job-drafts`        | CV and cover-letter drafts, grounding, evaluation (`eval/`) | `index.ts`                                     |
+| `src/worker`                     | the pg-boss worker process (analysis and draft queues)     | nothing imports it                              |
+| `src/lib`                        | shared infra: db, auth, env, log, db-error, queue, `ai/`   | anyone; it imports no feature                   |
+| `src/app`, `src/components`      | routes and Server Actions; shared UI                       | feature entry points                            |
+| `src/test`, `e2e`, `scripts`     | test database guard; Playwright; eval CLIs, migrate        | n/a                                             |
+
+Import graph, exceptions and data model: `docs/architecture.md`.
+
+## Read before working on...
+
+- Module boundaries, imports, data flow, data model, where code goes: `docs/architecture.md`
+- Writing an action, repository, service or test: `docs/conventions.md`
+- Prompts, gateway, scoring, drafts: `docs/ai-architecture.md`; evaluation runs and metrics: `docs/ai-eval.md`
+- Auth, rate limits, new input, logging, anything touching candidate data: `docs/security.md`
+- Test suites, test database, e2e setup, CI: `docs/testing.md`
+- UI, tokens, components, theming: `docs/DESIGN.md`
+- Why something is built this way: `docs/decisions/`
+- What is done, half-built, next, known issues: `docs/progress.md`
+
+## Finishing a task
+
+Run lint, typecheck and the relevant tests. Update the doc that describes the behaviour you changed, and
+update `docs/progress.md`. Final report: what changed, modules affected, DB/API/config changes, checks
+run and their results, known issues.

@@ -32,10 +32,20 @@ export const cvOutputSchema = z.strictObject({
 });
 export type CvOutput = z.output<typeof cvOutputSchema>;
 
-/** What the model is asked to return for a cover letter body. */
+/** How many paragraphs the model must write. Grounding may still leave fewer to store. */
+export const LETTER_PARAGRAPHS = { min: 2, max: 3 } as const;
+
+/**
+ * What the model is asked to return for a cover letter body. The paragraph count is part of the
+ * JSON Schema Ollama constrains generation with, so a one-paragraph answer cannot be written
+ * (the prompt alone did not hold: docs/ai-eval.md).
+ */
 export const coverOutputSchema = z.strictObject({
   schemaVersion: z.literal(DRAFT_SCHEMA_VERSION),
-  paragraphs: z.array(item(OUTPUT_LIMITS.paragraph)).min(1).max(OUTPUT_LIMITS.paragraphs),
+  paragraphs: z
+    .array(item(OUTPUT_LIMITS.paragraph))
+    .min(LETTER_PARAGRAPHS.min)
+    .max(LETTER_PARAGRAPHS.max),
 });
 export type CoverOutput = z.output<typeof coverOutputSchema>;
 

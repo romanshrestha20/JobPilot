@@ -72,6 +72,62 @@ describe("ollama provider", () => {
     expect(init.body as string).not.toContain("SOURCE");
   });
 
+  it("sends no output cap by default, and the requested temperature and cap when given", async () => {
+    const bodyOf = (mock: ReturnType<typeof respond>) =>
+      JSON.parse((mock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+
+    const plain = respond(chatBody('{"ok":true}'));
+    await provider(plain as never).generateStructured(request());
+    expect(bodyOf(plain).options).not.toHaveProperty("num_predict");
+
+    const tuned = respond(chatBody('{"ok":true}'));
+    await provider(tuned as never).generateStructured(
+      request({ temperature: 0.4, maxOutputTokens: 1500 }),
+    );
+    expect(bodyOf(tuned).options).toMatchObject({ temperature: 0.4, num_predict: 1500 });
+  });
+
+  it("reports Ollama's counts and timings in milliseconds, and null for what is missing", async () => {
+    const onTimings = vi.fn();
+    const body = chatBody('{"ok":true}', {
+      load_duration: 2_500_000_000,
+      prompt_eval_duration: 4_000_000_000,
+      eval_duration: 6_000_000,
+    });
+    await createOllamaProvider({
+      baseUrl: "http://ollama.test:11434",
+      model: "m",
+      fetch: respond(body) as never,
+      onTimings,
+    }).generateStructured(request());
+    expect(onTimings).toHaveBeenCalledWith({
+      promptTokens: 1200,
+      outputTokens: 300,
+      loadMs: 2500,
+      promptMs: 4000,
+      generateMs: 6,
+    });
+
+    const bare = vi.fn();
+    const noCounts = chatBody('{"ok":true}', {
+      prompt_eval_count: undefined,
+      eval_count: undefined,
+    });
+    await createOllamaProvider({
+      baseUrl: "http://ollama.test:11434",
+      model: "m",
+      fetch: respond(noCounts) as never,
+      onTimings: bare,
+    }).generateStructured(request());
+    expect(bare).toHaveBeenCalledWith({
+      promptTokens: null,
+      outputTokens: null,
+      loadMs: null,
+      promptMs: null,
+      generateMs: null,
+    });
+  });
+
   it("uses the configured model and base URL, tolerating a trailing slash", async () => {
     const fetchMock = respond(chatBody("{}"));
     await createOllamaProvider({

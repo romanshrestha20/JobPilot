@@ -30,6 +30,7 @@ describe("proxy redirects", () => {
       "/sign-up",
       "/sign-in?next=/profile",
       "/api/auth/get-session",
+      "/api/health",
     ]) {
       const res = await call(path);
       expect(res.headers.get("location"), path).toBeNull();

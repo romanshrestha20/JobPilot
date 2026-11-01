@@ -1,13 +1,13 @@
 # ADR 0001: Use pg-boss for background work
 
-- **Status:** Accepted. The dependency (pg-boss 12.38) and the worker were added in Phase 2B step 5. The retry values are in `src/features/job-analysis/domain/processing-policy.ts`; the web process does not enqueue yet.
+- **Status:** Accepted and implemented. pg-boss 12.38 and the worker (`pnpm worker`) exist; the web process enqueues through `createProducerQueue` (`src/lib/queue.ts`, used in `src/app/(app)/jobs/[id]/_analysis/server.ts` and `_drafts/server.ts`). Two queues run: `job-analysis.extract` and `job-drafts.generate`. Retry values: `src/features/job-analysis/domain/processing-policy.ts` and `src/features/job-drafts/domain/processing-policy.ts` (3 attempts, backoff from 30 s, capped at 300 s).
 - **Date:** 2026-10-15
 - **Deciders:** project owner
-- **Related:** `docs/ai-architecture.md` (sections 8 and 10), `docs/security.md` (AI section), `AGENTS.md` ("long-running work goes to pg-boss and must be idempotent with retry limits").
+- **Related:** `docs/ai-architecture.md` (sections 8 and 10), `docs/security.md` (AI section), `CLAUDE.md` ("long-running work goes to pg-boss"), [ADR 0005](0005-ids-only-queue-payloads.md).
 
 ## Context
 
-AI job analysis calls a language model that can take tens of seconds. `AGENTS.md` forbids holding an HTTP request open for such work and names pg-boss as the queue. The repository today has no queue, no worker, and no `pg-boss` dependency (`package.json`). The only infrastructure is the Next.js application and one PostgreSQL 17 database with the pgvector extension (`docker-compose.yml`). The same database image is used in CI.
+AI job analysis calls a language model that can take tens of seconds. The project rules forbid holding an HTTP request open for such work and name pg-boss as the queue. When this was decided the repository had no queue, worker or `pg-boss` dependency; the only infrastructure was the Next.js application and one PostgreSQL 17 database with the pgvector extension (`docker-compose.yml`, also used in CI).
 
 ## Decision
 
@@ -49,7 +49,7 @@ Use **pg-boss** as the job queue, backed by the existing PostgreSQL database, an
 - **Payload:** `{ analysisId, userId }`. No job text, no profile data, no model output. Queue tables are therefore not a second copy of personal data.
 - **Singleton key:** the analysis id, so a double enqueue creates one job.
 - **Idempotent handler:** the database row is the state machine. The handler returns immediately for a missing or `completed` row, and claims the row with one conditional `UPDATE` that increments `attempts` and only matches `pending` or `processing`. A duplicate or late delivery cannot move the row backwards or run the provider twice to completion. See `docs/ai-architecture.md` section 10.2.
-- **Retry strategy (proposed values):** three attempts in total (retry limit 2) with exponential backoff starting around 30 seconds, and a per-attempt expiry slightly above the provider timeout. Retryable: `provider_unavailable`, `timeout`, `invalid_output`. Permanent (no retry): `too_long`, a deleted job. The final attempt is decided by the row's `attempts` counter, which marks the row `failed` with a code instead of leaving it `processing`. The user can then start a new run with Retry.
+- **Retry strategy:** three attempts in total (retry limit 2) with exponential backoff starting around 30 seconds, and a per-attempt expiry slightly above the provider timeout. Retryable: `provider_unavailable`, `timeout`, `invalid_output`. Permanent (no retry): `too_long`, a deleted job. The final attempt is decided by the row's `attempts` counter, which marks the row `failed` with a code instead of leaving it `processing`. The user can then start a new run with Retry.
 - **Enqueue failure:** if sending to the queue fails, the row is marked `failed` (`enqueue_failed`) at once.
 
 ## Rollback
@@ -58,6 +58,6 @@ Stop the worker and remove the dependency; analyses stay `pending` or `failed`, 
 
 ## Open questions
 
-- Whether the web process starts pg-boss itself to enqueue, or enqueues through a small SQL insert into the queue table owned by pg-boss (not recommended: it couples the application to pg-boss internals).
+- ~~Whether the web process starts pg-boss itself to enqueue.~~ Resolved in code: it does, through `createProducerQueue` with its own small pool.
 - Where the worker runs in a hosted deployment (a second container or process) and how it is supervised.
 - Retention of completed and failed queue jobs.

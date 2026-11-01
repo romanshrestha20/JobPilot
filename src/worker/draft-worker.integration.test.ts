@@ -212,6 +212,8 @@ const answers = {
         text: "I am applying for the Backend Engineer role at Acme Oy. I bring 6 years of experience as a backend engineer working with TypeScript.",
         cites: ["headline", "years", "skill:1"],
       },
+      // Two paragraphs, so the letter is complete and no correction call is made.
+      { text: "Built REST APIs in TypeScript for a payments service.", cites: ["evidence:1"] },
     ],
   },
 } as const;

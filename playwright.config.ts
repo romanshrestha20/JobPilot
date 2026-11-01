@@ -18,6 +18,8 @@ const FAKE_OLLAMA_URL = `http://127.0.0.1:${FAKE_OLLAMA_PORT}`;
 
 export default defineConfig({
   testDir: "./e2e",
+  // Emptied at the start of every run. Evaluation reports live in `eval-results/` for that reason.
+  outputDir: "test-results",
   globalSetup: "./e2e/global-setup.ts",
   globalTeardown: "./e2e/global-teardown.ts",
   // Every test uses its own user and client address; parallel runs do not share state.

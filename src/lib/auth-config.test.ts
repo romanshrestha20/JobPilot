@@ -6,6 +6,7 @@ import {
   authAdvanced,
   authIpAddress,
   authRateLimit,
+  googleSocialProvider,
   resolveTrustedOrigins,
 } from "./auth-config";
 
@@ -104,6 +105,20 @@ const signUpBody = (n: number) => ({
 describe("origin validation settings", () => {
   it("never disables origin or CSRF checks", () => {
     expect(authAdvanced).toEqual({ disableOriginCheck: false, disableCSRFCheck: false });
+  });
+});
+
+describe("Google social provider", () => {
+  it("stays disabled without a complete credential pair", () => {
+    expect(googleSocialProvider()).toBeUndefined();
+    expect(googleSocialProvider("client-id")).toBeUndefined();
+    expect(googleSocialProvider(undefined, "client-secret")).toBeUndefined();
+  });
+
+  it("passes the complete credential pair to Better Auth", () => {
+    expect(googleSocialProvider("client-id", "client-secret")).toEqual({
+      google: { clientId: "client-id", clientSecret: "client-secret" },
+    });
   });
 });
 

@@ -14,7 +14,9 @@ export const FAILURE_MESSAGES: Record<FailureCode, string> = {
   model_unavailable: "The configured AI model is not available in Ollama. Nothing was saved.",
   timeout: "The draft took too long and was stopped. Nothing was saved.",
   invalid_output:
-    "The AI returned a draft that could not be checked against your profile, so it was discarded. Adding more detail to your skills can help.",
+    "The AI returned a draft that could not be read, so it was discarded. Nothing was saved. Try again.",
+  unsupported_content:
+    "The AI wrote sentences your profile does not support, so they were removed and nothing was left to save. Add evidence to your skills (what you did with each one) and try again.",
   too_long:
     "There is too much profile text to send in one request. Shorten some skill evidence and try again.",
   local_only_required:
@@ -30,11 +32,27 @@ export const FAILURE_MESSAGES: Record<FailureCode, string> = {
 /** Why the model setting blocks drafts. Never repeats the configured address. */
 export function modelProblemMessage(problem: string): string {
   if (problem === "no_model") {
-    return "Drafts need a chat model. Set LLM_MODEL to a model installed in your local Ollama.";
+    return "Drafts need a chat model. Set LLM_DRAFT_MODEL (or LLM_MODEL) to a model installed in your local Ollama.";
   }
   return "Drafts only run on an Ollama on this computer. Set OLLAMA_URL to a localhost address, such as http://localhost:11434.";
 }
 
 export function quotaMessage(limit: number): string {
   return `You have reached the limit of ${limit} drafts in 24 hours. Try again later.`;
+}
+
+/** The CV summary is the candidate's own profile text, because the model's did not pass the checks. */
+export const OWN_SUMMARY_NOTICE =
+  "The summary is your own profile summary, because the one the AI wrote said more than your profile supports.";
+
+export function usesOwnSummary(promptVersion: string | null): boolean {
+  return promptVersion?.endsWith("+own-summary") ?? false;
+}
+
+/** A letter paragraph is the candidate's own evidence or skills, because the AI's did not pass. */
+export const OWN_PARAGRAPH_NOTICE =
+  "One paragraph repeats your own evidence word for word, because what the AI wrote about your work said more than your profile supports.";
+
+export function usesOwnParagraph(promptVersion: string | null): boolean {
+  return promptVersion?.endsWith("+own-paragraph") ?? false;
 }

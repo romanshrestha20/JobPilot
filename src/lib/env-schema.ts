@@ -17,6 +17,9 @@ export const envSchema = z
     DATABASE_URL: z.url(),
     BETTER_AUTH_URL: z.url(),
     BETTER_AUTH_SECRET: z.string().min(32),
+    // Google OAuth is optional. Credentials are server-only: never prefix these with NEXT_PUBLIC_.
+    GOOGLE_CLIENT_ID: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    GOOGLE_CLIENT_SECRET: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     // Optional comma-separated extra origins (e.g. a preview domain). BETTER_AUTH_URL is always trusted.
     BETTER_AUTH_TRUSTED_ORIGINS: z.string().optional(),
     // Reverse proxies whose X-Forwarded-For is believed (IPs or CIDRs, comma-separated). Unset
@@ -26,11 +29,22 @@ export const envSchema = z
     LLM_PROVIDER: z.enum(["ollama", "demo"]).default("ollama"),
     // Required for `ollama` (checked below); the `demo` provider runs no model.
     LLM_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    // Optional model for job drafts only (CV text, cover letters). Unset: drafts use LLM_MODEL.
+    // Extraction always uses LLM_MODEL. Both run on the same local Ollama.
+    LLM_DRAFT_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     // Upper bound for one model call, in milliseconds.
     LLM_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(60_000),
     EMBED_MODEL: z.string().default("bge-m3"),
   })
   .superRefine((value, ctx) => {
+    if (Boolean(value.GOOGLE_CLIENT_ID) !== Boolean(value.GOOGLE_CLIENT_SECRET)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["GOOGLE_CLIENT_ID"],
+        message:
+          "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must either both be set or both be unset.",
+      });
+    }
     if (invalidTrustedProxyEntries(value.AUTH_TRUSTED_PROXIES).length > 0) {
       ctx.addIssue({
         code: "custom",

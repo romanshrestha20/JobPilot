@@ -37,6 +37,34 @@ const ask = (
   });
 
 describe("AI gateway", () => {
+  it("passes well-formed generation settings to the provider and drops malformed ones", async () => {
+    const provider = fake(async () => ({ n: 3, tags: [] }));
+    const gateway = createAiGateway({ provider, timeoutMs: 1000, logger: silent });
+    const base = {
+      task: "draft_cover_letter",
+      system: "s",
+      user: "u",
+      sourceText: "",
+      schema,
+    } as const;
+
+    await gateway.generateStructured(base);
+    await gateway.generateStructured({ ...base, temperature: 0.4, maxOutputTokens: 1500 });
+    await gateway.generateStructured({ ...base, temperature: 7, maxOutputTokens: -1 });
+    await gateway.generateStructured({ ...base, temperature: Number.NaN, maxOutputTokens: 1.5 });
+
+    const settings = provider.calls.map(({ temperature, maxOutputTokens }) => ({
+      temperature,
+      maxOutputTokens,
+    }));
+    expect(settings).toEqual([
+      { temperature: undefined, maxOutputTokens: undefined },
+      { temperature: 0.4, maxOutputTokens: 1500 },
+      { temperature: undefined, maxOutputTokens: undefined },
+      { temperature: undefined, maxOutputTokens: undefined },
+    ]);
+  });
+
   it("returns validated data with provider metadata", async () => {
     const provider = fake(async () => ({ n: 3, tags: ["a"] }));
     const result = await ask(createAiGateway({ provider, timeoutMs: 1000, logger: silent }));

@@ -1,7 +1,7 @@
 import { checkLocalEndpoint, type LocalEndpointProblem } from "./local-endpoint";
 import { createLocalOnlyFetch, type LocalFetchDeps } from "./local-fetch";
 import { createAiGateway } from "./gateway";
-import { createOllamaProvider } from "./ollama-provider";
+import { createOllamaProvider, type OllamaProviderOptions } from "./ollama-provider";
 import type { Logger } from "@/lib/log";
 import type { AiGateway } from "./types";
 
@@ -38,6 +38,8 @@ export type LocalGatewayOptions = DraftModelConfig & {
   timeoutMs: number;
   logger?: Logger;
   transport?: LocalFetchDeps;
+  /** For measurement (the evaluation harness): Ollama's counts and timings per answer. */
+  onTimings?: OllamaProviderOptions["onTimings"];
 };
 
 /**
@@ -52,6 +54,7 @@ export function createLocalOllamaGateway(options: LocalGatewayOptions): AiGatewa
       baseUrl: check.baseUrl,
       model: check.model,
       fetch: createLocalOnlyFetch(options.transport),
+      onTimings: options.onTimings,
     }),
     timeoutMs: options.timeoutMs,
     logger: options.logger,

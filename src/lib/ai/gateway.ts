@@ -2,7 +2,14 @@ import { z } from "zod";
 import { AI_ERROR_CODES, AiError, type AiErrorCode } from "./errors";
 import { type Logger, log as defaultLogger } from "@/lib/log";
 import { estimatePromptTokens } from "./token-estimate";
-import type { AiGateway, AiResult, AiResultMeta, GenerateRequest, LlmProvider } from "./types";
+import type {
+  AiGateway,
+  AiResult,
+  AiResultMeta,
+  GenerateRequest,
+  GenerationSettings,
+  LlmProvider,
+} from "./types";
 
 export type GatewayOptions = {
   provider: LlmProvider;
@@ -26,6 +33,19 @@ function toJsonSchema(schema: z.ZodType): Record<string, unknown> {
   // Ollama's `format` takes the schema itself, without the meta-schema declaration.
   delete jsonSchema.$schema;
   return jsonSchema;
+}
+
+/** Only well-formed settings are passed on; anything else falls back to the provider default. */
+function settingsOf(request: GenerationSettings): GenerationSettings {
+  const settings: GenerationSettings = {};
+  const { temperature, maxOutputTokens } = request;
+  if (typeof temperature === "number" && temperature >= 0 && temperature <= 1) {
+    settings.temperature = temperature;
+  }
+  if (Number.isInteger(maxOutputTokens) && (maxOutputTokens as number) > 0) {
+    settings.maxOutputTokens = maxOutputTokens;
+  }
+  return settings;
 }
 
 function isErrorCode(value: unknown): value is AiErrorCode {
@@ -85,6 +105,7 @@ export function createAiGateway(options: GatewayOptions): AiGateway {
             sourceText: request.sourceText,
             jsonSchema: toJsonSchema(request.schema),
             signal,
+            ...settingsOf(request),
           }),
           new Promise<never>((_, reject) => {
             signal.addEventListener("abort", () => reject(new AiError("timeout")), { once: true });

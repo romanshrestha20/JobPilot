@@ -2,18 +2,13 @@ import { LocalModelRequiredError } from "@/lib/ai/local-gateway";
 import type { AiGateway } from "@/lib/ai/types";
 import { type Logger, log as defaultLogger } from "@/lib/log";
 import { type FailureCode, isRetryableFailure } from "../domain/draft-state";
-import {
-  type GroundingContext,
-  buildGroundingContext,
-  groundCover,
-  groundCv,
-} from "../domain/grounding";
-import { buildModelInput, hasUsableProfile, hashModelInput } from "../domain/model-input";
-import { coverOutputSchema, cvOutputSchema } from "../domain/output";
+import { storedPromptVersion } from "../domain/correction";
+import { hasUsableProfile, hashModelInput } from "../domain/model-input";
 import { DRAFT_MAX_ATTEMPTS, reclaimProcessingAfterSeconds } from "../domain/processing-policy";
-import { PROMPT_VERSIONS, TASKS, buildDraftPrompt } from "../domain/prompt";
+import { PROMPT_VERSIONS } from "../domain/prompt";
 import type { DraftRepository } from "../repository";
 import { type DraftPayload, draftPayloadSchema } from "./draft-queue";
+import { generateDraft } from "./generate-draft";
 import { loadSource } from "./load-source";
 import type { DraftSources } from "./ports";
 
@@ -45,6 +40,10 @@ export type ProcessorDeps = {
  * not verified local, nothing has been loaded and nothing is sent. Everything is then read from
  * the database as the run's owner; the queue message carried ids only. Prompts, candidate facts
  * and generated text are never logged.
+ *
+ * Failures are told apart: a transient provider fault (unreachable, missing model, timeout) and
+ * a malformed answer go back to the queue while attempts remain; a well-formed answer that keeps
+ * nothing after the one correction call ends as `unsupported_content` and is not retried.
  */
 export function createDraftProcessor(deps: ProcessorDeps) {
   const { repository, sources, getGateway, findSkillKeys } = deps;
@@ -109,48 +108,56 @@ export function createDraftProcessor(deps: ProcessorDeps) {
       const { source, analysisId } = loaded;
       if (!hasUsableProfile(source.profile)) return failRun("insufficient_profile");
 
-      // 3. The allowlisted input, the prompt and one model call.
-      const input = buildModelInput(source);
-      const { system, user } = buildDraftPrompt(kind, input);
-      const request = { task: TASKS[kind], system, user, sourceText: "" };
-      const result =
-        kind === "cv_tailoring"
-          ? await gateway.generateStructured({ ...request, schema: cvOutputSchema })
-          : await gateway.generateStructured({ ...request, schema: coverOutputSchema });
-      if (!result.ok) return retryOrFail(result.code);
-      // Candidate data only ever goes to Ollama; any other answer is not accepted.
-      if (result.meta.provider !== "ollama" || !result.meta.model) {
-        return failRun("local_only_required");
+      // 3. The allowlisted input, a draft call and at most one correction call, every answer
+      //    grounded in the supplied facts before anything is kept (generate-draft.ts).
+      const result = await generateDraft({
+        gateway,
+        kind,
+        source,
+        findSkillKeys,
+        attempt,
+        onCorrection: (reasons, dropped) =>
+          logger.info({
+            event: "draft.correction",
+            code: reasons[0],
+            droppedUnsupported: dropped,
+            ...ids,
+          }),
+      });
+      if (!result.ok) {
+        // A well-formed answer with nothing supported is final; so is a non-local answer.
+        return result.code === "unsupported_content" || result.code === "local_only_required"
+          ? failRun(result.code)
+          : retryOrFail(result.code);
       }
 
-      // 4. Ground the output in the supplied facts.
-      const ctx: GroundingContext = buildGroundingContext(input, source, findSkillKeys);
-      // The gateway already validated the shape; checking again keeps this function safe on its own.
-      let grounded;
-      if (kind === "cv_tailoring") {
-        const output = cvOutputSchema.safeParse(result.data);
-        grounded = output.success ? groundCv(output.data, ctx, source) : null;
-      } else {
-        const output = coverOutputSchema.safeParse(result.data);
-        grounded = output.success ? groundCover(output.data, ctx, source.job.company) : null;
-      }
-      if (!grounded) return retryOrFail("invalid_output");
-
+      // 4. Store only what passed grounding, with its provenance.
+      const { pass, corrected } = result;
+      if (pass.grounded === null) return failRun("unsupported_content");
+      const ownSummary = pass.kind === "cv_tailoring" && pass.grounded.ownSummary;
+      const ownParagraph = pass.kind === "cover_letter" && pass.grounded.ownParagraph === true;
+      const promptVersion = storedPromptVersion(
+        PROMPT_VERSIONS[kind],
+        corrected,
+        ownSummary,
+        ownParagraph,
+      );
       const done = await repository.complete(userId, draftId, {
         sourceAnalysisId: analysisId,
-        inputHash: hashModelInput(input),
-        promptVersion: PROMPT_VERSIONS[kind],
+        inputHash: hashModelInput(result.input),
+        promptVersion,
         provider: "ollama",
-        model: result.meta.model,
-        content: grounded.content,
-        droppedUnsupported: grounded.dropped,
+        model: result.model,
+        content: pass.grounded.content,
+        droppedUnsupported: pass.grounded.dropped,
       });
       if (!done) return { kind: "skipped", reason: "lost_race" };
       logger.info({
         event: "draft.completed",
         provider: "ollama",
-        durationMs: result.meta.latencyMs,
-        droppedUnsupported: grounded.dropped,
+        promptVersion,
+        durationMs: result.latencyMs,
+        droppedUnsupported: pass.grounded.dropped,
         ...ids,
       });
       return { kind: "completed" };

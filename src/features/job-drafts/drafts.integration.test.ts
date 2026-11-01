@@ -19,6 +19,7 @@ const { createDraftProcessor } = await import("./application/process-draft");
 const { createDraftQueue } = await import("./application/draft-queue");
 const { jobDraft } = await import("./schema");
 const { CANARY, goodCover, goodCv } = await import("./draft-fixtures.testkit");
+const { PROMPT_VERSIONS } = await import("./domain/prompt");
 
 import type { AiGateway } from "@/lib/ai/types";
 import type { TestDatabase } from "@/test/integration-db";
@@ -291,7 +292,7 @@ describe("a draft from request to result", () => {
       kind: "cv_tailoring",
       provider: "ollama",
       model: "qwen-test",
-      promptVersion: "draft-cv-tailoring.v2",
+      promptVersion: PROMPT_VERSIONS.cv_tailoring,
       sourceAnalysisId: ctx.analysisId,
     });
     expect(JSON.stringify(row)).not.toContain(CANARY.location);
@@ -329,6 +330,47 @@ describe("a draft from request to result", () => {
     expect(text.startsWith("Dear Hiring Team at Acme Oy,")).toBe(true);
     expect(text.endsWith("[Your name]")).toBe(true);
     expect(text).not.toContain(CANARY.name);
+  });
+
+  it("keeps the previous draft when a regeneration ends with nothing supported", async () => {
+    // A cover letter: a CV whose profile has a summary always keeps the candidate's own summary.
+    const ctx = await seed("draft-regenerate");
+    sent.length = 0;
+    const first = build(fakeGateway(() => goodCover));
+    await first.service.requestDraft(ctx.owner, ctx.jobId, "cover_letter");
+    expect(await first.processor.process(sent[0])).toEqual({ kind: "completed" });
+
+    // The second run: every answer, the correction included, claims what the profile does not.
+    modelRequests.length = 0;
+    const unsupported = {
+      schemaVersion: 1,
+      paragraphs: [
+        { text: "I am an engineering director who led a team of forty.", cites: ["headline"] },
+        { text: "I won three industry awards for my leadership.", cites: ["headline"] },
+      ],
+    };
+    const second = build(fakeGateway(() => unsupported));
+    await second.service.requestDraft(ctx.owner, ctx.jobId, "cover_letter");
+    expect(await second.processor.process(sent[1])).toEqual({
+      kind: "failed",
+      code: "unsupported_content",
+    });
+    expect(modelRequests).toHaveLength(2); // the draft and one correction, no queue retry
+
+    // The database accepted the new failure code, and stored nothing for the failed run.
+    const rows = await db.select().from(jobDraft).where(eq(jobDraft.userId, ctx.owner.id));
+    const failed = rows.find((row) => row.status === "failed")!;
+    expect(failed).toMatchObject({ failureCode: "unsupported_content", content: null });
+
+    const view = await first.service.getView(ctx.owner, ctx.jobId);
+    expect(view?.kinds.cover_letter.latest).toMatchObject({
+      status: "failed",
+      failureCode: "unsupported_content",
+      canRetry: true,
+    });
+    expect(view?.kinds.cover_letter.current).toMatchObject({ status: "completed" });
+    expect(view?.kinds.cover_letter.current?.text).toContain("tuned slow queries");
+    expect(logLines.join("\n")).not.toContain("engineering director");
   });
 });
 

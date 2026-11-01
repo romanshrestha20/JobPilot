@@ -4,7 +4,14 @@ import type { AiGateway, AiResult } from "@/lib/ai/types";
 import { createLogger } from "@/lib/log";
 import { CANARY, findSkillKeys, goodCover, goodCv, makeSource } from "../draft-fixtures.testkit";
 import { buildModelInput, hashModelInput } from "../domain/model-input";
-import { DRAFT_MAX_ATTEMPTS } from "../domain/processing-policy";
+import {
+  DRAFT_MAX_ATTEMPTS,
+  DRAFT_MAX_CALLS_PER_ATTEMPT,
+  DRAFT_MAX_OUTPUT_TOKENS,
+  DRAFT_RETRY_TEMPERATURE,
+  DRAFT_TEMPERATURE,
+} from "../domain/processing-policy";
+import { CORRECTIONS, PROMPT_VERSIONS } from "../domain/prompt";
 import { createMemoryDraftRepository } from "../memory-repository.testkit";
 import type { DraftSources } from "./ports";
 import { createDraftProcessor } from "./process-draft";
@@ -77,7 +84,7 @@ describe("draft processor: success", () => {
       status: "completed",
       provider: "ollama",
       model: "qwen-test",
-      promptVersion: "draft-cv-tailoring.v2",
+      promptVersion: PROMPT_VERSIONS.cv_tailoring,
       sourceAnalysisId: ANALYSIS,
       droppedUnsupported: 0,
     });
@@ -272,24 +279,43 @@ describe("draft processor: failures, retries and duplicates", () => {
     expect(ctx.gateway.generateStructured).toHaveBeenCalledTimes(1);
   });
 
-  it("treats an ungroundable answer as invalid output: retried, then failed, never stored", async () => {
+  it("ends an ungroundable answer as unsupported_content after one correction, with no queue retry", async () => {
     const ctx = setup({
       replies: [
         ok({
           schemaVersion: 1,
-          summary: { text: "Kubernetes architect with 20 years.", cites: ["headline"] },
-          bullets: [],
+          paragraphs: [
+            { text: "Kubernetes architect with 20 years.", cites: ["headline"] },
+            { text: "I led the platform team.", cites: ["headline"] },
+          ],
         }),
       ],
     });
-    const payload = await pending(ctx);
-    expect(await ctx.processor.process(payload)).toEqual({ kind: "retry", code: "invalid_output" });
-    await ctx.processor.process(payload);
+    const payload = await pending(ctx, "cover_letter");
     expect(await ctx.processor.process(payload)).toEqual({
       kind: "failed",
-      code: "invalid_output",
+      code: "unsupported_content",
     });
-    expect(ctx.rows.get(payload.draftId)!.content).toBeNull();
+    expect(ctx.requests).toHaveLength(2);
+    expect(ctx.rows.get(payload.draftId)).toMatchObject({ status: "failed", content: null });
+  });
+
+  it("hands a malformed answer back to the queue without a correction call", async () => {
+    const ctx = setup({ replies: [failure("invalid_output")] });
+    const payload = await pending(ctx);
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "retry", code: "invalid_output" });
+    expect(ctx.requests).toHaveLength(1);
+  });
+
+  it("samples on a queue retry, since the same prompt at temperature 0 repeats the answer", async () => {
+    const ctx = setup({ replies: [failure("timeout"), ok(goodCv)] });
+    const payload = await pending(ctx);
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "retry", code: "timeout" });
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "completed" });
+    expect(ctx.requests.map((r) => [r.temperature, r.maxOutputTokens])).toEqual([
+      [DRAFT_TEMPERATURE, DRAFT_MAX_OUTPUT_TOKENS],
+      [DRAFT_RETRY_TEMPERATURE, DRAFT_MAX_OUTPUT_TOKENS],
+    ]);
   });
 
   it("ignores a second delivery of a finished run", async () => {
@@ -349,7 +375,7 @@ describe("draft processor: unsupported claims never reach a stored draft", () =>
     expect(JSON.stringify(row.content)).not.toMatch(/led a team|revenue|30%/i);
   });
 
-  it("fails a CV whose summary claims leadership, and stores nothing", async () => {
+  it("stores the candidate's own summary when the model's claims leadership, and says so", async () => {
     const ctx = setup({
       replies: [
         ok({
@@ -359,13 +385,14 @@ describe("draft processor: unsupported claims never reach a stored draft", () =>
       ],
     });
     const payload = await pending(ctx);
-    await ctx.processor.process(payload);
-    await ctx.processor.process(payload);
-    expect(await ctx.processor.process(payload)).toEqual({
-      kind: "failed",
-      code: "invalid_output",
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "completed" });
+    const row = ctx.rows.get(payload.draftId)!;
+    expect(row.promptVersion).toBe(`${PROMPT_VERSIONS.cv_tailoring}+own-summary`);
+    expect(row.promptVersion!.length).toBeLessThanOrEqual(50);
+    expect(row.content).toMatchObject({
+      summary: { text: ctx.source.profile.summary, cites: ["summary"] },
     });
-    expect(ctx.rows.get(payload.draftId)!.content).toBeNull();
+    expect(JSON.stringify(row.content)).not.toMatch(/led a team/i);
   });
 
   it("fails a cover letter made only of qualifications the profile does not state", async () => {
@@ -381,8 +408,104 @@ describe("draft processor: unsupported claims never reach a stored draft", () =>
       ],
     });
     const payload = await pending(ctx, "cover_letter");
-    expect(await ctx.processor.process(payload)).toEqual({ kind: "retry", code: "invalid_output" });
+    expect(await ctx.processor.process(payload)).toEqual({
+      kind: "failed",
+      code: "unsupported_content",
+    });
     expect(ctx.rows.get(payload.draftId)!.content).toBeNull();
+  });
+});
+
+describe("draft processor: the one correction call", () => {
+  const leadingSummary = {
+    ...goodCv,
+    summary: { text: "Backend engineer who led a team of engineers.", cites: ["headline"] },
+  };
+  const badBullet = { text: "Led a team of engineers.", cites: ["evidence:1"] };
+  // Every bullet removed although the profile has evidence: worth one correction call.
+  const noGoodBullets = { ...goodCv, bullets: [badBullet] };
+
+  it("asks once more with fixed guidance and the same input, and stores the corrected draft", async () => {
+    const ctx = setup({ replies: [ok(noGoodBullets), ok(goodCv)] });
+    const payload = await pending(ctx);
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "completed" });
+
+    expect(ctx.requests).toHaveLength(2);
+    const [draft, correction] = ctx.requests;
+    // The same allowlisted input; the rejected text is never sent back.
+    expect(correction.user).toBe(draft.user);
+    expect(correction.system).toContain(draft.system);
+    expect(correction.system).toContain(CORRECTIONS.unsupported_claim);
+    expect(correction.system).not.toMatch(/led a team/i);
+    expect(ctx.rows.get(payload.draftId)).toMatchObject({
+      status: "completed",
+      promptVersion: `${PROMPT_VERSIONS.cv_tailoring}+correction`,
+    });
+  });
+
+  it("makes no correction call when nothing was dropped", async () => {
+    const ctx = setup({ replies: [ok(goodCv)] });
+    await ctx.processor.process(await pending(ctx));
+    expect(ctx.requests).toHaveLength(1);
+    expect(ctx.rows.values().next().value!.promptVersion).toBe(PROMPT_VERSIONS.cv_tailoring);
+  });
+
+  it("makes no correction call when the CV kept bullets or only fell back to the own summary", async () => {
+    const withBadBullet = { ...goodCv, bullets: [...goodCv.bullets, badBullet] };
+    for (const answer of [withBadBullet, leadingSummary]) {
+      const ctx = setup({ replies: [ok(answer)] });
+      const payload = await pending(ctx);
+      expect(await ctx.processor.process(payload)).toEqual({ kind: "completed" });
+      expect(ctx.requests).toHaveLength(1);
+    }
+  });
+
+  it("asks for a second paragraph when grounding leaves a letter only one", async () => {
+    const one = {
+      schemaVersion: 1,
+      paragraphs: [
+        goodCover.paragraphs[0],
+        { text: "I won an award for engineering excellence.", cites: ["headline"] },
+      ],
+    };
+    const ctx = setup({ replies: [ok(one), ok(goodCover)] });
+    const payload = await pending(ctx, "cover_letter");
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "completed" });
+    expect(ctx.requests[1].system).toContain(CORRECTIONS.too_few_paragraphs);
+    const content = ctx.rows.get(payload.draftId)!.content as { paragraphs: unknown[] };
+    expect(content.paragraphs).toHaveLength(goodCover.paragraphs.length);
+  });
+
+  it("keeps the first answer when the correction is worse or fails", async () => {
+    for (const second of [failure("timeout"), ok({ ...leadingSummary, bullets: [badBullet] })]) {
+      const ctx = setup({ replies: [ok(noGoodBullets), second] });
+      const payload = await pending(ctx);
+      expect(await ctx.processor.process(payload)).toEqual({ kind: "completed" });
+      expect(ctx.rows.get(payload.draftId)).toMatchObject({
+        promptVersion: PROMPT_VERSIONS.cv_tailoring,
+        droppedUnsupported: 1,
+      });
+    }
+  });
+
+  it("returns a transient fault of the correction to the queue when nothing usable exists yet", async () => {
+    const unsupported = {
+      schemaVersion: 1,
+      paragraphs: [
+        { text: "I led a team of forty engineers.", cites: ["headline"] },
+        { text: "I mentored every new hire.", cites: ["headline"] },
+      ],
+    };
+    const ctx = setup({ replies: [ok(unsupported), failure("timeout")] });
+    const payload = await pending(ctx, "cover_letter");
+    expect(await ctx.processor.process(payload)).toEqual({ kind: "retry", code: "timeout" });
+    expect(ctx.rows.get(payload.draftId)).toMatchObject({ status: "pending", content: null });
+  });
+
+  it("never makes more than two model calls in one attempt", async () => {
+    const ctx = setup({ replies: [ok(noGoodBullets)] });
+    await ctx.processor.process(await pending(ctx));
+    expect(ctx.requests.length).toBeLessThanOrEqual(DRAFT_MAX_CALLS_PER_ATTEMPT);
   });
 });
 
@@ -419,6 +542,7 @@ describe("draft processor: nothing sensitive is logged", () => {
               "draftKind",
               "attempt",
               "provider",
+              "promptVersion",
               "durationMs",
               "droppedUnsupported",
             ].includes(k),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDemoProvider } from "./demo-provider";
-import { createProviderFromConfig } from "./factory";
+import { createProviderFromConfig, draftModelName } from "./factory";
 import type { ProviderRequest } from "./types";
 
 const handlers = { extract_job_requirements: (text: string) => ({ echoed: text }) };
@@ -48,6 +48,14 @@ describe("provider factory", () => {
         handlers,
       ),
     ).toThrow(/LLM_MODEL/);
+  });
+
+  it("uses the draft model for drafts when set, and LLM_MODEL otherwise", () => {
+    expect(draftModelName({ draftModel: "qwen2.5:7b-instruct", model: "llama3.2" })).toBe(
+      "qwen2.5:7b-instruct",
+    );
+    expect(draftModelName({ model: "llama3.2" })).toBe("llama3.2");
+    expect(draftModelName({})).toBeUndefined();
   });
 
   it("builds ollama with the configured model", () => {

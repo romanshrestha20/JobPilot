@@ -44,6 +44,15 @@ export const authAdvanced = {
   disableCSRFCheck: false,
 } as const;
 
+/**
+ * Enables Google only when the complete server-side credential pair is present. This keeps local
+ * password-only development working and avoids presenting an OAuth route that cannot authenticate.
+ */
+export function googleSocialProvider(clientId?: string, clientSecret?: string) {
+  if (!clientId || !clientSecret) return undefined;
+  return { google: { clientId, clientSecret } };
+}
+
 /** Reduces a URL to its origin (`scheme://host[:port]`), or null if it is not a plain http(s) origin. */
 function toOrigin(value: string): string | null {
   if (value.includes("*")) return null;

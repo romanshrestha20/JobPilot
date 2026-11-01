@@ -20,12 +20,18 @@ export const ACTIVE_STATUSES = ["pending", "processing"] as const satisfies read
  *   Nothing was read from the profile and nothing was sent.
  * - `insufficient_profile` / `needs_analysis`: the profile has nothing to write from, or the job
  *   has no completed analysis. The user can fix either and generate again.
+ * - `invalid_output`: the answer was not usable JSON for the schema (malformed, cut off, wrong
+ *   shape). A new attempt may get a well-formed answer.
+ * - `unsupported_content`: the answer was well-formed, but after the one correction call nothing
+ *   it wrote was supported by the candidate's facts. Not retried automatically: the same profile
+ *   would be checked by the same rules; more evidence in the profile is what helps.
  */
 export const FAILURE_CODES = [
   "provider_unavailable",
   "model_unavailable",
   "timeout",
   "invalid_output",
+  "unsupported_content",
   "too_long",
   "local_only_required",
   "insufficient_profile",

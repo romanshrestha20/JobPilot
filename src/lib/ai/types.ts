@@ -19,6 +19,17 @@ export type ProviderRequest = {
   jsonSchema: Record<string, unknown>;
   /** Aborts when the gateway's timeout elapses. */
   signal: AbortSignal;
+} & GenerationSettings;
+
+/**
+ * Optional sampling settings for one call. Absent means the provider default (temperature 0, no
+ * output cap besides the context window). The demo provider ignores them.
+ */
+export type GenerationSettings = {
+  /** 0 to 1. A retry of the same prompt at 0 would only repeat the answer. */
+  temperature?: number;
+  /** Most tokens the model may write; an answer cut off at this limit is `invalid_output`. */
+  maxOutputTokens?: number;
 };
 
 /**
@@ -45,7 +56,7 @@ export type GenerateRequest<T> = {
   sourceText: string;
   /** The output contract. Anything that does not satisfy it is rejected as `invalid_output`. */
   schema: ZodType<T>;
-};
+} & GenerationSettings;
 
 export type AiResultMeta = {
   provider: ProviderName;

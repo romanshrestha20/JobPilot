@@ -92,6 +92,13 @@
       "when": 1792315161351,
       "tag": "0012_job_draft",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793446448345,
+      "tag": "0013_job_draft_unsupported_content",
+      "breakpoints": true
     }
   ]
 }

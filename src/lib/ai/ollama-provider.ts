@@ -12,6 +12,17 @@ export type OllamaProviderOptions = {
   numCtx?: number;
   /** Injectable for tests; defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /** Called with Ollama's own counts and timings after a complete answer. Numbers only. */
+  onTimings?: (timings: OllamaTimings) => void;
+};
+
+/** Where a call's time went, as Ollama reports it. Absent fields are null. */
+export type OllamaTimings = {
+  promptTokens: number | null;
+  outputTokens: number | null;
+  loadMs: number | null;
+  promptMs: number | null;
+  generateMs: number | null;
 };
 
 export const DEFAULT_NUM_CTX = 8192;
@@ -35,6 +46,10 @@ const chatResponseSchema = z.looseObject({
   done_reason: z.string().optional(),
   prompt_eval_count: z.number().int().min(0).optional(),
   eval_count: z.number().int().min(0).optional(),
+  // Durations in nanoseconds; only read for `onTimings`.
+  load_duration: z.number().min(0).optional(),
+  prompt_eval_duration: z.number().min(0).optional(),
+  eval_duration: z.number().min(0).optional(),
 });
 
 type ChatResponse = z.output<typeof chatResponseSchema>;
@@ -96,7 +111,11 @@ export function createOllamaProvider(options: OllamaProviderOptions): LlmProvide
             ],
             stream: false,
             format: request.jsonSchema,
-            options: { temperature: 0, num_ctx: numCtx },
+            options: {
+              temperature: request.temperature ?? 0,
+              num_ctx: numCtx,
+              ...(request.maxOutputTokens ? { num_predict: request.maxOutputTokens } : {}),
+            },
           }),
         });
       } catch (error) {
@@ -131,6 +150,16 @@ export function createOllamaProvider(options: OllamaProviderOptions): LlmProvide
       if (!parsed.success) throw new AiError("invalid_output");
 
       assertComplete(parsed.data, numCtx);
+      if (options.onTimings) {
+        const ms = (ns: number | undefined) => (ns === undefined ? null : ns / 1e6);
+        options.onTimings({
+          promptTokens: parsed.data.prompt_eval_count ?? null,
+          outputTokens: parsed.data.eval_count ?? null,
+          loadMs: ms(parsed.data.load_duration),
+          promptMs: ms(parsed.data.prompt_eval_duration),
+          generateMs: ms(parsed.data.eval_duration),
+        });
+      }
 
       const content = parsed.data.message.content;
       if (content.length > MAX_RESPONSE_CHARS) throw new AiError("invalid_output");

@@ -24,6 +24,15 @@ describe("AI environment rules", () => {
     expect(env.LLM_MODEL).toBe("qwen2.5:7b-instruct");
   });
 
+  it("accepts an optional draft model, and treats a blank one as unset", () => {
+    const withModel = { ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "llama3.2" };
+    expect(parseEnv({ ...withModel, LLM_DRAFT_MODEL: "qwen2.5:7b-instruct" }).LLM_DRAFT_MODEL).toBe(
+      "qwen2.5:7b-instruct",
+    );
+    expect(parseEnv({ ...withModel, LLM_DRAFT_MODEL: "  " }).LLM_DRAFT_MODEL).toBeUndefined();
+    expect(parseEnv(withModel).LLM_DRAFT_MODEL).toBeUndefined();
+  });
+
   it("allows the demo provider without LLM_MODEL (unset or blank) outside production", () => {
     for (const NODE_ENV of ["development", "test"]) {
       expect(parseEnv({ ...base, NODE_ENV, LLM_PROVIDER: "demo" }).LLM_MODEL).toBeUndefined();
@@ -128,5 +137,33 @@ describe("AUTH_TRUSTED_PROXIES", () => {
     } catch (error) {
       expect(String(error)).not.toContain("SECRET-MARKER-xyz");
     }
+  });
+});
+
+describe("Google OAuth environment rules", () => {
+  const ok = { ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" };
+
+  it("keeps Google disabled when both credentials are unset or blank", () => {
+    expect(parseEnv(ok).GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(
+      parseEnv({ ...ok, GOOGLE_CLIENT_ID: " ", GOOGLE_CLIENT_SECRET: "" }).GOOGLE_CLIENT_SECRET,
+    ).toBeUndefined();
+  });
+
+  it("requires the Google client id and secret together", () => {
+    expect(() => parseEnv({ ...ok, GOOGLE_CLIENT_ID: "client-id" })).toThrow(/GOOGLE_CLIENT_ID/);
+    expect(() => parseEnv({ ...ok, GOOGLE_CLIENT_SECRET: "client-secret" })).toThrow(
+      /GOOGLE_CLIENT_ID/,
+    );
+  });
+
+  it("accepts a complete Google credential pair", () => {
+    const env = parseEnv({
+      ...ok,
+      GOOGLE_CLIENT_ID: "client-id",
+      GOOGLE_CLIENT_SECRET: "client-secret",
+    });
+    expect(env.GOOGLE_CLIENT_ID).toBe("client-id");
+    expect(env.GOOGLE_CLIENT_SECRET).toBe("client-secret");
   });
 });
