@@ -14,6 +14,11 @@ type Entry = {
   aliases?: string[];
   /** Spellings that are too ambiguous to find in free text ("go", "r"), though fine as a full name. */
   noScan?: string[];
+  /**
+   * Spellings that are also ordinary English words ("the rest of", "a swift reply", "each node"):
+   * found in free text only when written exactly so ("REST", "Swift", "Node"), never in lower case.
+   */
+  matchCase?: string[];
 };
 
 const ENTRIES: Entry[] = [
@@ -22,12 +27,12 @@ const ENTRIES: Entry[] = [
   { key: "python", name: "Python", aliases: ["python3"] },
   { key: "java", name: "Java" },
   { key: "kotlin", name: "Kotlin" },
-  { key: "swift", name: "Swift" },
+  { key: "swift", name: "Swift", matchCase: ["Swift"] },
   { key: "c", name: "C", noScan: ["c"] },
   { key: "c++", name: "C++", aliases: ["cpp"] },
   { key: "c#", name: "C#", aliases: ["csharp", "c sharp"] },
   { key: "go", name: "Go", aliases: ["golang"], noScan: ["go"] },
-  { key: "rust", name: "Rust" },
+  { key: "rust", name: "Rust", matchCase: ["Rust"] },
   { key: "ruby", name: "Ruby" },
   { key: "php", name: "PHP" },
   { key: "sql", name: "SQL" },
@@ -36,11 +41,11 @@ const ENTRIES: Entry[] = [
   { key: "react", name: "React", aliases: ["reactjs", "react.js"] },
   { key: "next.js", name: "Next.js", aliases: ["nextjs", "next"], noScan: ["next"] },
   { key: "vue", name: "Vue", aliases: ["vuejs", "vue.js"] },
-  { key: "angular", name: "Angular", aliases: ["angularjs"] },
-  { key: "node.js", name: "Node.js", aliases: ["node", "nodejs"] },
+  { key: "angular", name: "Angular", aliases: ["angularjs"], matchCase: ["Angular"] },
+  { key: "node.js", name: "Node.js", aliases: ["node", "nodejs"], matchCase: ["Node"] },
   { key: "express", name: "Express", aliases: ["expressjs", "express.js"], noScan: ["express"] },
   { key: "django", name: "Django" },
-  { key: "flask", name: "Flask" },
+  { key: "flask", name: "Flask", matchCase: ["Flask"] },
   { key: "spring", name: "Spring", aliases: ["spring boot"], noScan: ["spring"] },
   { key: ".net", name: ".NET", aliases: ["dotnet", "dot net"] },
   { key: "graphql", name: "GraphQL" },
@@ -58,7 +63,12 @@ const ENTRIES: Entry[] = [
   { key: "git", name: "Git" },
   { key: "linux", name: "Linux" },
   { key: "ci/cd", name: "CI/CD", aliases: ["cicd", "continuous integration"] },
-  { key: "rest", name: "REST", aliases: ["rest api", "restful", "restful api"] },
+  {
+    key: "rest",
+    name: "REST",
+    aliases: ["rest api", "rest apis", "restful", "restful api"],
+    matchCase: ["REST", "RESTful"],
+  },
   { key: "tailwind css", name: "Tailwind CSS", aliases: ["tailwind", "tailwindcss"] },
   { key: "machine learning", name: "Machine Learning", aliases: ["ml"], noScan: ["ml"] },
 ];
@@ -93,15 +103,20 @@ export function normalizeSkillName(name: string): NormalizedSkill {
     : { key: cleaned, name: name.normalize("NFKC").replace(/\s+/gu, " ").trim(), mapped: false };
 }
 
-/** Terms the demo provider looks for in free text, longest first so "Node.js" beats "node". */
-export const SCAN_TERMS: { term: string; key: string; name: string }[] = ENTRIES.flatMap(
-  (entry) => {
+/**
+ * Terms looked for in free text, longest first so "Node.js" beats "node". A `matchCase` spelling
+ * is searched as written and case-sensitively; every other spelling ignores case.
+ */
+export const SCAN_TERMS: { term: string; key: string; name: string; matchCase: boolean }[] =
+  ENTRIES.flatMap((entry) => {
     const skip = new Set((entry.noScan ?? []).map(normalizeText));
     return [entry.name, ...(entry.aliases ?? [])]
       .filter((spelling) => !skip.has(normalizeText(spelling)))
-      .map((term) => ({ term, key: entry.key, name: entry.name }));
-  },
-).sort((a, b) => b.term.length - a.term.length);
+      .map((spelling) => {
+        const exact = entry.matchCase?.find((m) => normalizeText(m) === normalizeText(spelling));
+        return { term: exact ?? spelling, key: entry.key, name: entry.name, matchCase: !!exact };
+      });
+  }).sort((a, b) => b.term.length - a.term.length);
 
 const LANGUAGES: Record<string, string> = {
   english: "English",

@@ -25,6 +25,12 @@ describe("demo extraction", () => {
     expect(result.preferredSkills.map((s) => s.name)).toEqual(["Redis"]);
   });
 
+  it("does not read a repeated Node.js in one line as JavaScript", () => {
+    const result = demoExtractRequirements("Requirements: Node.js services, more Node.js work");
+    expect(result.requiredSkills.map((s) => s.name)).toEqual(["Node.js"]);
+    expect(result.requiredSkills[0].quote).toBe("Node.js");
+  });
+
   it("does not match a skill inside a longer word", () => {
     const names = (text: string) => demoExtractRequirements(text).requiredSkills.map((s) => s.name);
     expect(names("JavaScript only")).toEqual(["JavaScript"]);

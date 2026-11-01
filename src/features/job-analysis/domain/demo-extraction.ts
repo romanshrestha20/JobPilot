@@ -1,5 +1,5 @@
 import { LANGUAGE_NAMES } from "./skill-dictionary";
-import { SKILL_PATTERNS } from "./skill-scan";
+import { SKILL_PATTERNS, blankMatches } from "./skill-scan";
 import {
   REQUIREMENT_LIMITS,
   REQUIREMENTS_SCHEMA_VERSION,
@@ -41,13 +41,10 @@ export function demoExtractRequirements(jobText: string): JobRequirements {
 
     // Longest terms first; blank out what matched so "Node.js" is not also read as "Node".
     let rest = line;
-    for (const { pattern, key, name } of SKILL_PATTERNS) {
+    for (const { pattern, everywhere, key, name } of SKILL_PATTERNS) {
       const match = pattern.exec(rest);
       if (!match) continue;
-      rest =
-        rest.slice(0, match.index) +
-        " ".repeat(match[0].length) +
-        rest.slice(match.index + match[0].length);
+      rest = blankMatches(rest, everywhere);
       if (seen.has(key)) continue;
       seen.add(key);
       const skill = { name, quote: match[0].slice(0, REQUIREMENT_LIMITS.quote) };
