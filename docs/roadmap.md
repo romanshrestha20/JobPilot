@@ -1,0 +1,115 @@
+# Roadmap
+
+The product plan: what JobPilot is for, which features belong to it, and in what order they are built.
+Adopted 2026-11-02. This file says what is **wanted**; `docs/progress.md` says what **exists**. If they
+disagree about the current state, the code and `docs/progress.md` are right. Rules in `AGENTS.md` and
+`docs/security.md` win over anything here: a feature listed below is built only in a form those rules
+allow.
+
+## Purpose
+
+Help job seekers keep a profile, collect suitable jobs, understand each job's requirements, see how well
+they fit, and prepare stronger applications.
+
+**Product principle.** Every AI recommendation is based on the user's actual profile and the
+requirements of the specific job, and JobPilot explains why it recommends something instead of only
+generating content. In practice: no claim without candidate evidence (grounding), no score without a
+breakdown, and no recommendation without the facts it came from.
+
+## Current phase
+
+**P0: complete the core product**: profile, job management, analysis, matching, application drafts and
+tracking, each at the level listed under "Wanted" below, with the rest of P0 verified (accessibility,
+security, tests, production deployment). Work in P1–P3 starts only when the owner says so. Within a
+phase, the order of work is the "Next" list in `docs/progress.md` (set by the owner 2026-11-03).
+
+P0 is done when a user can build a complete profile, collect and organise jobs, understand each job's
+extracted requirements, see an explainable, evidence-based match, get CVs and letters that use only
+verified profile evidence, and manage the whole application lifecycle, on desktop and mobile, with
+accessibility, security and automated tests passing and a verified production deployment.
+
+## Phases
+
+| Phase | Features                                                                                |
+| ----- | --------------------------------------------------------------------------------------- |
+| P0    | Candidate profile, job collection, job analysis, matching, application drafts, tracking |
+| P1    | CV import, portfolio import, job URL import, dashboard                                  |
+| P2    | Career development, interview preparation, notifications                                |
+| P3    | Automated job discovery, advanced recommendations, application analytics                |
+
+## Features
+
+Status as of 2026-11-02, from the code. "Exists" lists what is built; "Wanted" what the plan adds.
+
+### 1. Candidate profile (P0; import is P1)
+
+- **Exists:** headline, summary, location, years of experience, languages, work modes; up to 50 skills
+  with level, years and evidence.
+- **Wanted:** education, work experience, projects and achievements
+  ([ADR 0008](decisions/0008-structured-candidate-profile.md), proposed); certifications; GitHub,
+  LinkedIn and portfolio links; a profile completeness indicator; technical and soft skills.
+- **P1:** CV upload with extraction ([ADR 0006](decisions/0006-storage-provider-abstraction.md),
+  proposed) and portfolio import. Extracted values are suggestions the user approves; they never become
+  verified profile data on their own.
+
+### 2. Job collection (P0; URL import is P1, discovery P3)
+
+- **Exists:** manual add, edit, delete; list with pagination, status, follow-up-due and text filters.
+- **Wanted (P0):** application deadlines, duplicate detection, organising by company, location and
+  category.
+- **P1, constrained:** "import from a URL" and "save from job portals" are allowed only through public
+  APIs whose terms permit it (`AGENTS.md`: no scraping). The server never fetches a job link today
+  (`docs/security.md`); changing that needs an ADR covering SSRF and untrusted content.
+
+### 3. Job analysis (exists)
+
+Requirement extraction with grounding, `skills-v1` dictionary, queue, quota. Wanted: preferred versus
+required qualifications, education and experience requirements, responsibilities and keywords where
+extraction does not already produce them, and a plain explanation of what the employer expects.
+
+### 4. Matching (exists)
+
+Deterministic `match-v1` with breakdown, matched, partial and missing skills. Wanted: an explanation of
+the match grounded in the breakdown, and improvement suggestions built from missing skills.
+
+### 5. Application assistant (foundation exists)
+
+Tailored CV text and cover letters from a verified-local model, grounded per sentence, user edits kept,
+out-of-date flag. Wanted: use of experience and project entries (ADR 0008 phase 1b), better drafts for
+thin profiles.
+
+### 6. Application tracking (exists)
+
+Status, applied and follow-up dates, notes, status history. Statuses today: Saved, Applied,
+Interviewing, Offered, Rejected, Withdrawn. The plan suggests Interested, Preparing, Applied, Interview,
+Assessment, Offer, Rejected, Withdrawn; changing the list is a migration and needs a decision. Wanted:
+interviews and outcomes as their own records.
+
+### 7. Career development (P2)
+
+Skill gaps, courses, portfolio projects, certifications, learning plans, skill progress, career paths.
+
+### 8. Interview preparation (P2)
+
+Job-specific, technical and behavioural questions, STAR answer help, mock interviews, answer feedback,
+preparation progress.
+
+### 9. Dashboard and insights (P1; analytics P3)
+
+Saved jobs, applications, interviews, pending follow-ups, success rate, most requested skills, weekly
+activity, recommended next actions.
+
+### 10. Notifications and reminders (P2)
+
+Follow-up, interview and deadline reminders; new-match and saved-search alerts; status updates.
+Reminders run as pg-boss jobs. Nothing is sent outside the app without explicit user approval.
+
+## Constraints on later phases
+
+- **Profile data and models.** Today only `job-drafts` may send profile fields to a model. Any P2 feature
+  that needs them (career development, interview practice, answer feedback) needs an ADR extending the
+  allowlist (`docs/security.md`), a verified-local model, and an evaluation before shipping.
+- **Automated discovery (P3)** uses public APIs only, runs as queued work, and never applies or sends
+  anything on the user's behalf.
+- **Explanations** come from computed facts (score breakdown, extracted requirements, profile evidence),
+  never from a model's unsupported judgement.

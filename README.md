@@ -51,6 +51,7 @@ Test suites and the test database: [`docs/testing.md`](docs/testing.md).
 | [`docs/architecture.md`](docs/architecture.md)       | Modules, allowed imports, data flows, shared code             |
 | [`docs/conventions.md`](docs/conventions.md)         | How actions, repositories, errors and tests are written       |
 | [`docs/progress.md`](docs/progress.md)               | Done, in progress, known issues, next                         |
+| [`docs/roadmap.md`](docs/roadmap.md)                 | Product plan, phases P0–P3, current phase                     |
 | [`docs/ai-architecture.md`](docs/ai-architecture.md) | AI gateway, extraction, scoring, drafts, evaluation           |
 | [`docs/security.md`](docs/security.md)               | Security and privacy model and its limits                     |
 | [`docs/testing.md`](docs/testing.md)                 | Test suites, test database safety, CI                         |

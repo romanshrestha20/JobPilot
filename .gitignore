@@ -15,6 +15,7 @@
 /test-results/
 /eval-results/
 /playwright-report/
+/.vitest/
 
 # next.js
 /.next/

@@ -1,6 +1,6 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-10-31** (HEAD `5758475`, plus uncommitted work). Update
+Derived from the code, migrations and test runs, last reconciled **2026-11-03** (HEAD `821e290`). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
@@ -9,14 +9,14 @@ actually run. If this file and the code disagree, the code is right. Architectur
 
 | Area                 | What exists                                                                                                                                                                                                                             | Where                                                         |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                           | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`          |
+| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                          | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`          |
 | Candidate profile    | Headline, summary, location, years, languages, work modes; skills (name, level, years, evidence; at most 50)                                                                                                                            | `src/features/candidate-profile`, `0002`, `0006`              |
 | Job intake           | Create, list (pagination, status, follow-up-due and text filters), detail, edit, delete; six statuses                                                                                                                                   | `src/features/job-intake`, `0003` to `0005`, `0007`           |
 | Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                  | `src/features/job-intake/tracking`, `0011`                    |
 | AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                      | `src/lib/ai`                                                  |
 | Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                  | `src/features/job-analysis`, `src/worker`, `0008`, `0009`     |
 | Match                | `match-v1` score computed on read, breakdown and skill states in the job page; never stored, never reaches a model                                                                                                                      | `src/features/job-matching`, `src/features/job-analysis`      |
-| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI | `src/features/job-drafts`, `0012`, `0013` (not applied)       |
+| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                 | `src/features/job-drafts`, `0012`, `0013` (not applied)       |
 | Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                  | `scripts/`, `src/lib/eval`, `src/features/*/eval`             |
 | UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                      | `src/components`, `docs/DESIGN.md`                            |
 | Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment) | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health` |
@@ -46,13 +46,18 @@ paths (4 files, 77 tests) passed. Integration and e2e tests were **not** re-run 
 schema and own-paragraph changes. Migration `0013` is still **not applied** (needs `pnpm db:migrate`
 with approval).
 
+Holdout 3 (2026-11-01, independent, after the holdout 2 fixes, commit `821e290`): 200 runs, CV 100/100,
+letters 100/100, 226/226 schema-valid, no privacy violation, p95 50.2 s; all 9 computed criteria met.
+The skills-only own paragraph and the separator rejections are gone; one raised skill level and two
+implied GraphQL claims remain. Details in `docs/ai-eval.md`.
+
 Google OAuth addition (2026-10-30): focused environment and Better Auth configuration tests passed (42
 tests); focused lint and typecheck passed. The complete Google redirect/callback exchange is not run in CI
 or locally without a real Google Cloud OAuth client and matching callback URI.
 
 ## In progress
 
-Nothing is on a branch. Uncommitted in the working tree as of 2026-10-30:
+Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to `main` as of 2026-11-01:
 
 - Grounding: the `unsupported_name` rule (`grounding.ts`, closes the e01/e04 gaps), the repeated-skill scan fix (`skill-scan.ts`, `demo-extraction.ts`), and the Next 16.4.3 / React 19.3.1 pin in `package.json`.
 - The production deployment files and `docs/deployment.md`.
@@ -63,12 +68,18 @@ Nothing is on a branch. Uncommitted in the working tree as of 2026-10-30:
 
 ## Known issues
 
-- **Drafts, from holdout 2.** Fixed in the working tree (ADR 0007, "Revision 2"; not yet measured on
-  a new holdout): the job title counted as a candidate skill, "40,000" versus "40000", unchecked skill
-  levels, and the skills-only own paragraph. Still open: a dropped sentence can leave the next one
-  opening "Additionally"; one model call ran 32 min past the 180 s timeout (cause unknown);
-  `.env.example` drafts with `LLM_MODEL=llama3.2`, which was never evaluated for drafts.
+- **Drafts, from holdouts 2 and 3.** The four holdout 2 fixes (ADR 0007, "Revision 2") held on
+  holdout 3. Still open: a dropped sentence can leave the next one opening "Additionally" (16 items on
+  holdout 3) or cut a first paragraph after "With 2 years of professional experience," (3 skills-only
+  letters); a level's reach ends at a verb, so "intermediate … and deploying … on Kubernetes" passes; a
+  skill without evidence can be tied to another skill's work (GraphQL, 2 letters); one model call ran
+  32 min past the 180 s timeout on holdout 2 (cause unknown, not seen on holdout 3); `.env.example`
+  drafts with `LLM_MODEL=llama3.2`, which was never evaluated for drafts.
 
+- **Dev port clash (local only):** another project on this machine listens on 3001. The working tree
+  carries an uncommitted `next dev -p 3002` in `package.json`; it is not committed because `.env`,
+  `.env.example`, CI and the auth origin tests all use 3001, and auth POSTs from another port fail
+  with 403. Run on 3001, or change all of them together.
 - **Flaky e2e:** `e2e/jobs.spec.ts:660` "application status works by keyboard alone" failed once in a full run and passed 3 of 3 alone. Cause not found.
 - **Load-sensitive unit tests:** `src/worker/preflight.test.ts` (and once `src/test/repository-guard.test.ts`) time out at 5 s when the machine is busy.
 - **Next.js:** the working tree pins 16.4.3 (installed and used for the image build); 16.4.0 reported a vulnerability notice. Whether the notice is gone and whether the e2e start-up flake went with it is not re-verified (e2e not run on this tree).
@@ -83,17 +94,36 @@ Nothing is on a branch. Uncommitted in the working tree as of 2026-10-30:
 
 ## Next (planned, not started)
 
-In rough priority order:
+The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`). Each step is one
+feature: inspect, write requirements, implement, test, update docs, commit. No migration is applied, no
+branch merged and nothing deployed without approval.
 
-1. Apply migration `0013` (approval needed), then a scored human audit of at least 40 accepted drafts from the holdout review sheet (re-run it; the 2026-10-31 sheet was lost).
-2. Drafts for thin profiles (skills only, no evidence): today a CV fails and a letter has one paragraph. Options need a decision, for example a code-written summary from the skill facts.
-3. Real-model evaluation on the extraction holdout.
-4. Skill dictionary with aliases (today `postgres` and `postgresql` are different keys).
-5. AI explanation of the match, grounded in the score breakdown (no code exists).
-6. Follow-up reminders and notifications (dates exist; nothing acts on them).
-7. CV upload and extraction with secure storage ([ADR 0006](decisions/0006-storage-provider-abstraction.md), proposed).
-8. Deployment, remaining: verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the `ollama` sidecar and a job through the containerised worker; worker recovery after a database outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter (needs approval).
-9. Semantic matching with pgvector (extension enabled, no vector columns).
-10. Later: interview preparation, job-source integrations, scheduled monitoring, analytics, a dashboard home page, drafts in other languages.
+1. **Structured profile:** [ADR 0008](decisions/0008-structured-candidate-profile.md): experience,
+   education and projects, the completeness checklist, the sectioned profile editor.
+2. **Profile integration:** ADR 0008 phase 1b: experience and project facts in drafts, grounding that
+   accepts them, a draft holdout before shipping.
+3. **Job management:** application deadlines, duplicate detection, organising by company, location and
+   category.
+4. **Job analysis:** required versus preferred qualifications, education and experience requirements,
+   responsibilities and keywords, a plain explanation of what the employer expects; skill aliases
+   (`postgres` and `postgresql` are different keys today); a real-model run on the extraction holdout.
+5. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
+   from missing skills, both computed in code.
+6. **Drafting:** thin (skills-only) profiles and the open grounding issues in Known issues; apply
+   migration `0013` (approval needed) and score the human audit of 40 drafts from
+   `eval-results/2026-11-01-holdout3/review.json`.
+7. **Tracking:** interview and outcome records; whether to change the status list (a migration and a
+   decision).
+8. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky
+   e2e and `format:check` issues above.
+9. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the
+   `ollama` sidecar and a job through the containerised worker; worker recovery after a database
+   outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter
+   (needs approval).
+
+Postponed until P0 is done: CV upload and extraction ([ADR 0006](decisions/0006-storage-provider-abstraction.md)),
+LinkedIn and GitHub imports, automated job discovery, interview preparation, career development,
+notifications and reminders, analytics and a dashboard, semantic matching with pgvector, drafts in other
+languages.
 
 Not planned: automatic applications or external messages (project rule).

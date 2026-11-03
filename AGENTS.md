@@ -100,6 +100,14 @@ Import graph, exceptions and data model: `docs/architecture.md`.
 - UI, tokens, components, theming: `docs/DESIGN.md`
 - Why something is built this way: `docs/decisions/`
 - What is done, half-built, next, known issues: `docs/progress.md`
+- Product plan, phases P0–P3 and the current phase: `docs/roadmap.md`
+
+## Roadmap
+
+Current phase: **P0**, completing the core product in the order of the "Next" list in
+`docs/progress.md` (`docs/roadmap.md` has the phases and the definition of done). Do not start P1–P3 work unless the owner asks. Every AI recommendation must rest on
+the user's actual profile and the specific job, and must show why. The rules above still win over the
+roadmap: for example, "import jobs from URLs" means public APIs only, never scraping.
 
 ## Finishing a task
 

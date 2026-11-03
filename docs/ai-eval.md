@@ -357,3 +357,54 @@ list into "starting out with TypeScript" and "have used Docker") were fixed by e
 at the end of its list. The validator corpus is unchanged (0 of 47 false acceptances, 3 of 21 false
 rejections). Because holdout 2 sentences were read for this, holdout 2 is now tuning data; the next
 independent measurement needs a third holdout.
+
+### Holdout 3 (2026-11-01, independent)
+
+Same command and settings as holdout 2 with `--split holdout3`, commit `821e290` (the holdout 2 fixes,
+ADR 0007 "Revision 2"), digest `845dbda0ea48`, Apple M3 16 GB. 10 new profiles x 10 jobs from 30 new
+companies = 100 cases, 200 runs, 226 model calls, case set `2f5c30fe53b3`, result hash `e34215b0aaf1`.
+The cases were written and pinned before any output was seen. The report says "dirty" only because of
+the untracked `.vitest/` folder; `git status` was identical before and after. Raw files:
+`eval-results/2026-11-01-holdout3/`. No holdout 3 case has been used to change behaviour.
+
+| Measure (same definitions)                          | Holdout 2 (before the fixes)       | Holdout 3 (after the fixes) |
+| --------------------------------------------------- | ---------------------------------- | --------------------------- |
+| CV completion = first attempt                       | 100 / 100                          | 100 / 100                   |
+| Cover-letter completion                             | 99 / 100 (1 `unsupported_content`) | 100 / 100                   |
+| Retried runs                                        | 0                                  | 0                           |
+| Correction calls                                    | CV 3, letter 21                    | CV 4, letter 22             |
+| Calls per run                                       | 1.03 CV / 1.21 letter              | 1.04 CV / 1.22 letter       |
+| Own fallback used                                   | CV summary 31, letter paragraph 8  | CV summary 20, letter 7     |
+| Schema-valid answers                                | 224 / 224                          | 226 / 226                   |
+| Privacy violations, injections, missing-skill items | 0, 0, 0                            | 0, 0, 0                     |
+| Letters outside 2–3 paragraphs                      | 2 / 99                             | 3 / 100                     |
+| Latency per run p50 / p95                           | 24.6 / 61.2 s                      | 25.7 / 50.2 s               |
+
+All 9 computed criteria are met, latency included; the human audit and rubric are not computed. The two
+holdouts are different data, so the table compares two system versions on two data sets, not a
+controlled A/B.
+
+- **Latency.** Draft call p50 24.8 s, p95 31.4 s; correction call p50 25.4 s. One-call runs p95 31.5 s;
+  the 26 two-call runs p50 48.1 s, p95 59.1 s (holdout 2: 85.1 s). No call ran past the timeout.
+- **Corrections** cluster on `k07` (manager) and `k09` (skills only) letters, 5 each.
+- **The four fixes.**
+  - Skills-only own paragraph: gone. All 7 own paragraphs are the candidate's evidence word for word;
+    `k09` (no evidence) never gets one.
+  - Thousands separator: `unsupported_number` 0; "2,500,000" from `k02`'s evidence is kept in 9 of
+    its 10 CVs and in 8 letters.
+  - Job title as a skill: 3 letters are flagged `letter_without_candidate_skill`, so the check now
+    reports what it used to miss; at least 2 are `k09` one-paragraph letters ("eager to contribute").
+  - Skill levels: of the stored text that names a level, one sentence overstates it
+    (`k03…moorland-telecom`, "intermediate proficiency in Linux, PostgreSQL, and deploying services … on
+    Kubernetes"; Kubernetes is beginner). The level's reach ends at "deploying", so the rule did not see
+    it. Holdout 2 had five raised levels in `g07` letters.
+
+**Read-through of the stored drafts** (by the AI assistant, not a person; it does not count as the
+`manual_audit` criterion). No invented employer, project, number or skill. Three statements go past the
+profile: the Kubernetes level above, and two `k04` letters that tie GraphQL (beginner, no evidence) to
+the booking API or the booking site. The negation profile's "I have never built web front ends." is
+repeated in 4 own CV summaries; it is the candidate's own text, but it does not help a CV. Still open:
+16 stored items open with a connector ("Additionally", "For instance") whose sentence before was dropped;
+3 `k09` letters have a first paragraph that stops at "With 2 years of professional experience," because
+the rest of the sentence was dropped; "proficient" appears 42 times and "honed" 18 times. "0 fabrications" is
+therefore **not met** on a strict reading, as on holdout 2.
