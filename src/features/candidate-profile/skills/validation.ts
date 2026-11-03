@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hasControlCharacters } from "../entry-fields";
 import { cleanSkillName, toSkillKey } from "./skill-key";
 
 export const SKILL_LEVELS = ["beginner", "intermediate", "advanced", "expert"] as const;
@@ -17,10 +18,6 @@ export const SKILL_LIMITS = {
   evidenceMax: 500,
   yearsMax: 60,
 } as const;
-
-// Control characters (other than line breaks and tabs in evidence) never belong in a skill.
-const hasControlCharacters = (value: string, allowWhitespace: boolean) =>
-  (allowWhitespace ? /[^\P{Cc}\n\r\t]/u : /\p{Cc}/u).test(value) || /\p{Cf}/u.test(value);
 
 /**
  * Editable skill fields. Strict on purpose: `id`, `userId`, `skillKey`, timestamps and any other

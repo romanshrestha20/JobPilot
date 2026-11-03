@@ -78,7 +78,7 @@ Playwright, pnpm, Node >= 22.12.
 | Path                             | Owns                                                       | Other modules import only                       |
 | -------------------------------- | ---------------------------------------------------------- | ----------------------------------------------- |
 | `src/features/identity`          | `requireUser()`, the server-side session guard             | `server.ts`                                     |
-| `src/features/candidate-profile` | profile and skills                                         | `index.ts`, `reader.ts` (read port)             |
+| `src/features/candidate-profile` | profile, skills, experience, education, projects           | `index.ts`, `reader.ts` (read port)             |
 | `src/features/job-intake`        | job postings, status, notes, dates, status history         | `index.ts`, `reader.ts`, `schema.ts` (FKs only) |
 | `src/features/job-analysis`      | requirement extraction, grounding, `match-v1`, `job_analysis` | `index.ts`, `schema.ts` (FKs only)           |
 | `src/features/job-matching`      | read-side match for the job page; cannot enqueue or call a model | `index.ts`                               |

@@ -1,7 +1,8 @@
 # ADR 0008: Structured candidate profile (experience, education, projects)
 
-- **Status:** Proposed 2026-11-01. **Not implemented:** no schema, migration or code exists. The
-  migration is generated only after this design is approved, and applied only with separate approval.
+- **Status:** Accepted 2026-11-03 by the owner ("implement ADR 0008"), with the proposed answer to
+  every open question below. Implemented in the same change; migration `0014` is generated and **not
+  applied** (applying it needs separate approval).
 - **Related:** `src/features/candidate-profile/`, `src/features/candidate-profile/reader.ts`
   (`DraftProfile`), `src/features/job-drafts/domain/model-input.ts`, `docs/progress.md` ("Next", item 2:
   drafts for thin profiles).
@@ -75,9 +76,11 @@ Use cases follow the skills naming: `listMyExperience`, `addMyExperience`, `upda
 
 ### UI
 
-- `/profile` becomes a sectioned page: Summary (the existing form), Experience, Projects, Education,
-  Skills, Languages and work preferences. An in-page section list at the top shows which sections are
-  filled in.
+- `/profile` becomes a sectioned page: About you (the existing form, which keeps headline, summary,
+  location, years, languages and work modes together), Experience, Projects, Education, Skills. The
+  checklist at the top links to the section that completes each item. (The proposal listed languages
+  and work preferences as their own section; splitting the existing form would have changed the
+  profile service's replace-all update, so it stays one form.)
 - Each entry saves on its own (add, edit or delete one entry at a time), so there is no long form to
   lose and every section can be skipped. A failed save keeps every entered value and shows the error
   beside its field (the existing `useActionState` form pattern).
@@ -123,7 +126,7 @@ following the rule in `docs/security.md` that the allowlist changes only on purp
 - `docs/architecture.md` (module table), `docs/security.md` (new user data, never logged, URL never
   fetched) and `docs/progress.md` are updated with the implementation.
 
-## Open questions (need the owner's answer before implementation)
+## Open questions (answered 2026-11-03: the proposed answer to each)
 
 1. **Certifications** in this phase (a fourth table: name, issuer, issued month), or later? Proposed:
    later; languages already exist.

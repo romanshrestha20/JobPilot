@@ -26,14 +26,14 @@ scripts/            ai-eval.ts, ai-eval-drafts.ts, migrate.ts
 
 ## Modules
 
-| Module              | Layers it uses                                              | Tables                                                 |
-| ------------------- | ----------------------------------------------------------- | ------------------------------------------------------ |
-| `identity`          | `server.ts` only (`requireUser()`)                          | none (Better Auth tables are in `src/lib/schema.ts`)   |
-| `candidate-profile` | flat: validation, service, repository, actions, form, `ui/` | `candidate_profile`, `candidate_skill`                 |
-| `job-intake`        | flat, plus `tracking/` (notes, dates, history)              | `job_posting`, `application_note`, `application_event` |
-| `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema | `job_analysis`                                         |
-| `job-matching`      | `application/` (pure) and a composition root                | none: the score is computed on read                    |
-| `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`      | `job_draft`                                            |
+| Module              | Layers it uses                                                                                                                                                                               | Tables                                                                                                     |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `identity`          | `server.ts` only (`requireUser()`)                                                                                                                                                           | none (Better Auth tables are in `src/lib/schema.ts`)                                                       |
+| `candidate-profile` | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project` |
+| `job-intake`        | flat, plus `tracking/` (notes, dates, history)                                                                                                                                               | `job_posting`, `application_note`, `application_event`                                                     |
+| `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                             |
+| `job-matching`      | `application/` (pure) and a composition root                                                                                                                                                 | none: the score is computed on read                                                                        |
+| `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                |
 
 Each module's `index.ts` is its public surface and its composition root (it imports `server-only` and
 binds the real database to the use cases). `reader.ts` (`candidate-profile`, `job-intake`) is a narrow

@@ -1,5 +1,16 @@
 import { sql } from "drizzle-orm";
-import { check, integer, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import {
+  type AnyPgColumn,
+  check,
+  date,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { user } from "@/lib/schema";
 
 export const candidateProfile = pgTable(
@@ -77,5 +88,117 @@ export const candidateSkill = pgTable(
       "candidate_skill_evidence_valid",
       sql`${table.evidence} IS NULL OR (char_length(${table.evidence}) BETWEEN 1 AND 500 AND btrim(${table.evidence}) <> '')`,
     ),
+  ],
+);
+
+// Shared CHECK rules for the profile entries below. They repeat the Zod limits in
+// `entry-fields.ts`; the database is the last line of defence, not the first.
+const requiredLine = (column: AnyPgColumn, max: number) =>
+  sql`char_length(${column}) BETWEEN 1 AND ${sql.raw(String(max))} AND ${column} = btrim(${column})`;
+const optionalLine = (column: AnyPgColumn, max: number) =>
+  sql`${column} IS NULL OR (char_length(${column}) BETWEEN 1 AND ${sql.raw(String(max))} AND ${column} = btrim(${column}))`;
+const optionalText = (column: AnyPgColumn, max: number) =>
+  sql`${column} IS NULL OR (char_length(${column}) BETWEEN 1 AND ${sql.raw(String(max))} AND btrim(${column}) <> '')`;
+// A month is stored as its first day, between 1950 and 2100.
+const validMonth = (column: AnyPgColumn) =>
+  sql`${column} IS NULL OR (extract(day from ${column}) = 1 AND ${column} BETWEEN '1950-01-01' AND '2100-12-01')`;
+const monthRange = (start: AnyPgColumn, end: AnyPgColumn) =>
+  sql`${end} IS NULL OR ${start} IS NULL OR ${end} >= ${start}`;
+
+// Ownership for each entry table: removed together with the user. Every query is scoped by
+// `user_id`; lists sort ongoing entries first, then by start (see ADR 0008).
+
+export const candidateExperience = pgTable(
+  "candidate_experience",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    organisation: text("organisation").notNull(),
+    startMonth: date("start_month").notNull(),
+    // NULL means ongoing.
+    endMonth: date("end_month"),
+    description: text("description"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("candidate_experience_user_id_idx").on(table.userId),
+    check(
+      "candidate_experience_kind_allowed",
+      sql`${table.kind} IN ('job', 'internship', 'volunteer')`,
+    ),
+    check("candidate_experience_title_valid", requiredLine(table.title, 120)),
+    check("candidate_experience_organisation_valid", requiredLine(table.organisation, 120)),
+    check("candidate_experience_description_valid", optionalText(table.description, 1000)),
+    check("candidate_experience_start_month_valid", validMonth(table.startMonth)),
+    check("candidate_experience_end_month_valid", validMonth(table.endMonth)),
+    check("candidate_experience_month_range", monthRange(table.startMonth, table.endMonth)),
+  ],
+);
+
+export const candidateEducation = pgTable(
+  "candidate_education",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    institution: text("institution").notNull(),
+    qualification: text("qualification"),
+    fieldOfStudy: text("field_of_study"),
+    startMonth: date("start_month"),
+    // NULL means ongoing.
+    endMonth: date("end_month"),
+    description: text("description"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("candidate_education_user_id_idx").on(table.userId),
+    check("candidate_education_institution_valid", requiredLine(table.institution, 120)),
+    check("candidate_education_qualification_valid", optionalLine(table.qualification, 120)),
+    check("candidate_education_field_of_study_valid", optionalLine(table.fieldOfStudy, 120)),
+    check("candidate_education_description_valid", optionalText(table.description, 500)),
+    check("candidate_education_start_month_valid", validMonth(table.startMonth)),
+    check("candidate_education_end_month_valid", validMonth(table.endMonth)),
+    check("candidate_education_month_range", monthRange(table.startMonth, table.endMonth)),
+  ],
+);
+
+export const candidateProject = pgTable(
+  "candidate_project",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    // What the candidate did, kept apart from what the project is (ADR 0008).
+    contribution: text("contribution"),
+    description: text("description"),
+    // Stored and shown as a link; never fetched by the server.
+    url: text("url"),
+    startMonth: date("start_month"),
+    // NULL means ongoing.
+    endMonth: date("end_month"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("candidate_project_user_id_idx").on(table.userId),
+    check("candidate_project_name_valid", requiredLine(table.name, 120)),
+    check("candidate_project_contribution_valid", optionalText(table.contribution, 500)),
+    check("candidate_project_description_valid", optionalText(table.description, 1000)),
+    check(
+      "candidate_project_url_valid",
+      sql`${table.url} IS NULL OR (char_length(${table.url}) <= 2048 AND ${table.url} ~ '^https?://')`,
+    ),
+    check("candidate_project_start_month_valid", validMonth(table.startMonth)),
+    check("candidate_project_end_month_valid", validMonth(table.endMonth)),
+    check("candidate_project_month_range", monthRange(table.startMonth, table.endMonth)),
   ],
 );

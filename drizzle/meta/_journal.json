@@ -99,6 +99,13 @@
       "when": 1793446448345,
       "tag": "0013_job_draft_unsupported_content",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1793735509616,
+      "tag": "0014_candidate_profile_entries",
+      "breakpoints": true
     }
   ]
 }

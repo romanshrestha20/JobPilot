@@ -2,12 +2,20 @@ import { Suspense } from "react";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { LoadingState } from "@/components/layout/loading-state";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
+  EducationSection,
+  ExperienceSection,
+  ProfileChecklist,
   ProfileForm,
+  ProjectsSection,
   SkillsSection,
   getMyProfile,
+  listMyEducation,
+  listMyExperience,
+  listMyProjects,
   listMySkills,
+  profileCompleteness,
   toFormValues,
 } from "@/features/candidate-profile";
 import { requireUser } from "@/features/identity/server";
@@ -28,14 +36,29 @@ export default function ProfilePage() {
 // Reads the session, so it streams in behind the Suspense boundary (Cache Components).
 async function ProfileContent() {
   const user = await requireUser();
-  const [profile, skills] = await Promise.all([getMyProfile(user), listMySkills(user)]);
+  const [profile, skills, experience, projects, education] = await Promise.all([
+    getMyProfile(user),
+    listMySkills(user),
+    listMyExperience(user),
+    listMyProjects(user),
+    listMyEducation(user),
+  ]);
+  const completeness = profileCompleteness({ profile, skills, experience, projects, education });
   return (
     <div className="flex flex-col gap-6">
-      <Card>
+      <ProfileChecklist completeness={completeness} />
+      <Card id="about" role="region" aria-labelledby="about-heading" className="scroll-mt-4">
+        <CardHeader>
+          <CardTitle id="about-heading">About you</CardTitle>
+          <CardDescription>Your headline, summary and work preferences.</CardDescription>
+        </CardHeader>
         <CardContent>
           <ProfileForm initialValues={toFormValues(profile)} />
         </CardContent>
       </Card>
+      <ExperienceSection entries={experience} />
+      <ProjectsSection entries={projects} />
+      <EducationSection entries={education} />
       <SkillsSection skills={skills} />
     </div>
   );

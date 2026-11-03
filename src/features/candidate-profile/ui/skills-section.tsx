@@ -10,7 +10,7 @@ export function SkillsSection({ skills }: { skills: CandidateSkillDto[] }) {
   const atLimit = skills.length >= SKILL_LIMITS.maxSkills;
 
   return (
-    <Card role="region" aria-labelledby={SKILLS_HEADING_ID}>
+    <Card id="skills" role="region" aria-labelledby={SKILLS_HEADING_ID} className="scroll-mt-4">
       <CardHeader>
         <CardTitle id={SKILLS_HEADING_ID} tabIndex={-1} className="outline-none">
           Skills

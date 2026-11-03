@@ -7,20 +7,20 @@ actually run. If this file and the code disagree, the code is right. Architectur
 
 ## Done
 
-| Area                 | What exists                                                                                                                                                                                                                             | Where                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                          | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`          |
-| Candidate profile    | Headline, summary, location, years, languages, work modes; skills (name, level, years, evidence; at most 50)                                                                                                                            | `src/features/candidate-profile`, `0002`, `0006`              |
-| Job intake           | Create, list (pagination, status, follow-up-due and text filters), detail, edit, delete; six statuses                                                                                                                                   | `src/features/job-intake`, `0003` to `0005`, `0007`           |
-| Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                  | `src/features/job-intake/tracking`, `0011`                    |
-| AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                      | `src/lib/ai`                                                  |
-| Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                  | `src/features/job-analysis`, `src/worker`, `0008`, `0009`     |
-| Match                | `match-v1` score computed on read, breakdown and skill states in the job page; never stored, never reaches a model                                                                                                                      | `src/features/job-matching`, `src/features/job-analysis`      |
-| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                 | `src/features/job-drafts`, `0012`, `0013` (not applied)       |
-| Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                  | `scripts/`, `src/lib/eval`, `src/features/*/eval`             |
-| UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                      | `src/components`, `docs/DESIGN.md`                            |
-| Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment) | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health` |
-| CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                      | `.github/workflows/ci.yml`                                    |
+| Area                 | What exists                                                                                                                                                                                                                                    | Where                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                 | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                   |
+| Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md)) | `src/features/candidate-profile`, `0002`, `0006`, `0014` (not applied) |
+| Job intake           | Create, list (pagination, status, follow-up-due and text filters), detail, edit, delete; six statuses                                                                                                                                          | `src/features/job-intake`, `0003` to `0005`, `0007`                    |
+| Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                         | `src/features/job-intake/tracking`, `0011`                             |
+| AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                           |
+| Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`              |
+| Match                | `match-v1` score computed on read, breakdown and skill states in the job page; never stored, never reaches a model                                                                                                                             | `src/features/job-matching`, `src/features/job-analysis`               |
+| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                        | `src/features/job-drafts`, `0012`, `0013` (not applied)                |
+| Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                         | `scripts/`, `src/lib/eval`, `src/features/*/eval`                      |
+| UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                             | `src/components`, `docs/DESIGN.md`                                     |
+| Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment)        | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health`          |
+| CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                             | `.github/workflows/ci.yml`                                             |
 
 Last full runs (2026-10-29): `pnpm test` 1177 of 1179 passed (two worker preflight timeouts under heavy
 load; pass with a longer timeout); `pnpm test:integration` 16 files, 235 tests passed; lint and typecheck
@@ -55,6 +55,14 @@ Google OAuth addition (2026-10-30): focused environment and Better Auth configur
 tests); focused lint and typecheck passed. The complete Google redirect/callback exchange is not run in CI
 or locally without a real Google Cloud OAuth client and matching callback URI.
 
+Structured profile, ADR 0008 (2026-11-03): `pnpm lint` and `pnpm typecheck` clean; `pnpm test` 94 files,
+1367 tests passed; `pnpm test:integration` 17 files, 244 tests passed (migrations `0013` and `0014` applied
+to the guarded `jobpilot_test` database only, as the harness does); `pnpm test:e2e` for the profile,
+profile-entries, skills and navigation specs 47 of 47 passed. The full e2e suite ran three times with
+the machine under heavy load from other projects (load average 27 to 38): 121, 129 and 129 of 132
+passed, every failure a job save that took over 5 s (see Known issues); the four affected specs
+then passed 55 of 55 with one worker. Migration `0014` is generated and **not applied**.
+
 ## In progress
 
 Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to `main` as of 2026-11-01:
@@ -80,6 +88,10 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
   carries an uncommitted `next dev -p 3002` in `package.json`; it is not committed because `.env`,
   `.env.example`, CI and the auth origin tests all use 3001, and auth POSTs from another port fail
   with 403. Run on 3001, or change all of them together.
+- **Load-sensitive e2e (2026-11-03):** with the machine under heavy load, saving a new job can take
+  longer than the 5 s `toHaveURL` wait in `e2e/jobs.spec.ts`, `drafts.spec.ts` and `analysis.spec.ts`
+  (the page still shows "Saving…"); 2 to 11 tests failed per full run. The same specs on `ab49b73` (before
+  ADR 0008) failed the same way under the same load, and all pass with `--workers=1`. Not investigated.
 - **Flaky e2e:** `e2e/jobs.spec.ts:660` "application status works by keyboard alone" failed once in a full run and passed 3 of 3 alone. Cause not found.
 - **Load-sensitive unit tests:** `src/worker/preflight.test.ts` (and once `src/test/repository-guard.test.ts`) time out at 5 s when the machine is busy.
 - **Next.js:** the working tree pins 16.4.3 (installed and used for the image build); 16.4.0 reported a vulnerability notice. Whether the notice is gone and whether the e2e start-up flake went with it is not re-verified (e2e not run on this tree).
@@ -98,25 +110,23 @@ The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`
 feature: inspect, write requirements, implement, test, update docs, commit. No migration is applied, no
 branch merged and nothing deployed without approval.
 
-1. **Structured profile:** [ADR 0008](decisions/0008-structured-candidate-profile.md): experience,
-   education and projects, the completeness checklist, the sectioned profile editor.
-2. **Profile integration:** ADR 0008 phase 1b: experience and project facts in drafts, grounding that
+1. **Profile integration:** ADR 0008 phase 1b: experience and project facts in drafts, grounding that
    accepts them, a draft holdout before shipping.
-3. **Job management:** application deadlines, duplicate detection, organising by company, location and
+2. **Job management:** application deadlines, duplicate detection, organising by company, location and
    category.
-4. **Job analysis:** required versus preferred qualifications, education and experience requirements,
+3. **Job analysis:** required versus preferred qualifications, education and experience requirements,
    responsibilities and keywords, a plain explanation of what the employer expects; skill aliases
    (`postgres` and `postgresql` are different keys today); a real-model run on the extraction holdout.
-5. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
+4. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
    from missing skills, both computed in code.
-6. **Drafting:** thin (skills-only) profiles and the open grounding issues in Known issues; apply
-   migration `0013` (approval needed) and score the human audit of 40 drafts from
+5. **Drafting:** thin (skills-only) profiles and the open grounding issues in Known issues; apply
+   migrations `0013` and `0014` (approval needed) and score the human audit of 40 drafts from
    `eval-results/2026-11-01-holdout3/review.json`.
-7. **Tracking:** interview and outcome records; whether to change the status list (a migration and a
+6. **Tracking:** interview and outcome records; whether to change the status list (a migration and a
    decision).
-8. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky
+7. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky
    e2e and `format:check` issues above.
-9. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the
+8. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the
    `ollama` sidecar and a job through the containerised worker; worker recovery after a database
    outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter
    (needs approval).

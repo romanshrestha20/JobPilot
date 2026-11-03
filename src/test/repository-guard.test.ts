@@ -19,6 +19,9 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const REPOSITORY_MODULES = [
   "features/candidate-profile/reader.ts",
   "features/candidate-profile/repository.ts",
+  "features/candidate-profile/education/repository.ts",
+  "features/candidate-profile/experience/repository.ts",
+  "features/candidate-profile/projects/repository.ts",
   "features/candidate-profile/skills/repository.ts",
   "features/job-analysis/repository.ts",
   "features/job-drafts/repository.ts",
@@ -34,6 +37,12 @@ const LOAD: Record<string, () => Promise<Record<string, unknown>>> = {
   "features/job-drafts/repository.ts": () => import("@/features/job-drafts/repository"),
   "features/candidate-profile/repository.ts": () =>
     import("@/features/candidate-profile/repository"),
+  "features/candidate-profile/education/repository.ts": () =>
+    import("@/features/candidate-profile/education/repository"),
+  "features/candidate-profile/experience/repository.ts": () =>
+    import("@/features/candidate-profile/experience/repository"),
+  "features/candidate-profile/projects/repository.ts": () =>
+    import("@/features/candidate-profile/projects/repository"),
   "features/candidate-profile/skills/repository.ts": () =>
     import("@/features/candidate-profile/skills/repository"),
   "features/job-analysis/repository.ts": () => import("@/features/job-analysis/repository"),
