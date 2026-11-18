@@ -1,6 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { candidateProfile, candidateSkill } from "@/features/candidate-profile/schema";
+import {
+  candidateEducation,
+  candidateExperience,
+  candidateExperienceSkill,
+  candidateProfile,
+  candidateProject,
+  candidateSkill,
+} from "@/features/candidate-profile/schema";
 import { jobAnalysis } from "@/features/job-analysis/schema";
 import { jobDraft } from "@/features/job-drafts/schema";
 import { jobPosting } from "@/features/job-intake/schema";
@@ -212,6 +219,57 @@ export async function seedDraftProfile(email: string, extras: { location: string
         evidence: "Designed PostgreSQL schemas and tuned slow queries.",
       },
     ]);
+  } finally {
+    await close();
+  }
+}
+
+/**
+ * Adds an internship (linked to the user's TypeScript skill), a project and an education entry,
+ * straight in the guarded test database. The project's description and link and the education are
+ * marked with `canary`: they must never reach a model.
+ */
+export async function seedDraftEntries(email: string, canary: string) {
+  const { db, close } = await connectTestDatabase();
+  try {
+    const [owner] = await db
+      .select({ id: userTable.id })
+      .from(userTable)
+      .where(eq(userTable.email, email));
+    if (!owner) throw new Error("seedDraftEntries: test user not found");
+    const [typescript] = await db
+      .select({ id: candidateSkill.id })
+      .from(candidateSkill)
+      .where(eq(candidateSkill.userId, owner.id));
+    const [role] = await db
+      .insert(candidateExperience)
+      .values({
+        userId: owner.id,
+        kind: "internship",
+        title: "Developer intern",
+        organisation: "Brightwave Oy",
+        startMonth: "2023-05-01",
+        endMonth: "2023-08-01",
+        description: "Wrote the export job for the booking site.",
+      })
+      .returning({ id: candidateExperience.id });
+    if (typescript) {
+      await db
+        .insert(candidateExperienceSkill)
+        .values({ experienceId: role.id, skillId: typescript.id, userId: owner.id });
+    }
+    await db.insert(candidateProject).values({
+      userId: owner.id,
+      name: "Route planner",
+      contribution: "Wrote the routing service.",
+      description: `Project description ${canary}`,
+      url: `https://example.com/${canary}`,
+    });
+    await db.insert(candidateEducation).values({
+      userId: owner.id,
+      institution: `School ${canary}`,
+      description: `Education ${canary}`,
+    });
   } finally {
     await close();
   }

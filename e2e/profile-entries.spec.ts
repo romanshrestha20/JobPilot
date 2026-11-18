@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
-import { signInViaApi as signIn } from "./support";
+import { addSkill, signInViaApi as signIn } from "./support";
 
 const section = (page: Page, name: "Experience" | "Projects" | "Education") =>
   page.getByRole("region", { name, exact: true });
@@ -201,6 +201,34 @@ test.describe("profile entries", () => {
         .getByRole("list", { name: "Your education" })
         .getByRole("heading", { name: "Aalto University" }),
     ).toBeVisible();
+  });
+
+  test("links the candidate's own skills to a project and keeps them on edit", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    await addSkill(registeredUser.email, "TypeScript");
+    await addSkill(registeredUser.email, "PostgreSQL");
+    await signIn(page, registeredUser, origin);
+    await page.goto("/profile");
+
+    const form = await openAdd(page, "Projects", "Add project");
+    const picker = form.getByRole("group", { name: "Skills you used (optional)" });
+    await picker.getByLabel("TypeScript").check();
+    await form.getByLabel("Project name").fill("Route planner");
+    await submit(page, form.getByRole("button", { name: "Save" }));
+
+    const list = page.getByRole("list", { name: "Your projects" });
+    await expect(list).toContainText("Skills used: TypeScript");
+    await expect(list).not.toContainText("PostgreSQL");
+
+    await page.getByRole("button", { name: "Edit Route planner" }).click();
+    const edit = page.getByRole("form", { name: "Edit Route planner" });
+    await expect(edit.getByLabel("TypeScript")).toBeChecked();
+    await edit.getByLabel("PostgreSQL").check();
+    await submit(page, edit.getByRole("button", { name: "Save" }));
+    await expect(list).toContainText("Skills used: PostgreSQL, TypeScript");
   });
 
   test("the checklist links to the section that completes an item", async ({

@@ -12,7 +12,12 @@ import { experienceInputSchema } from "./experience/validation";
 import { createProjectRepository, toProjectDto } from "./projects/repository";
 import { projectInputSchema } from "./projects/validation";
 import { createCandidateDraftReader } from "./reader";
-import { candidateEducation, candidateExperience, candidateProject } from "./schema";
+import {
+  candidateEducation,
+  candidateExperience,
+  candidateExperienceSkill,
+  candidateProject,
+} from "./schema";
 import { createProfileRepository } from "./repository";
 import { createSkillRepository } from "./skills/repository";
 import { toSkillWrite } from "./skills/validation";
@@ -250,8 +255,64 @@ describe("database constraints (the last line of defence)", () => {
   });
 });
 
-describe("privacy: drafts cannot see entries (ADR 0008, phase 1)", () => {
-  it("returns the same DraftProfile with and without experience, education and projects", async () => {
+describe("skill links (real PostgreSQL)", () => {
+  async function addSkill(user: { id: string }, name: string) {
+    const created = await createSkillRepository(db).create(
+      user.id,
+      toSkillWrite({ name, level: null, yearsOfExperience: null, evidence: null }),
+    );
+    if (!created.ok) throw new Error("setup failed");
+    return created.skill.id;
+  }
+
+  it("links only the owner's skills, replaces links on edit and lists them by name", async () => {
+    const user = await newUser("links-owner");
+    const ts = await addSkill(user, "TypeScript");
+    const go = await addSkill(user, "Go");
+    const foreign = await addSkill(bob, `Bob only ${Date.now()}`);
+
+    const added = await svc.projects.add(
+      user,
+      project("Route planner", { skillIds: [ts, foreign, go].join(",") }),
+    );
+    if (!added.ok) throw new Error("setup failed");
+    // Bob's skill id is dropped silently: nothing tells the caller it exists.
+    expect(added.entry.skills.map((s) => s.name)).toEqual(["Go", "TypeScript"]);
+
+    const edited = await svc.projects.update(
+      user,
+      added.entry.id,
+      project("Route planner", { skillIds: go }),
+    );
+    expect(edited.ok && edited.entry.skills).toEqual([{ id: go, name: "Go" }]);
+    const listed = await svc.projects.list(user);
+    expect(listed[0].skills).toEqual([{ id: go, name: "Go" }]);
+  });
+
+  it("removes a link with its skill, and the database refuses a link across users", async () => {
+    const user = await newUser("links-cascade");
+    const docker = await addSkill(user, "Docker");
+    const added = await svc.experience.add(user, { ...job("Ops", "2022-01"), skillIds: docker });
+    if (!added.ok) throw new Error("setup failed");
+    expect(added.entry.skills).toHaveLength(1);
+
+    const foreign = await addSkill(bob, `Bob link ${Date.now()}`);
+    await expect(
+      db.insert(candidateExperienceSkill).values({
+        experienceId: added.entry.id,
+        skillId: foreign,
+        userId: user.id,
+      }),
+    ).rejects.toThrow();
+
+    await createSkillRepository(db).delete(user.id, docker);
+    const [entry] = await svc.experience.list(user);
+    expect(entry.skills).toEqual([]);
+  });
+});
+
+describe("privacy: what drafts can read (ADR 0008 phase 1b)", () => {
+  it("reads roles and project contributions, never a project's description or link, or education", async () => {
     const user = await newUser("entries-draft");
     await createProfileRepository(db).upsertForUser(user.id, {
       headline: "Developer",
@@ -261,23 +322,55 @@ describe("privacy: drafts cannot see entries (ADR 0008, phase 1)", () => {
       languages: ["English"],
       workModes: ["remote"],
     });
-    await createSkillRepository(db).create(
+    const skills = createSkillRepository(db);
+    const go = await skills.create(
       user.id,
       toSkillWrite({ name: "Go", level: null, yearsOfExperience: null, evidence: "A CLI" }),
     );
-    const reader = createCandidateDraftReader(db);
-    const before = JSON.stringify(await reader.read(user.id));
+    if (!go.ok) throw new Error("setup failed");
 
     await svc.experience.add(user, {
-      ...job("Marker role", "2024-01"),
-      description: "ENTRY-MARKER",
+      ...job("Intern", "2024-01", "2024-06"),
+      kind: "internship",
+      description: "Wrote the export job.",
+      skillIds: go.skill.id,
     });
-    await svc.education.add(user, { ...school("Marker school"), description: "ENTRY-MARKER" });
-    await svc.projects.add(user, project("Marker project", { contribution: "ENTRY-MARKER" }));
-    const after = JSON.stringify(await reader.read(user.id));
+    await svc.education.add(user, {
+      ...school("EDUCATION-CANARY school"),
+      description: "EDUCATION-CANARY",
+    });
+    await svc.projects.add(
+      user,
+      project("Route planner", {
+        contribution: "Wrote the routing service.",
+        description: "DESCRIPTION-CANARY",
+        url: "https://example.com/URL-CANARY",
+      }),
+    );
+    // Another user's entries never appear.
+    await svc.projects.add(bob, project("BOB-CANARY project", { contribution: "BOB-CANARY" }));
 
-    expect(after).toBe(before);
-    expect(after).not.toContain("MARKER");
-    expect(after).not.toContain("Marker");
+    const read = await createCandidateDraftReader(db).read(user.id);
+    expect(read.experience).toEqual([
+      {
+        kind: "internship",
+        title: "Intern",
+        organisation: "Acme Oy",
+        startMonth: "2024-01",
+        endMonth: "2024-06",
+        description: "Wrote the export job.",
+        skills: ["Go"],
+      },
+    ]);
+    expect(read.projects).toEqual([
+      {
+        name: "Route planner",
+        startMonth: null,
+        endMonth: null,
+        contribution: "Wrote the routing service.",
+        skills: [],
+      },
+    ]);
+    expect(JSON.stringify(read)).not.toMatch(/CANARY|Helsinki|remote/);
   });
 });

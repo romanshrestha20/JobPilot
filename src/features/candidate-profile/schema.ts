@@ -3,9 +3,11 @@ import {
   type AnyPgColumn,
   check,
   date,
+  foreignKey,
   index,
   integer,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -68,6 +70,8 @@ export const candidateSkill = pgTable(
   },
   (table) => [
     unique("candidate_skill_user_id_skill_key_unique").on(table.userId, table.skillKey),
+    // Target of the skill links' composite foreign keys (a link cannot cross users).
+    unique("candidate_skill_id_user_id_unique").on(table.id, table.userId),
     check(
       "candidate_skill_skill_key_valid",
       sql`char_length(${table.skillKey}) BETWEEN 1 AND 80 AND ${table.skillKey} = btrim(${table.skillKey})`,
@@ -127,6 +131,7 @@ export const candidateExperience = pgTable(
   },
   (table) => [
     index("candidate_experience_user_id_idx").on(table.userId),
+    unique("candidate_experience_id_user_id_unique").on(table.id, table.userId),
     check(
       "candidate_experience_kind_allowed",
       sql`${table.kind} IN ('job', 'internship', 'volunteer')`,
@@ -190,6 +195,7 @@ export const candidateProject = pgTable(
   },
   (table) => [
     index("candidate_project_user_id_idx").on(table.userId),
+    unique("candidate_project_id_user_id_unique").on(table.id, table.userId),
     check("candidate_project_name_valid", requiredLine(table.name, 120)),
     check("candidate_project_contribution_valid", optionalText(table.contribution, 500)),
     check("candidate_project_description_valid", optionalText(table.description, 1000)),
@@ -200,5 +206,59 @@ export const candidateProject = pgTable(
     check("candidate_project_start_month_valid", validMonth(table.startMonth)),
     check("candidate_project_end_month_valid", validMonth(table.endMonth)),
     check("candidate_project_month_range", monthRange(table.startMonth, table.endMonth)),
+  ],
+);
+
+// Skill links: "I used this skill in this role / project" (ADR 0008, phase 1b). Both foreign keys
+// include `user_id`, so a link can only join an entry and a skill of the same user. Removing the
+// entry, the skill or the user removes the link.
+
+export const candidateExperienceSkill = pgTable(
+  "candidate_experience_skill",
+  {
+    experienceId: uuid("experience_id").notNull(),
+    skillId: uuid("skill_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.experienceId, table.skillId] }),
+    foreignKey({
+      name: "candidate_experience_skill_entry_fk",
+      columns: [table.experienceId, table.userId],
+      foreignColumns: [candidateExperience.id, candidateExperience.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "candidate_experience_skill_skill_fk",
+      columns: [table.skillId, table.userId],
+      foreignColumns: [candidateSkill.id, candidateSkill.userId],
+    }).onDelete("cascade"),
+    index("candidate_experience_skill_skill_idx").on(table.skillId),
+  ],
+);
+
+export const candidateProjectSkill = pgTable(
+  "candidate_project_skill",
+  {
+    projectId: uuid("project_id").notNull(),
+    skillId: uuid("skill_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.skillId] }),
+    foreignKey({
+      name: "candidate_project_skill_entry_fk",
+      columns: [table.projectId, table.userId],
+      foreignColumns: [candidateProject.id, candidateProject.userId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "candidate_project_skill_skill_fk",
+      columns: [table.skillId, table.userId],
+      foreignColumns: [candidateSkill.id, candidateSkill.userId],
+    }).onDelete("cascade"),
+    index("candidate_project_skill_skill_idx").on(table.skillId),
   ],
 );

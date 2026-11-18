@@ -2,6 +2,8 @@ import { z } from "zod";
 import {
   END_BEFORE_START,
   endsBeforeStart,
+  type LinkedSkill,
+  linkedSkillIds,
   optionalMonth,
   optionalText,
   requiredLine,
@@ -37,6 +39,7 @@ export const experienceInputSchema = z
     startMonth: requiredMonth,
     endMonth: optionalMonth,
     description: optionalText(EXPERIENCE_LIMITS.descriptionMax, { multiline: true }),
+    skillIds: linkedSkillIds,
   })
   .refine((value) => !endsBeforeStart(value), END_BEFORE_START);
 
@@ -51,5 +54,7 @@ export type CandidateExperienceDto = {
   startMonth: string;
   endMonth: string | null;
   description: string | null;
+  /** The candidate's own skills they used in this role. */
+  skills: LinkedSkill[];
   updatedAt: Date;
 };

@@ -40,20 +40,23 @@ Create a **Web application** OAuth client in Google Cloud, then register the exa
 the credentials stay server-only and must never use a `NEXT_PUBLIC_` name. JobPilot keeps Google sign-in
 disabled unless both are present. No migration, Google API scope, or refresh token is required.
 
-Commands (tests, lint, type checks, migrations, evaluation): the table in [`CLAUDE.md`](CLAUDE.md).
+Commands (tests, lint, type checks, migrations, evaluation): the table in [`AGENTS.md`](AGENTS.md).
 Test suites and the test database: [`docs/testing.md`](docs/testing.md).
 
 ## Documentation
 
-| Document                                             | Contents                                                      |
-| ---------------------------------------------------- | ------------------------------------------------------------- |
-| [`CLAUDE.md`](CLAUDE.md)                             | Rules, commands and module map for contributors and AI agents |
-| [`docs/architecture.md`](docs/architecture.md)       | Modules, allowed imports, data flows, shared code             |
-| [`docs/conventions.md`](docs/conventions.md)         | How actions, repositories, errors and tests are written       |
-| [`docs/progress.md`](docs/progress.md)               | Done, in progress, known issues, next                         |
-| [`docs/roadmap.md`](docs/roadmap.md)                 | Product plan, phases P0–P3, current phase                     |
-| [`docs/ai-architecture.md`](docs/ai-architecture.md) | AI gateway, extraction, scoring, drafts, evaluation           |
-| [`docs/security.md`](docs/security.md)               | Security and privacy model and its limits                     |
-| [`docs/testing.md`](docs/testing.md)                 | Test suites, test database safety, CI                         |
-| [`docs/DESIGN.md`](docs/DESIGN.md)                   | Design system and UI rules                                    |
-| [`docs/decisions/`](docs/decisions/)                 | Architecture decision records                                 |
+| Document                                             | Contents                                                       |
+| ---------------------------------------------------- | -------------------------------------------------------------- |
+| [`AGENTS.md`](AGENTS.md)                             | Rules, commands and module map for contributors and AI agents  |
+| [`CLAUDE.md`](CLAUDE.md)                             | Claude Code notes on top of `AGENTS.md`                        |
+| [`docs/architecture.md`](docs/architecture.md)       | Modules, allowed imports, data flows, shared code              |
+| [`docs/conventions.md`](docs/conventions.md)         | How actions, repositories, errors and tests are written        |
+| [`docs/progress.md`](docs/progress.md)               | Done, in progress, known issues, next                          |
+| [`docs/roadmap.md`](docs/roadmap.md)                 | Product plan, phases P0–P3, current phase                      |
+| [`docs/ai-architecture.md`](docs/ai-architecture.md) | AI gateway, extraction, scoring, drafts                        |
+| [`docs/ai-eval.md`](docs/ai-eval.md)                 | Evaluation harness, criteria and real-model results            |
+| [`docs/deployment.md`](docs/deployment.md)           | Production image, Compose stack, what was and was not verified |
+| [`docs/security.md`](docs/security.md)               | Security and privacy model and its limits                      |
+| [`docs/testing.md`](docs/testing.md)                 | Test suites, test database safety, CI                          |
+| [`docs/DESIGN.md`](docs/DESIGN.md)                   | Design system and UI rules                                     |
+| [`docs/decisions/`](docs/decisions/)                 | Architecture decision records                                  |

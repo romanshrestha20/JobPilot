@@ -5,6 +5,7 @@ import {
   addSkill,
   createAccount,
   newTestUser,
+  seedDraftEntries,
   seedDraftProfile,
   seedFailedDraft,
   signInViaApi,
@@ -127,6 +128,34 @@ test.describe("job drafts", () => {
     ]) {
       expect(body, forbidden).not.toContain(forbidden);
     }
+  });
+
+  test("uses roles and project contributions, never a project's description, link or education", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    const canary = `entry-canary-${randomBytes(4).toString("hex")}`;
+    // Entries are seeded before the job, so the first draft is written from them.
+    const tag = `ref${randomBytes(4).toString("hex")}`;
+    await seedDraftProfile(registeredUser.email, { location: `Home-city-${tag}`, tag });
+    await seedDraftEntries(registeredUser.email, canary);
+    await signInViaApi(page, registeredUser, origin);
+    await newAnalysedJob(page, tag);
+
+    const panel = drafts(page);
+    await panel.getByRole("button", { name: "Tailor my CV text" }).click();
+    const text = panel.getByLabel("CV tailoring text");
+    await expect(text).toHaveValue(/Professional summary/, { timeout: 60_000 });
+
+    const [body] = await requestsFor(page, tag);
+    expect(body).toContain("Internship: Developer intern at Brightwave Oy");
+    expect(body).toContain("Skills used: TypeScript");
+    expect(body).toContain("Wrote the export job for the booking site.");
+    expect(body).toContain("Wrote the routing service.");
+    expect(body).not.toContain(canary);
+    // The stand-in restates evidence facts as bullets; role evidence counts as evidence.
+    await expect(text).toHaveValue(/Wrote the export job for the booking site\./);
   });
 
   test("writes a cover letter that greets the company and is signed [Your name]", async ({

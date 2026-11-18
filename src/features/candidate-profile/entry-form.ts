@@ -24,17 +24,22 @@ export function emptyEntryValues<Field extends string>(
 /**
  * Reads the named form fields only, so unexpected fields (including `userId` and `id`) are never
  * forwarded. Every entry field is a string the service's Zod schema parses as it is: an empty
- * optional field becomes `null` there, and a missing one is an empty string here.
+ * optional field becomes `null` there, and a missing one is an empty string here. A field in
+ * `multi` (checkboxes) is read in full and joined with commas.
  */
 export function readEntryForm<Field extends string>(
   formData: FormData,
   fields: readonly Field[],
+  multi: readonly Field[] = [],
 ): EntryFormValues<Field> {
+  const text = (value: FormDataEntryValue | null) => (typeof value === "string" ? value : "");
   return Object.fromEntries(
-    fields.map((field) => {
-      const value = formData.get(field);
-      return [field, typeof value === "string" ? value : ""];
-    }),
+    fields.map((field) => [
+      field,
+      multi.includes(field)
+        ? formData.getAll(field).map(text).filter(Boolean).join(",")
+        : text(formData.get(field)),
+    ]),
   ) as EntryFormValues<Field>;
 }
 

@@ -8,7 +8,11 @@ export const EXPERIENCE_FIELDS = [
   "startMonth",
   "endMonth",
   "description",
+  "skillIds",
 ] as const;
+
+/** Checkbox fields, read with every value. */
+export const EXPERIENCE_MULTI_FIELDS = ["skillIds"] as const;
 
 export type ExperienceField = (typeof EXPERIENCE_FIELDS)[number];
 export type ExperienceFormValues = EntryFormValues<ExperienceField>;
@@ -27,5 +31,6 @@ export function toExperienceFormValues(entry: CandidateExperienceDto): Experienc
     startMonth: entry.startMonth,
     endMonth: entry.endMonth ?? "",
     description: entry.description ?? "",
+    skillIds: entry.skills.map((skill) => skill.id).join(","),
   };
 }

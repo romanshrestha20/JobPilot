@@ -1,26 +1,27 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-11-03** (HEAD `821e290`). Update
+Derived from the code, migrations and test runs, last reconciled **2026-11-09** (HEAD `4e35315` plus the
+uncommitted phase 1b tree). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
 
 ## Done
 
-| Area                 | What exists                                                                                                                                                                                                                                    | Where                                                                  |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                 | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                   |
-| Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md)) | `src/features/candidate-profile`, `0002`, `0006`, `0014` (not applied) |
-| Job intake           | Create, list (pagination, status, follow-up-due and text filters), detail, edit, delete; six statuses                                                                                                                                          | `src/features/job-intake`, `0003` to `0005`, `0007`                    |
-| Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                         | `src/features/job-intake/tracking`, `0011`                             |
-| AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                           |
-| Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`              |
-| Match                | `match-v1` score computed on read, breakdown and skill states in the job page; never stored, never reaches a model                                                                                                                             | `src/features/job-matching`, `src/features/job-analysis`               |
-| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                        | `src/features/job-drafts`, `0012`, `0013` (not applied)                |
-| Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                         | `scripts/`, `src/lib/eval`, `src/features/*/eval`                      |
-| UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                             | `src/components`, `docs/DESIGN.md`                                     |
-| Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment)        | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health`          |
-| CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                             | `.github/workflows/ci.yml`                                             |
+| Area                 | What exists                                                                                                                                                                                                                                    | Where                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                 | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                         |
+| Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md)) | `src/features/candidate-profile`, `0002`, `0006`, `0014`, `0015` (see below) |
+| Job intake           | Create, list (pagination, status, follow-up-due and text filters), detail, edit, delete; six statuses                                                                                                                                          | `src/features/job-intake`, `0003` to `0005`, `0007`                          |
+| Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                         | `src/features/job-intake/tracking`, `0011`                                   |
+| AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                                 |
+| Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`                    |
+| Match                | `match-v1` score computed on read, breakdown and skill states in the job page; never stored, never reaches a model                                                                                                                             | `src/features/job-matching`, `src/features/job-analysis`                     |
+| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                        | `src/features/job-drafts`, `0012`, `0013`                                    |
+| Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                         | `scripts/`, `src/lib/eval`, `src/features/*/eval`                            |
+| UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                             | `src/components`, `docs/DESIGN.md`                                           |
+| Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment)        | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health`                |
+| CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                             | `.github/workflows/ci.yml`                                                   |
 
 Last full runs (2026-10-29): `pnpm test` 1177 of 1179 passed (two worker preflight timeouts under heavy
 load; pass with a longer timeout); `pnpm test:integration` 16 files, 235 tests passed; lint and typecheck
@@ -63,7 +64,28 @@ the machine under heavy load from other projects (load average 27 to 38): 121, 1
 passed, every failure a job save that took over 5 s (see Known issues); the four affected specs
 then passed 55 of 55 with one worker. Migration `0014` is generated and **not applied**.
 
+Profile integration, ADR 0008 phase 1b (2026-11-09, uncommitted working tree): `pnpm lint` and
+`pnpm typecheck` clean; `pnpm test` 95 files, 1413 tests passed; `pnpm test:integration` 17 files, 246
+tests passed; `pnpm test:e2e` for the drafts, profile-entries, profile, skills and navigation specs 59 of
+59 passed with one worker (the other e2e specs were not run on this tree); `drizzle-kit check` clean;
+`pnpm ai:eval --suite validator` 0 of 47 false acceptances, 3 of 21 false rejections. Holdout 5 with
+`qwen2.5:7b-instruct`: 8 of 9 computed criteria met (`docs/ai-eval.md`).
+
+**Migration state, read from the databases on 2026-11-09:** the development database `jobpilot` has
+`0000` to `0013`, and not `0014` or `0015`. The guarded `jobpilot_test` database has all of them (the
+test harness applies them). The current code needs `0014` and `0015` on any database it runs against.
+
 ## In progress
+
+**P0 step 1, Profile integration (ADR 0008 phase 1b): implemented and measured, not complete.**
+Uncommitted on `feat/drafting-auth-deploy`. Open before it can be called complete:
+
+- Human audit of 40 drafts not done. The AI read-through found statements that go past the facts, so "0
+  fabrications" is not met on a strict reading.
+- Letter structural defect rate 0.16 (target 0.10); 24 of 100 letters hold only the opener and languages.
+- A project with no contribution was named as personal work in one stored CV, in a sentence that does
+  not cite the project, so the rule does not check it. A fix changes grounding and needs a new holdout.
+- Migrations `0014` and `0015` not applied outside the test database (approval needed).
 
 Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to `main` as of 2026-11-01:
 
@@ -81,8 +103,7 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
   holdout 3) or cut a first paragraph after "With 2 years of professional experience," (3 skills-only
   letters); a level's reach ends at a verb, so "intermediate … and deploying … on Kubernetes" passes; a
   skill without evidence can be tied to another skill's work (GraphQL, 2 letters); one model call ran
-  32 min past the 180 s timeout on holdout 2 (cause unknown, not seen on holdout 3); `.env.example`
-  drafts with `LLM_MODEL=llama3.2`, which was never evaluated for drafts.
+  32 min past the 180 s timeout on holdout 2 (cause unknown, not seen on holdout 3).
 
 - **Dev port clash (local only):** another project on this machine listens on 3001. The working tree
   carries an uncommitted `next dev -p 3002` in `package.json`; it is not committed because `.env`,
@@ -95,9 +116,9 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
 - **Flaky e2e:** `e2e/jobs.spec.ts:660` "application status works by keyboard alone" failed once in a full run and passed 3 of 3 alone. Cause not found.
 - **Load-sensitive unit tests:** `src/worker/preflight.test.ts` (and once `src/test/repository-guard.test.ts`) time out at 5 s when the machine is busy.
 - **Next.js:** the working tree pins 16.4.3 (installed and used for the image build); 16.4.0 reported a vulnerability notice. Whether the notice is gone and whether the e2e start-up flake went with it is not re-verified (e2e not run on this tree).
-- **`pnpm format:check` fails** on `AGENTS.md`, `docs/ai-architecture.md`, `pnpm-workspace.yaml`, `tsconfig.json` and the generated `drizzle/meta/*_snapshot.json`. Not caused by this task and not reformatted, because several are uncommitted edits of someone else's; decide whether CI should ignore the snapshots.
+- **`pnpm format:check` fails** (2026-11-09) on `AGENTS.md`, `pnpm-workspace.yaml`, `tsconfig.json` and the generated `drizzle/meta/_journal.json` and `*_snapshot.json`. CI does not run it. Decide whether to ignore the generated files and reformat the rest.
 - **Drafts on holdout (qwen2.5:7b-instruct):** cover letters 100 of 100, CVs 91 of 100 (target 0.95; all 9 failures are the skills-only candidate, which has nothing a summary can be built from), schema 312 of 312 calls, 0 privacy violations, 0 escapes after the metric fix. Missed: p95 latency 67 s (target 60 s), and 23 of 100 letters have one paragraph (thin profiles). The human audit of 40 drafts is not scored; reading entries found non-neutral wording that grounding keeps ("honed my skills", "eager to contribute"). Details in `docs/ai-eval.md`.
-- **Draft model and `LLM_MODEL`:** drafts were tuned and measured on `qwen2.5:7b-instruct`; `llama3.2`, which the docs recommend for extraction, timed out on most draft runs. One `LLM_MODEL` serves both tasks; a separate draft model would be a new setting in `.env.example`, `env-schema.ts` and `factory.ts` (needs a decision).
+- **Draft model and `LLM_MODEL`:** drafts were tuned and measured on `qwen2.5:7b-instruct`; `llama3.2`, which the docs recommend for extraction, timed out on most draft runs. `LLM_DRAFT_MODEL` exists for this. `.env.example` leaves it commented out, and `.env` does not set it, so a local setup copied from the example drafts with `llama3.2` unless it is set; `.env.production.example` uses `qwen2.5:7b-instruct` for `LLM_MODEL`.
 - **`test-results/` is emptied by `pnpm test:e2e`** (Playwright's output folder), and the eval scripts may only write there. Copy eval reports elsewhere before running e2e; the 2026-10-31 holdout files were lost this way.
 - **Grounding false rejections:** 3 of 21 faithful corpus items (`f16`–`f18`) are rejected; the cost is a shorter draft, not a wrong one.
 - **Grounding gaps:** `e01`/`e04` are closed by `unsupported_name`. It does not see a lower-case name or a capitalised word the candidate's evidence also uses; its false-rejection rate on real model output is unmeasured (one rejection in the qwen run, not inspected).
@@ -110,8 +131,7 @@ The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`
 feature: inspect, write requirements, implement, test, update docs, commit. No migration is applied, no
 branch merged and nothing deployed without approval.
 
-1. **Profile integration:** ADR 0008 phase 1b: experience and project facts in drafts, grounding that
-   accepts them, a draft holdout before shipping.
+1. **Profile integration:** ADR 0008 phase 1b: built and measured, not complete (see "In progress").
 2. **Job management:** application deadlines, duplicate detection, organising by company, location and
    category.
 3. **Job analysis:** required versus preferred qualifications, education and experience requirements,
@@ -120,8 +140,8 @@ branch merged and nothing deployed without approval.
 4. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
    from missing skills, both computed in code.
 5. **Drafting:** thin (skills-only) profiles and the open grounding issues in Known issues; apply
-   migrations `0013` and `0014` (approval needed) and score the human audit of 40 drafts from
-   `eval-results/2026-11-01-holdout3/review.json`.
+   migrations `0014` and `0015` (approval needed) and score the human audit of 40 drafts from
+   `eval-results/2026-11-09-holdout5/review.json`.
 6. **Tracking:** interview and outcome records; whether to change the status list (a migration and a
    decision).
 7. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky

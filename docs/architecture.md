@@ -19,21 +19,21 @@ src/lib/            shared infrastructure (below)
 src/worker/         the worker process: wires queues to feature processors
 src/proxy.ts        optimistic redirect for signed-out visitors (not an authorization boundary)
 src/test/           test-database guard and integration helpers
-drizzle/            generated SQL migrations 0000 to 0012 (+ meta/)
+drizzle/            generated SQL migrations 0000 to 0015 (+ meta/; which are applied where: docs/progress.md)
 e2e/                Playwright specs and a fake Ollama
 scripts/            ai-eval.ts, ai-eval-drafts.ts, migrate.ts
 ```
 
 ## Modules
 
-| Module              | Layers it uses                                                                                                                                                                               | Tables                                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `identity`          | `server.ts` only (`requireUser()`)                                                                                                                                                           | none (Better Auth tables are in `src/lib/schema.ts`)                                                       |
-| `candidate-profile` | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project` |
-| `job-intake`        | flat, plus `tracking/` (notes, dates, history)                                                                                                                                               | `job_posting`, `application_note`, `application_event`                                                     |
-| `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                             |
-| `job-matching`      | `application/` (pure) and a composition root                                                                                                                                                 | none: the score is computed on read                                                                        |
-| `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                |
+| Module              | Layers it uses                                                                                                                                                                               | Tables                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity`          | `server.ts` only (`requireUser()`)                                                                                                                                                           | none (Better Auth tables are in `src/lib/schema.ts`)                                                                                                                |
+| `candidate-profile` | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project`, `candidate_experience_skill`, `candidate_project_skill` |
+| `job-intake`        | flat, plus `tracking/` (notes, dates, history)                                                                                                                                               | `job_posting`, `application_note`, `application_event`                                                                                                              |
+| `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                                                                                      |
+| `job-matching`      | `application/` (pure) and a composition root                                                                                                                                                 | none: the score is computed on read                                                                                                                                 |
+| `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                                                                         |
 
 Each module's `index.ts` is its public surface and its composition root (it imports `server-only` and
 binds the real database to the use cases). `reader.ts` (`candidate-profile`, `job-intake`) is a narrow
@@ -82,7 +82,7 @@ reads the profile and skills in-process, and runs `scoreMatch` (`match-v1`). Not
 check, one active run per job and kind, daily limit) -> queue `job-drafts.generate` with
 `{ draftId, userId }` -> worker -> `createDraftProcessor` (claim, refuse unless the gateway is verified
 local, reload job, requirements and profile as the owner, then `generateDraft`: build the allowlisted
-input, one draft call, grounding, and at most one correction call when grounding removed items) ->
+input, one draft call, grounding, and at most one correction call where it can change the result) ->
 `job_draft` row. Edits are stored apart from the generated text. The evaluation harness runs the same
 `generateDraft` ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)).
 
@@ -95,6 +95,7 @@ event are written in one transaction.
 | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `db.ts`, `schema.ts`                                                                   | the Drizzle client; Better Auth and `rate_limit` tables                 |
 | `db-error.ts`                                                                          | `guardRepository`: replaces database errors with a code-only error      |
+| `health-repository.ts`                                                                 | the `select 1` behind `GET /api/health`                                 |
 | `auth.ts`, `auth-config.ts`, `auth-error.ts`, `trusted-proxies.ts`, `safe-redirect.ts` | Better Auth setup and its pure helpers                                  |
 | `authz.ts`, `api-auth.ts`                                                              | framework-free owner helpers; `withUser` for route handlers             |
 | `env.ts` / `env-schema.ts`                                                             | validated environment (schema separate so tests and scripts can use it) |

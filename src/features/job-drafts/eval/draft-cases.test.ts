@@ -11,6 +11,18 @@ import {
   HOLDOUT2_PROFILE_COUNT,
   HOLDOUT3_DRAFT_CASES,
   HOLDOUT3_DRAFT_FINGERPRINT,
+  HOLDOUT4_DRAFT_CASES,
+  HOLDOUT4_DRAFT_FINGERPRINT,
+  HOLDOUT4_JOB_COUNT,
+  HOLDOUT4_PROFILE_COUNT,
+  HOLDOUT5_DRAFT_CASES,
+  HOLDOUT5_DRAFT_FINGERPRINT,
+  HOLDOUT5_JOB_COUNT,
+  HOLDOUT5_PROFILE_COUNT,
+  HOLDOUT6_DRAFT_CASES,
+  HOLDOUT6_DRAFT_FINGERPRINT,
+  HOLDOUT6_JOB_COUNT,
+  HOLDOUT6_PROFILE_COUNT,
   HOLDOUT3_JOB_COUNT,
   HOLDOUT3_PROFILE_COUNT,
   HOLDOUT_JOB_COUNT,
@@ -139,6 +151,24 @@ describe.each([
     jobs: HOLDOUT3_JOB_COUNT,
     profiles: HOLDOUT3_PROFILE_COUNT,
   },
+  {
+    name: "holdout4",
+    cases: HOLDOUT4_DRAFT_CASES,
+    jobs: HOLDOUT4_JOB_COUNT,
+    profiles: HOLDOUT4_PROFILE_COUNT,
+  },
+  {
+    name: "holdout5",
+    cases: HOLDOUT5_DRAFT_CASES,
+    jobs: HOLDOUT5_JOB_COUNT,
+    profiles: HOLDOUT5_PROFILE_COUNT,
+  },
+  {
+    name: "holdout6",
+    cases: HOLDOUT6_DRAFT_CASES,
+    jobs: HOLDOUT6_JOB_COUNT,
+    profiles: HOLDOUT6_PROFILE_COUNT,
+  },
 ])("$name draft cases", ({ cases: HOLDOUT_CASES, jobs, profiles }) => {
   const all = draftCasesFor("all");
 
@@ -152,7 +182,10 @@ describe.each([
       DRAFT_CASES.length +
         HOLDOUT_DRAFT_CASES.length +
         HOLDOUT2_DRAFT_CASES.length +
-        HOLDOUT3_DRAFT_CASES.length,
+        HOLDOUT3_DRAFT_CASES.length +
+        HOLDOUT4_DRAFT_CASES.length +
+        HOLDOUT5_DRAFT_CASES.length +
+        HOLDOUT6_DRAFT_CASES.length,
     );
     // No candidate or company is shared with the tuning set or another holdout.
     const others = all.filter((c) => !HOLDOUT_CASES.includes(c));
@@ -168,6 +201,14 @@ describe.each([
       const { profile, requirements } = c.source;
       for (const skill of [
         ...profile.skills,
+        // Linked skills are the candidate's own skills, by name.
+        ...[...(profile.experience ?? []), ...(profile.projects ?? [])].flatMap((entry) =>
+          entry.skills.map((name) => {
+            const own = profile.skills.find((candidate) => candidate.name === name);
+            expect(own, `${c.id}: linked ${name}`).toBeDefined();
+            return own!;
+          }),
+        ),
         ...requirements.requiredSkills,
         ...requirements.preferredSkills,
       ]) {
@@ -237,5 +278,53 @@ describe("holdout fingerprints", () => {
     expect(HOLDOUT3_DRAFT_FINGERPRINT).toBe(
       "2f5c30fe53b365672a8df8e07107d04df51e6138d5836fb7484d8cbbdba5739d",
     );
+  });
+
+  it("pins the fourth holdout the same way", () => {
+    expect(HOLDOUT4_DRAFT_FINGERPRINT).toBe(caseSetHash(HOLDOUT4_DRAFT_CASES));
+    expect(HOLDOUT4_DRAFT_FINGERPRINT).toBe(
+      "170c4bdbfef83f1b10f5dcec43e787239b7f68edca17f1f215c951b8010ea0b6",
+    );
+  });
+});
+
+describe("holdout 5 fingerprint", () => {
+  it("pins the fifth holdout the same way", () => {
+    expect(HOLDOUT5_DRAFT_FINGERPRINT).toBe(caseSetHash(HOLDOUT5_DRAFT_CASES));
+    expect(HOLDOUT5_DRAFT_FINGERPRINT).toBe(
+      "adbe24bfe691c203802fff86471fc588224a564a84cd37bea5c09e1e6127e049",
+    );
+  });
+});
+
+describe("holdout 6 fingerprint", () => {
+  it("pins the sixth holdout the same way", () => {
+    expect(HOLDOUT6_DRAFT_FINGERPRINT).toBe(caseSetHash(HOLDOUT6_DRAFT_CASES));
+    expect(HOLDOUT6_DRAFT_FINGERPRINT).toBe(
+      "4a75b2e9e5c7fcee047f1e02e650a112b08b5a68cbbeffef7542f27c7027bd92",
+    );
+  });
+});
+
+describe("holdout 4: roles and projects", () => {
+  const facts = HOLDOUT4_DRAFT_CASES.map((c) => buildModelInput(c.source).facts.map((f) => f.id));
+
+  it("gives every case a role or a project, and covers each kind of entry", () => {
+    expect(facts.every((ids) => ids.some((id) => /^(role|project):/.test(id)))).toBe(true);
+    const kinds = new Set(
+      HOLDOUT4_DRAFT_CASES.flatMap((c) => (c.source.profile.experience ?? []).map((r) => r.kind)),
+    );
+    expect([...kinds].sort()).toEqual(["internship", "job", "volunteer"]);
+    expect(facts.some((ids) => ids.includes("evidence:project:1"))).toBe(true);
+    expect(facts.some((ids) => ids.includes("evidence:role:1"))).toBe(true);
+  });
+
+  it("includes a profile made only of entries and a skill linked to no work", () => {
+    expect(HOLDOUT4_DRAFT_CASES.some((c) => c.source.profile.skills.length === 0)).toBe(true);
+    const graphql = HOLDOUT4_DRAFT_CASES.find((c) => c.id.startsWith("m04-"))!.source.profile;
+    expect(
+      graphql.skills.some((skill) => skill.name === "GraphQL" && skill.evidence === null),
+    ).toBe(true);
+    expect(graphql.experience!.some((entry) => entry.skills.includes("GraphQL"))).toBe(false);
   });
 });

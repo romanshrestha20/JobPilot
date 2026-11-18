@@ -68,6 +68,7 @@ export type Rejection =
   | "years_mismatch"
   | "unsupported_number"
   | "unsupported_name"
+  | "unlinked_skill"
   | "not_grounded";
 
 type Item = { text: string; cites: string[] };
@@ -401,11 +402,15 @@ const LEVEL_RANK: Record<string, number> = {
   basic: 0,
   beginner: 0,
   intermediate: 1,
+  // Not levels a candidate can pick, but they claim more than "beginner".
+  proficient: 1,
+  proficiency: 1,
+  skilled: 1,
   advanced: 2,
   expert: 3,
 };
 const LEVEL_WORD =
-  /(?<![\p{L}\p{N}])(?:basic|beginner|intermediate|advanced|expert)(?![\p{L}\p{N}])/giu;
+  /(?<![\p{L}\p{N}])(?:basic|beginner|intermediate|advanced|expert|proficient|proficiency|skilled)(?![\p{L}\p{N}])/giu;
 // Where a level word stops applying: the end of a sentence or a new clause about something else
 // ("advanced skills in Elasticsearch, and I wrote the indexing service in Java").
 const LEVEL_SCOPE_END =
@@ -527,18 +532,198 @@ function hasUnsupportedName(body: string, cited: string, ctx: GroundingContext):
   return false;
 }
 
+/** Ids of facts that describe a piece of the candidate's work, or the role or project it was in. */
+const isWorkEvidence = (id: string) => id.startsWith("evidence:");
+const isEntry = (id: string) => id.startsWith("role:") || id.startsWith("project:");
+
+/**
+ * The skills one fact ties to a piece of work: skills written in it; for a skill's own evidence
+ * (`evidence:N`) that skill; for a role's or project's evidence (`evidence:role:N`) the skills
+ * linked to that entry; for a role or project fact its linked skills. A `skill:` fact alone says
+ * the candidate has a skill, not that they used it in a piece of work, so it ties nothing.
+ */
+function skillsTiedBy(id: string, ctx: GroundingContext): string[] {
+  if (!isWorkEvidence(id) && !isEntry(id)) return [];
+  const keys = ctx.findSkillKeys(ctx.facts.get(id) ?? "");
+  const own = /^evidence:(\d+)$/.exec(id);
+  const skillText = own ? ctx.facts.get(`skill:${own[1]}`) : undefined;
+  if (skillText) keys.push(...ctx.findSkillKeys(skillText.split(",")[0]));
+  const entry = /^evidence:((?:role|project):\d+)$/.exec(id);
+  const entryText = entry ? ctx.facts.get(entry[1]) : undefined;
+  if (entryText) keys.push(...ctx.findSkillKeys(entryText));
+  return keys;
+}
+
+const contentStems = (text: string, exclude: Set<string>) =>
+  words(text)
+    .filter((word) => word.length >= 4 && !FILLER.has(word))
+    .map(stem)
+    .filter((word) => !exclude.has(word));
+
+// Where a statement about one thing ends: punctuation (a full stop only before a space, so
+// "Node.js" stays one word), a contrast word, or a new "I" subject ("I have TypeScript skills, and
+// I designed the schemas" says two things).
+const WORK_CLAUSE_BREAK =
+  /[;:!?,\n]|\.(?=\s|$)|(?<![\p{L}\p{N}])(?:but|however|although|though|yet|I)(?![\p{L}\p{N}])/giu;
+
+/**
+ * Whether the text attaches a skill to a piece of cited work that the candidate's facts do not
+ * tie it to. A clause attaches a skill to the work when it also uses that work's own words ("Built
+ * the booking API with GraphQL"); a clause that only states a skill ("I have skills in TypeScript")
+ * does not. The tie may come from a cited fact or from any of the candidate's evidence about the
+ * same work (their Angular evidence ties Angular to "the admin console" even when only the
+ * TypeScript evidence is cited). A clause that is only more skill names continues the clause
+ * before it, so a list after a comma ("in React, GraphQL and Node") stays attached.
+ */
+function attachesUntiedSkill(body: string, cites: string[], ctx: GroundingContext): boolean {
+  const skillWords = new Set([...ctx.candidateSkillKeys].flatMap((key) => words(key)).map(stem));
+  const evidenceIds = [...ctx.facts.keys()].filter(isWorkEvidence);
+  const stemsOf = new Map(
+    evidenceIds.map((id) => [id, new Set(contentStems(ctx.facts.get(id) ?? "", skillWords))]),
+  );
+  const citedWork = new Set(cites.filter(isWorkEvidence).flatMap((id) => [...stemsOf.get(id)!]));
+  const citedTies = new Set(cites.flatMap((id) => skillsTiedBy(id, ctx)));
+
+  const clauses: string[] = [];
+  for (const part of body.split(WORK_CLAUSE_BREAK)) {
+    const keys = ctx.findSkillKeys(part);
+    let rest = part.toLowerCase();
+    for (const key of keys) rest = rest.replaceAll(key, " ");
+    const onlySkills =
+      keys.length > 0 &&
+      words(rest).every((word) => LIST_WORDS.has(word) || word === "and" || word === "or");
+    if (onlySkills && clauses.length > 0) clauses[clauses.length - 1] += ` ${part}`;
+    else clauses.push(part);
+  }
+  return clauses.some((clause) => {
+    const stems = new Set(contentStems(clause, skillWords));
+    if (![...stems].some((word) => citedWork.has(word))) return false;
+    const tied = new Set(citedTies);
+    for (const id of evidenceIds) {
+      // Two shared words: one ("service") says nothing about whether it is the same work.
+      if ([...stemsOf.get(id)!].filter((word) => stems.has(word)).length >= 2) {
+        skillsTiedBy(id, ctx).forEach((key) => tied.add(key));
+      }
+    }
+    return ctx.findSkillKeys(clause).some((key) => !tied.has(key));
+  });
+}
+
+/** The cited ids plus the `role:N` / `project:N` fact of every cited `evidence:role:N` / `evidence:project:N`. */
+function withEntryFacts(cites: string[], ctx: GroundingContext): string[] {
+  const implied = cites
+    .map((id) => /^evidence:((?:role|project):\d+)$/.exec(id)?.[1])
+    .filter((id): id is string => id !== undefined && ctx.facts.has(id));
+  return [...new Set([...cites, ...implied])];
+}
+
+// Words that say what kind of engagement a role was. Next to a cited role they must come from a
+// cited fact, so an internship or a volunteer role is never written up as employment.
+const EMPLOYMENT_WORDS = new Set(
+  "job jobs employed employment employee hired staff position permanent full-time part-time fulltime parttime".split(
+    " ",
+  ),
+);
+
+function claimsUnstatedEmployment(body: string, cites: string[], cited: string): boolean {
+  if (!cites.some((id) => id.startsWith("role:"))) return false;
+  const hyphenated = body.toLowerCase().match(/\b(?:full|part)-time\b/gu) ?? [];
+  return [...words(body), ...hyphenated].some(
+    (word) => EMPLOYMENT_WORDS.has(word) && !cited.toLowerCase().includes(word),
+  );
+}
+
+// FILLER ignores these for the overlap score, but next to a named entry they claim authorship.
+const AUTHORSHIP_WORDS = new Set(
+  "build building built develop developing developed make made makes contribute contributing contribution contributed".split(
+    " ",
+  ),
+);
+
+// Saying when an entry was restates its months ("since January 2023"); it adds no work.
+const ENTRY_TIME_WORDS = new Set(
+  "since currently present former formerly previously during".split(" ").map(stem),
+);
+
+// The part of a `role:N` / `project:N` fact that names the entry: "Project: Route planner, from …"
+// gives "Route planner", "Job: Developer at Acme. Skills used: …" gives "Developer at Acme".
+const ENTRY_HEAD = /^[^:]+: (.+?)(?:, (?:from|until) \p{Lu}|\. Skills used:|$)/u;
+
+/** Whether the sentence names this entry: any word of a project's name, a role's whole title or organisation. */
+function namesEntry(id: string, body: string, ctx: GroundingContext): boolean {
+  const head = ENTRY_HEAD.exec(ctx.facts.get(id) ?? "")?.[1];
+  if (!head) return false;
+  if (id.startsWith("project:")) {
+    const inBody = new Set(contentStems(body, new Set()));
+    return contentStems(head, new Set()).some((word) => inBody.has(word));
+  }
+  const text = body.toLowerCase();
+  return head
+    .split(" at ")
+    .map((part) => part.trim().toLowerCase())
+    .some((part) => part.length > 0 && text.includes(part));
+}
+
+/**
+ * Whether the sentence says what the candidate did in a role or project without citing what they
+ * wrote about it. `project:N` and `role:N` only state that the entry exists; a project's
+ * `contribution` (`evidence:project:N`) and a role's description are the only source of personal
+ * work (ADR 0008). So a sentence naming such an entry may use only words of the facts that are not
+ * work evidence: another piece of work's evidence cannot stand in.
+ */
+function claimsWorkWithoutEvidence(body: string, cites: string[], ctx: GroundingContext): boolean {
+  const statedText = cites
+    .filter((id) => !isWorkEvidence(id))
+    .map((id) => ctx.facts.get(id) ?? "")
+    .join(" ");
+  const stated = new Set(contentStems(statedText, new Set()));
+  const statedWords = new Set(words(statedText));
+  const addsWords =
+    contentStems(body, ENTRY_TIME_WORDS).some((word) => !stated.has(word)) ||
+    words(body).some((word) => AUTHORSHIP_WORDS.has(word) && !statedWords.has(word));
+  if (!addsWords) return false;
+  // A project the sentence does not cite counts when its whole name is written ("create a club
+  // newsletter site"); the name rule misses it in lower case. Roles are left to that rule.
+  const text = body.toLowerCase();
+  return [...ctx.facts.keys()].filter(isEntry).some((id) => {
+    if (cites.includes(`evidence:${id}`)) return false;
+    if (cites.includes(id)) return namesEntry(id, body, ctx);
+    const head = ENTRY_HEAD.exec(ctx.facts.get(id) ?? "")?.[1];
+    return id.startsWith("project:") && head !== undefined && text.includes(head.toLowerCase());
+  });
+}
+
+const PAST_ROLE_WORDS =
+  /(?<![\p{L}\p{N}])(?:previous|former|past|prior)\s+(?:role|position|job|employer)(?![\p{L}\p{N}])/iu;
+
+/** "In my previous role at X" when the facts say the candidate is still there. */
+function callsCurrentRolePast(body: string, ctx: GroundingContext): boolean {
+  if (!PAST_ROLE_WORDS.test(body)) return false;
+  return [...ctx.facts.keys()].some(
+    (id) =>
+      id.startsWith("role:") &&
+      (ctx.facts.get(id) ?? "").includes("to present") &&
+      namesEntry(id, body, ctx),
+  );
+}
+
+// "With 1 year of professional experience." has no statement in it.
+const EXPERIENCE_FRAGMENT = /^with\s[^,]*\bexperience[.,!?]*$/iu;
+
 export function checkItem(
   item: Item,
   ctx: GroundingContext,
   options: { threshold: number; requireEvidence?: boolean },
 ): { ok: true } | { ok: false; reason: Rejection } {
   if (item.cites.length === 0) return { ok: false, reason: "no_cite" };
-  const citedTexts: string[] = [];
   for (const id of item.cites) {
-    const fact = ctx.facts.get(id);
-    if (fact === undefined) return { ok: false, reason: "unknown_cite" };
-    citedTexts.push(fact);
+    if (!ctx.facts.has(id)) return { ok: false, reason: "unknown_cite" };
   }
+  // A role's or project's evidence is about that entry, so citing it also brings in the entry's own
+  // fact: "Built the booking form during my internship at Lumen Health Clinics" may name the role
+  // its evidence belongs to without citing `role:N` separately.
+  const cites = withEntryFacts(item.cites, ctx);
+  const citedTexts = cites.map((id) => ctx.facts.get(id)!);
   if (options.requireEvidence && !item.cites.some((id) => id.startsWith("evidence:"))) {
     return { ok: false, reason: "no_evidence_cite" };
   }
@@ -556,6 +741,13 @@ export function checkItem(
     }
   }
 
+  // A skill named next to a piece of work must be tied to that work by the candidate (see
+  // `skillsTiedToWork`): "Built the booking API with GraphQL" needs GraphQL in the booking work's
+  // own facts, not just somewhere in the profile.
+  if (cites.some(isWorkEvidence) && attachesUntiedSkill(body, cites, ctx)) {
+    return { ok: false, reason: "unlinked_skill" };
+  }
+
   // Claims about responsibility, leadership, achievements, qualifications, seniority and
   // durations. Each one must be asserted (not denied or wished for) by a cited fact, which the
   // candidate wrote, and that fact must contain what the claim is about.
@@ -566,13 +758,22 @@ export function checkItem(
   if (hasVagueDuration(body) && !hasVagueDuration(cited)) {
     return { ok: false, reason: "unsupported_claim" };
   }
+  // Personal work in a named role or project needs that entry's own evidence.
+  if (claimsWorkWithoutEvidence(body, cites, ctx) || callsCurrentRolePast(body, ctx)) {
+    return { ok: false, reason: "unsupported_claim" };
+  }
+  if (EXPERIENCE_FRAGMENT.test(item.text.trim())) return { ok: false, reason: "not_grounded" };
+  // Employment wording next to a role that does not state it ("my job at" for an internship).
+  if (claimsUnstatedEmployment(body, cites, cited)) {
+    return { ok: false, reason: "unsupported_claim" };
+  }
   // A skill level above the one the candidate gave.
   if (overstatesLevel(body, ctx)) return { ok: false, reason: "unsupported_claim" };
 
   // Years: each "N years" must be stated by a cited fact in the right place. The `years` fact
   // supports total experience; a skill's own years support only a claim naming that skill in the
   // same clause; the candidate's own sentences (headline, summary, evidence) support what they say.
-  if (!yearsSupported(body, item.cites, ctx.facts)) {
+  if (!yearsSupported(body, cites, ctx.facts)) {
     return { ok: false, reason: "years_mismatch" };
   }
 
@@ -699,15 +900,26 @@ export function sameItem(a: string, b: string): boolean {
   return shared === Math.min(x.size, y.size) || shared / Math.max(x.size, y.size) >= 0.8;
 }
 
+/** A `role:N` / `project:N` fact as a statement: "IT assistant at …", "Internship as Developer at …". */
+function entryStatement(fact: string): string {
+  return fact.replace(/^Job: /u, "").replace(/^(Internship|Volunteer role|Role): /u, "$1 as ");
+}
+
 /**
  * The candidate's own summary fact, else their headline, as a CV summary: their words, cited, and
- * checked by the same rules. Null when the profile has neither or it would not fit the schema.
+ * checked by the same rules. A profile with neither uses its most recent role, else project. Null
+ * when there is nothing to use or it would not fit the schema.
  */
 function ownSummary(ctx: GroundingContext): CvContent["summary"] | null {
-  for (const id of ["summary", "headline"]) {
+  for (const id of ["summary", "headline", "role:1", "project:1"]) {
     const fact = ctx.facts.get(id);
     if (!fact) continue;
-    const text = /[.!?]$/u.test(fact) ? fact : `${fact}.`;
+    // Only for a profile with neither a summary nor a headline: the most recent role, else
+    // project, as written in its fact ("Job: IT support assistant at …" becomes "IT support
+    // assistant at …"; other kinds keep their name: "Internship as Developer intern at …").
+    if (id.includes(":") && (ctx.facts.has("summary") || ctx.facts.has("headline"))) break;
+    const statement = id.includes(":") ? entryStatement(fact) : fact;
+    const text = /[.!?]$/u.test(statement) ? statement : `${statement}.`;
     if (text.length > OUTPUT_LIMITS.summary || /[\p{Cc}\p{Cf}]/u.test(text)) continue;
     const item = { text, cites: [id] };
     if (checkItem(item, ctx, { threshold: OVERLAP_THRESHOLDS.summary }).ok) return item;
@@ -836,29 +1048,64 @@ export function mentionsCandidateSkill(text: string, ctx: GroundingContext): boo
  * `checkItem`. Unchanged when the letter already names a skill or no skill has evidence: a list of
  * skill names alone is not written as a paragraph.
  */
+/** Whether kept text says something the candidate did: at least two words of one piece of evidence. */
+function restatesEvidence(text: string, ctx: GroundingContext): boolean {
+  const { body } = withoutJobPhrases(text, ctx.jobPhrases);
+  const stems = new Set(contentStems(body, new Set()));
+  return [...ctx.facts.keys()]
+    .filter(isWorkEvidence)
+    .some(
+      (id) =>
+        contentStems(ctx.facts.get(id) ?? "", new Set()).filter((word) => stems.has(word)).length >=
+        2,
+    );
+}
+
 export function withOwnParagraph(
   grounded: GroundedCover,
   ctx: GroundingContext,
   namesCandidateSkill: (text: string) => boolean,
 ): GroundedCover {
   const { paragraphs } = grounded.content;
-  if (paragraphs.some((p) => namesCandidateSkill(p.text))) return grounded;
+  if (paragraphs.some((p) => restatesEvidence(p.text, ctx))) return grounded;
   if (paragraphs.length >= OUTPUT_LIMITS.paragraphs) return grounded;
 
-  const withEvidence = [...ctx.facts.keys()]
-    .filter((id) => id.startsWith("skill:"))
-    .map((id) => ({ id, evidence: `evidence:${id.slice("skill:".length)}` }))
+  const ids = [...ctx.facts.keys()];
+  // The candidate's evidence, word for word: a skill's, then a role's, then a project's.
+  const withEvidence = [
+    ...ids
+      .filter((id) => id.startsWith("skill:"))
+      .map((id) => ({ id, evidence: `evidence:${id.slice("skill:".length)}` })),
+    ...ids.filter(isEntry).map((id) => ({ id, evidence: `evidence:${id}` })),
+  ]
     .filter(({ evidence }) => ctx.facts.has(evidence))
     .slice(0, 2);
-  if (withEvidence.length === 0) return grounded;
   const sentence = (text: string) => (/[.!?]$/u.test(text) ? text : `${text}.`);
-  let item = {
-    text: withEvidence.map(({ evidence }) => sentence(ctx.facts.get(evidence)!)).join(" "),
-    cites: withEvidence.flatMap(({ id, evidence }) => [evidence, id]),
-  };
+  // Without evidence, a role or project the candidate listed; a skill already named is enough
+  // only when there is no entry to state either.
+  const statements = withEvidence.length
+    ? withEvidence.map(({ evidence }) => ctx.facts.get(evidence)!)
+    : ids
+        .filter(isEntry)
+        .slice(0, 2)
+        .map((id) => entryStatement(ctx.facts.get(id)!));
+  const cited = withEvidence.length
+    ? withEvidence.flatMap(({ id, evidence }) => [evidence, id])
+    : ids.filter(isEntry).slice(0, 2);
+  if (statements.length === 0) return grounded;
+  if (
+    withEvidence.length === 0 &&
+    paragraphs.length >= 2 &&
+    paragraphs.some((p) => namesCandidateSkill(p.text))
+  ) {
+    return grounded;
+  }
+  let item = { text: statements.map(sentence).join(" "), cites: cited };
   if (item.text.length > OUTPUT_LIMITS.paragraph) {
-    const [first] = withEvidence;
-    item = { text: sentence(ctx.facts.get(first.evidence)!), cites: [first.evidence, first.id] };
+    item = {
+      text: sentence(statements[0]),
+      cites: withEvidence.length ? cited.slice(0, 2) : cited.slice(0, 1),
+    };
   }
   if (item.text.length > OUTPUT_LIMITS.paragraph || /[\p{Cc}\p{Cf}]/u.test(item.text)) {
     return grounded;

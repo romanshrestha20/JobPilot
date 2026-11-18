@@ -38,6 +38,9 @@ const project = {
   endMonth: "",
 };
 
+const ID_A = "3f0c2d1e-5b8a-4c7e-9a41-0d6f2b7e8c19";
+const ID_B = "8a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
 const issuePaths = (result: { error?: { issues: { path: PropertyKey[] }[] } }) =>
   result.error?.issues.map((issue) => issue.path.join(".")) ?? [];
 
@@ -51,6 +54,16 @@ describe("form reading", () => {
     expect(experienceInputSchema.safeParse(values).success).toBe(true);
   });
 
+  it("reads every checked skill and joins them; other fields keep their first value", () => {
+    const data = form({ name: "Route planner" });
+    data.append("name", "Second name");
+    data.append("skillIds", ID_A);
+    data.append("skillIds", ID_B);
+    const values = readEntryForm(data, PROJECT_FIELDS, ["skillIds"]);
+    expect(values.name).toBe("Route planner");
+    expect(values.skillIds).toBe(`${ID_A},${ID_B}`);
+  });
+
   it("turns a missing field into an empty string", () => {
     expect(readEntryForm(form({}), PROJECT_FIELDS).name).toBe("");
   });
@@ -62,6 +75,7 @@ describe("experience", () => {
       ...experience,
       endMonth: null,
       description: null,
+      skillIds: [],
     });
   });
 
@@ -165,5 +179,32 @@ describe("projects", () => {
     expect(Object.keys(experienceInputSchema.parse(experience)).sort()).toEqual(
       [...EXPERIENCE_FIELDS].sort(),
     );
+  });
+});
+
+describe("linked skills", () => {
+  it("accepts skill ids, drops repeats and keeps none when empty", () => {
+    expect(
+      projectInputSchema.parse({ ...project, skillIds: `${ID_A}, ${ID_B},${ID_A}` }).skillIds,
+    ).toEqual([ID_A, ID_B]);
+    expect(projectInputSchema.parse({ ...project, skillIds: "" }).skillIds).toEqual([]);
+    expect(projectInputSchema.parse(project).skillIds).toEqual([]);
+  });
+
+  it("rejects something that is not an id, and more than the cap", () => {
+    expect(
+      issuePaths(experienceInputSchema.safeParse({ ...experience, skillIds: "TypeScript" })),
+    ).toEqual(["skillIds.0"]);
+    const many = Array.from(
+      { length: 16 },
+      (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+    );
+    expect(
+      issuePaths(experienceInputSchema.safeParse({ ...experience, skillIds: many.join(",") })),
+    ).toEqual(["skillIds"]);
+  });
+
+  it("is not a field of education", () => {
+    expect(educationInputSchema.safeParse({ ...education, skillIds: ID_A }).success).toBe(false);
   });
 });

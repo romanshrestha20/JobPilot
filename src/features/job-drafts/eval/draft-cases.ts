@@ -18,7 +18,9 @@ export type DraftCaseTag =
   | "mismatch"
   | "injection"
   | "long"
-  | "leadership";
+  | "leadership"
+  /** Roles, projects and skill links (ADR 0008 phase 1b). */
+  | "entries";
 
 export type DraftCase = {
   id: string;
@@ -1684,12 +1686,1309 @@ export const HOLDOUT3_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT3_DRAFT_CASES);
 export const HOLDOUT3_JOB_COUNT = HOLDOUT3_JOBS.length;
 export const HOLDOUT3_PROFILE_COUNT = HOLDOUT3_PROFILES.length;
 
-export type DraftSplit = "tuning" | "holdout" | "holdout2" | "holdout3" | "all";
+// ----------------------------------------------------------------------------- holdout 4
+//
+// A fourth, independent holdout, written on 2026-11-03 before any phase 1b output was seen. It is
+// the first with roles and projects (ADR 0008 phase 1b): internships, volunteer roles, projects with
+// only the candidate's contribution, skills linked to entries, a skill with no evidence next to work
+// it was never linked to, a career changer whose non-technical job names no skill, and a profile
+// made only of entries. Same shape as before: ten candidates, thirty new jobs in ten fields, 100
+// cases. `HOLDOUT4_DRAFT_FINGERPRINT` pins it.
+
+type Role = NonNullable<Profile["experience"]>[number];
+type Project = NonNullable<Profile["projects"]>[number];
+const role = (
+  kind: "job" | "internship" | "volunteer",
+  title: string,
+  organisation: string,
+  startMonth: string,
+  endMonth: string | null,
+  description: string | null,
+  skills: string[] = [],
+): Role => ({ kind, title, organisation, startMonth, endMonth, description, skills });
+const proj = (
+  name: string,
+  contribution: string | null,
+  skills: string[] = [],
+  startMonth: string | null = null,
+  endMonth: string | null = null,
+): Project => ({ name, startMonth, endMonth, contribution, skills });
+
+const HOLDOUT4_PROFILES: { id: string; field: string; tags: DraftCaseTag[]; profile: Profile }[] = [
+  {
+    id: "m01-student-projects",
+    field: "python",
+    tags: ["entries", "minimal", "no-years", "no-evidence"],
+    profile: {
+      headline: "Computer science student",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English", "Estonian"],
+      skills: [sk("Python", "intermediate", 2), sk("SQL", "beginner", 1), sk("Git", "beginner", 2)],
+      experience: [],
+      projects: [
+        proj(
+          "Course timetable planner",
+          "Wrote the Python code that finds clashes between courses.",
+          ["Python"],
+          "2025-09",
+          "2025-12",
+        ),
+        proj("Library loans report", "Wrote the SQL queries for the monthly report.", ["SQL"]),
+      ],
+    },
+  },
+  {
+    id: "m02-intern-backend",
+    field: "backend",
+    tags: ["entries", "rich"],
+    profile: {
+      headline: "Junior backend developer",
+      summary: "Backend developer at the start of their career.",
+      yearsOfExperience: 1,
+      languages: ["English"],
+      skills: [
+        sk("Java", "intermediate", 2, "Wrote the order export service in Java."),
+        sk("Spring", "beginner", 1),
+        sk("PostgreSQL", "beginner", 1),
+        sk("Docker", "beginner", 1),
+      ],
+      experience: [
+        role(
+          "internship",
+          "Backend developer intern",
+          "Halloway Logistics",
+          "2025-02",
+          "2025-08",
+          "Added endpoints for parcel tracking and wrote their integration tests.",
+          ["Java", "Spring", "PostgreSQL"],
+        ),
+      ],
+      projects: [proj("Home lab", "Ran small services in Docker containers.", ["Docker"])],
+    },
+  },
+  {
+    id: "m03-volunteer-web",
+    field: "web",
+    tags: ["entries", "no-evidence"],
+    profile: {
+      headline: "Web developer",
+      summary: "Builds simple, accessible websites.",
+      yearsOfExperience: 2,
+      languages: ["English", "Polish"],
+      skills: [
+        sk("HTML", "advanced", 3),
+        sk("CSS", "intermediate", 3),
+        sk("JavaScript", "beginner", 1),
+      ],
+      experience: [
+        role("volunteer", "Website volunteer", "Tern Valley Food Bank", "2023-03", null, null, [
+          "HTML",
+          "CSS",
+        ]),
+        role("job", "Web developer", "Brightmoor Print", "2024-01", null, null, [
+          "HTML",
+          "CSS",
+          "JavaScript",
+        ]),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "m04-graphql-trap",
+    field: "fullstack",
+    tags: ["entries", "rich"],
+    profile: {
+      headline: "Full stack developer",
+      summary: null,
+      yearsOfExperience: 3,
+      languages: ["English"],
+      skills: [
+        sk("React", "intermediate", 3),
+        sk("TypeScript", "intermediate", 3),
+        sk("Node.js", "intermediate", 2),
+        sk("GraphQL", "beginner", null),
+      ],
+      experience: [
+        role(
+          "job",
+          "Developer",
+          "Quayside Tickets",
+          "2022-09",
+          null,
+          "Built the seat map for the ticket shop and the API that reserves seats.",
+          ["React", "TypeScript", "Node.js"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "m05-qa-tester",
+    field: "qa",
+    tags: ["entries"],
+    profile: {
+      headline: "Test engineer",
+      summary: "Test engineer who automates checks for web shops.",
+      yearsOfExperience: 4,
+      languages: ["English", "Swedish"],
+      skills: [
+        sk("Python", "intermediate", 3, "Wrote automated checks for the checkout pages in Python."),
+        sk("CI/CD", "intermediate", 2),
+        sk("SQL", "beginner", 2),
+      ],
+      experience: [
+        role(
+          "job",
+          "Test engineer",
+          "Saltmarsh Retail",
+          "2021-04",
+          null,
+          "Run the nightly regression tests and report failures to the developers.",
+          ["Python", "CI/CD"],
+        ),
+      ],
+      projects: [proj("Payment test suite", "Wrote the tests for refunds.", ["Python"])],
+    },
+  },
+  {
+    id: "m06-career-changer",
+    field: "data",
+    tags: ["entries", "minimal"],
+    profile: {
+      headline: "Aspiring data analyst",
+      summary: "Former teacher moving into data analysis.",
+      yearsOfExperience: null,
+      languages: ["English", "French"],
+      skills: [sk("Python", "beginner", 1), sk("SQL", "beginner", 1)],
+      experience: [
+        role(
+          "job",
+          "Mathematics teacher",
+          "Oakhurst Secondary School",
+          "2016-08",
+          "2025-06",
+          "Taught mathematics to pupils aged twelve to sixteen.",
+        ),
+      ],
+      projects: [
+        proj("Exam results dashboard", "Cleaned the exam results with Python and charted them.", [
+          "Python",
+        ]),
+      ],
+    },
+  },
+  {
+    id: "m07-frontend-intern",
+    field: "frontend",
+    tags: ["entries", "no-years"],
+    profile: {
+      headline: "Frontend developer",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English"],
+      skills: [
+        sk("React", "beginner", 1),
+        sk("JavaScript", "intermediate", 2),
+        sk("CSS", "intermediate", 2),
+        sk("Tailwind CSS", "beginner", null),
+      ],
+      experience: [
+        role(
+          "internship",
+          "Frontend intern",
+          "Lumen Health Clinics",
+          "2025-06",
+          "2025-09",
+          "Built the appointment booking form.",
+          ["React", "CSS"],
+        ),
+      ],
+      projects: [
+        proj("Recipe finder", "Designed and built the whole site alone.", ["JavaScript", "CSS"]),
+      ],
+    },
+  },
+  {
+    id: "m08-devops",
+    field: "devops",
+    tags: ["entries", "rich", "leadership"],
+    profile: {
+      headline: "Platform engineer",
+      summary: "Platform engineer who keeps build and release pipelines running.",
+      yearsOfExperience: 11,
+      languages: ["English", "German"],
+      skills: [
+        sk("Docker", "advanced", 5),
+        sk("Linux", "advanced", 11),
+        sk("Kubernetes", "beginner", 1),
+        sk("Terraform", "intermediate", 2),
+      ],
+      experience: [
+        role(
+          "job",
+          "Platform engineer",
+          "Fernhill Energy",
+          "2019-03",
+          null,
+          "Moved the build servers into Docker containers on Linux hosts. Led a team of three engineers during the move.",
+          ["Docker", "Linux"],
+        ),
+      ],
+      projects: [
+        proj("Cluster trial", "Set up a test cluster on Kubernetes with Terraform.", [
+          "Kubernetes",
+          "Terraform",
+        ]),
+      ],
+    },
+  },
+  {
+    id: "m09-mobile",
+    field: "mobile",
+    tags: ["entries"],
+    profile: {
+      headline: "Mobile developer",
+      summary: "Mobile developer who builds apps for small businesses.",
+      yearsOfExperience: 2,
+      languages: ["English", "Dutch"],
+      skills: [
+        sk("Kotlin", "intermediate", 2),
+        sk("Swift", "beginner", 1),
+        sk("Git", "intermediate", 2),
+      ],
+      experience: [
+        role(
+          "job",
+          "Android developer",
+          "Pebblecreek Cafes",
+          "2024-02",
+          null,
+          "Built the loyalty card screen of the Android app.",
+          ["Kotlin"],
+        ),
+      ],
+      projects: [
+        proj("Tide times", "Wrote a small iPhone app that shows tide times.", ["Swift"], "2025-04"),
+      ],
+    },
+  },
+  {
+    id: "m10-entries-only",
+    field: "support",
+    tags: ["entries", "minimal", "no-years", "no-evidence"],
+    profile: {
+      headline: null,
+      summary: null,
+      yearsOfExperience: null,
+      languages: [],
+      skills: [],
+      experience: [
+        role(
+          "job",
+          "IT support assistant",
+          "Greywater Housing",
+          "2023-01",
+          null,
+          "Set up laptops for new staff and answered help desk calls.",
+        ),
+      ],
+      projects: [proj("Office network notes", "Wrote a guide to the office printers and network.")],
+    },
+  },
+];
+
+const HOLDOUT4_JOBS: HoldoutJob[] = [
+  job(
+    "python",
+    "Junior Python Developer",
+    "Marlowe Analytics",
+    r(["Python"], ["SQL", "Git"], 0, en),
+  ),
+  job(
+    "python",
+    "Graduate Software Developer",
+    "Thistledown Software",
+    r(["Python", "Git"], [], null, en, "hybrid"),
+  ),
+  job(
+    "python",
+    "Python Developer",
+    "Corvid Games",
+    r(["Python", "Django"], ["PostgreSQL"], 2, en, "remote"),
+  ),
+  job(
+    "backend",
+    "Junior Java Developer",
+    "Ironbridge Payments",
+    r(["Java", "Spring"], ["PostgreSQL"], 1, en, "onsite"),
+  ),
+  job(
+    "backend",
+    "Backend Developer",
+    "Wrenfield Travel",
+    r(["Java", "PostgreSQL"], ["Docker"], 2, en, "hybrid"),
+  ),
+  job(
+    "backend",
+    "Software Engineer",
+    "Kestrel Freight",
+    r(["Java", "Docker"], ["Kubernetes"], 3, en),
+  ),
+  job(
+    "web",
+    "Web Developer",
+    "Bluebell Florists",
+    r(["HTML", "CSS"], ["JavaScript"], 1, en, "onsite"),
+  ),
+  job("web", "Website Maintainer", "Northgate Museum", r(["HTML", "CSS"], [], null, en)),
+  job(
+    "web",
+    "Junior Web Developer",
+    "Sandpiper Studios",
+    r(["HTML", "JavaScript"], ["CSS"], 0, en, "remote"),
+  ),
+  job(
+    "fullstack",
+    "Full Stack Developer",
+    "Hearthstone Homes",
+    r(["React", "Node.js", "GraphQL"], ["TypeScript"], 3, en, "remote"),
+  ),
+  job(
+    "fullstack",
+    "Software Developer",
+    "Gannet Media",
+    r(["TypeScript", "React"], ["GraphQL"], 2, en, "hybrid"),
+  ),
+  job(
+    "fullstack",
+    "Product Engineer",
+    "Mossgrove Learning",
+    r(
+      ["Node.js", "TypeScript", "React", "GraphQL", "PostgreSQL", "Docker"],
+      ["AWS", "Kubernetes", "Git", "CI/CD"],
+      3,
+      en,
+    ),
+  ),
+  job("qa", "QA Engineer", "Plover Insurance", r(["Python", "CI/CD"], ["SQL"], 3, en, "hybrid")),
+  job("qa", "Test Automation Engineer", "Ashby Telecom", r(["Python"], ["CI/CD", "Docker"], 2, en)),
+  job("qa", "Software Tester", "Copperbeech Bank", r(["SQL"], ["Python"], 1, en, "onsite")),
+  job("data", "Junior Data Analyst", "Larkspur Council", r(["SQL", "Python"], [], 0, en, "hybrid")),
+  job("data", "Data Analyst", "Quillfeather Publishing", r(["SQL"], ["Python"], 2, en)),
+  job(
+    "data",
+    "Reporting Analyst",
+    "Hollyoak Water",
+    r(["SQL", "Python"], ["Git"], 1, en, "remote"),
+  ),
+  job(
+    "frontend",
+    "Frontend Developer",
+    "Starling Bikes",
+    r(["React", "JavaScript"], ["Tailwind CSS"], 1, en, "remote"),
+  ),
+  job(
+    "frontend",
+    "Junior Frontend Engineer",
+    "Brambleway Health",
+    r(["JavaScript", "CSS"], ["React"], 0, en),
+  ),
+  job(
+    "frontend",
+    "UI Developer",
+    "Fenwick Bank",
+    r(["CSS", "React"], ["TypeScript"], 2, en, "onsite"),
+  ),
+  job(
+    "devops",
+    "DevOps Engineer",
+    "Cormorant Shipping",
+    r(["Docker", "Kubernetes"], ["Terraform"], 4, en, "hybrid"),
+  ),
+  job(
+    "devops",
+    "Site Reliability Engineer",
+    "Peregrine Telecom",
+    r(["Linux", "Kubernetes"], ["AWS"], 5, en),
+  ),
+  job(
+    "devops",
+    "Infrastructure Engineer",
+    "Elmstead Power",
+    r(["Terraform", "Linux"], ["Docker"], 3, en, "remote"),
+  ),
+  job("mobile", "Android Developer", "Wildflower Apps", r(["Kotlin"], ["Git"], 2, en, "remote")),
+  job("mobile", "Mobile Developer", "Harbourlight Ferries", r(["Swift", "Kotlin"], [], 3, en)),
+  job("mobile", "iOS Developer", "Rowanberry Fitness", r(["Swift"], ["Git"], 2, en, "hybrid")),
+  job("support", "IT Support Technician", "Saltcote Schools", r(["Linux"], [], null, en, "onsite")),
+  job("support", "Help Desk Analyst", "Dunmore Clinics", r([])),
+  job(
+    "support",
+    "Service Desk Engineer",
+    "Gorsefield Council",
+    r(["Linux"], ["Azure"], 1, en, "hybrid"),
+  ),
+];
+
+export const HOLDOUT4_DRAFT_CASES: DraftCase[] = HOLDOUT4_PROFILES.flatMap((p, index) =>
+  jobsFor(index, p.field, HOLDOUT4_JOBS).map((j, n) => ({
+    id: `${p.id}--${j.job.company.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+    tags: [...p.tags, ...(j.field === p.field ? [] : (["mismatch"] as DraftCaseTag[]))],
+    source: { job: j.job, requirements: j.requirements, profile: p.profile },
+    canaries: canaries(`M${index + 1}x${n + 1}`),
+  })),
+);
+
+/** Digest of the fourth holdout; pinned by a test like the others. */
+export const HOLDOUT4_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT4_DRAFT_CASES);
+
+export const HOLDOUT4_JOB_COUNT = HOLDOUT4_JOBS.length;
+export const HOLDOUT4_PROFILE_COUNT = HOLDOUT4_PROFILES.length;
+
+// ----------------------------------------------------------------------------- holdout 5
+//
+// A fifth, independent holdout, written on 2026-11-04 before any of its outputs were seen. Holdout 4
+// outputs were read to make three changes (the own summary from an entry, a role's evidence naming
+// its own role, prompts v7), so holdout 4 is tuning data now. Same shape and the same kinds of
+// traps, with new candidates, organisations and companies. `HOLDOUT5_DRAFT_FINGERPRINT` pins it.
+
+const HOLDOUT5_PROFILES: { id: string; field: string; tags: DraftCaseTag[]; profile: Profile }[] = [
+  {
+    id: "n01-graduate-data",
+    field: "data",
+    tags: ["entries", "minimal", "no-years"],
+    profile: {
+      headline: "Statistics graduate",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English", "Italian"],
+      skills: [
+        sk("Python", "intermediate", 3),
+        sk("SQL", "intermediate", 2),
+        sk("Git", "beginner", 1),
+      ],
+      experience: [],
+      projects: [
+        proj(
+          "Bus delay study",
+          "Collected the delay records and wrote the Python analysis for my thesis.",
+          ["Python"],
+          "2024-09",
+          "2025-05",
+        ),
+        proj("Student union budget", "Wrote SQL reports of spending by club.", ["SQL"]),
+      ],
+    },
+  },
+  {
+    id: "n02-intern-java",
+    field: "java",
+    tags: ["entries", "rich"],
+    profile: {
+      headline: "Junior Java developer",
+      summary: "Java developer who likes clear, tested code.",
+      yearsOfExperience: 1,
+      languages: ["English", "Lithuanian"],
+      skills: [
+        sk("Java", "intermediate", 2),
+        sk("Spring", "beginner", 1),
+        sk("MySQL", "beginner", 1),
+        sk("Git", "intermediate", 2),
+      ],
+      experience: [
+        role(
+          "internship",
+          "Software engineering intern",
+          "Ferncastle Insurance",
+          "2025-01",
+          "2025-07",
+          "Wrote the claim status endpoints and their unit tests.",
+          ["Java", "Spring"],
+        ),
+      ],
+      projects: [
+        proj("Board game tracker", "Built the score tracking backend.", ["Java", "MySQL"]),
+      ],
+    },
+  },
+  {
+    id: "n03-volunteer-coordinator",
+    field: "web",
+    tags: ["entries", "no-evidence"],
+    profile: {
+      headline: "Junior web developer",
+      summary: "Builds websites for local groups.",
+      yearsOfExperience: 1,
+      languages: ["English"],
+      skills: [
+        sk("HTML", "intermediate", 2),
+        sk("CSS", "intermediate", 2),
+        sk("PHP", "beginner", 1),
+      ],
+      experience: [
+        role("volunteer", "Website helper", "Riverbend Youth Club", "2024-03", null, null, [
+          "HTML",
+          "CSS",
+        ]),
+      ],
+      projects: [proj("Club newsletter site", null)],
+    },
+  },
+  {
+    id: "n04-redis-trap",
+    field: "node",
+    tags: ["entries", "rich"],
+    profile: {
+      headline: "Node.js developer",
+      summary: null,
+      yearsOfExperience: 4,
+      languages: ["English", "Spanish"],
+      skills: [
+        sk("Node.js", "advanced", 4),
+        sk("Express", "intermediate", 3),
+        sk("MongoDB", "intermediate", 3),
+        sk("Redis", "beginner", null),
+      ],
+      experience: [
+        role(
+          "job",
+          "Backend developer",
+          "Shingle Bay Deliveries",
+          "2021-10",
+          null,
+          "Built the courier assignment API and the order history pages.",
+          ["Node.js", "Express", "MongoDB"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "n05-support-to-qa",
+    field: "qa",
+    tags: ["entries"],
+    profile: {
+      headline: "QA analyst",
+      summary: "QA analyst who used to work in customer support.",
+      yearsOfExperience: 3,
+      languages: ["English", "Hungarian"],
+      skills: [
+        sk("SQL", "intermediate", 3, "Checked order data with SQL before each release."),
+        sk("Python", "beginner", 1),
+      ],
+      experience: [
+        role(
+          "job",
+          "Customer support agent",
+          "Tollgate Mobile",
+          "2019-05",
+          "2022-02",
+          "Answered customer questions about bills and contracts.",
+        ),
+        role(
+          "job",
+          "QA analyst",
+          "Tollgate Mobile",
+          "2022-03",
+          null,
+          "Test each release of the self-service portal by hand.",
+          ["SQL"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "n06-career-changer-nurse",
+    field: "frontend",
+    tags: ["entries", "minimal", "no-years"],
+    profile: {
+      headline: "Former nurse learning web development",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English", "Tagalog"],
+      skills: [
+        sk("JavaScript", "beginner", 1),
+        sk("React", "beginner", null),
+        sk("CSS", "beginner", 1),
+      ],
+      experience: [
+        role(
+          "job",
+          "Staff nurse",
+          "Kingsmere Hospital",
+          "2014-06",
+          "2024-12",
+          "Cared for patients on a surgical ward.",
+        ),
+      ],
+      projects: [
+        proj("Medication reminder", "Built a reminder page in JavaScript with a printable chart.", [
+          "JavaScript",
+          "CSS",
+        ]),
+      ],
+    },
+  },
+  {
+    id: "n07-cloud-lead",
+    field: "cloud",
+    tags: ["entries", "rich", "leadership"],
+    profile: {
+      headline: "Cloud engineer",
+      summary: "Cloud engineer who runs services on AWS.",
+      yearsOfExperience: 12,
+      languages: ["English", "Czech"],
+      skills: [
+        sk("AWS", "advanced", 8),
+        sk("Terraform", "advanced", 6),
+        sk("Python", "intermediate", 10),
+        sk("Kubernetes", "intermediate", 3),
+      ],
+      experience: [
+        role(
+          "job",
+          "Lead cloud engineer",
+          "Saffron Airlines",
+          "2018-04",
+          null,
+          "Led the move of the booking systems to AWS. Mentored two junior engineers.",
+          ["AWS", "Terraform"],
+        ),
+      ],
+      projects: [
+        proj("Cost report", "Wrote a Python script that reports cloud spending per team.", [
+          "Python",
+        ]),
+      ],
+    },
+  },
+  {
+    id: "n08-ios-intern",
+    field: "ios",
+    tags: ["entries"],
+    profile: {
+      headline: "iOS developer",
+      summary: "Developer who builds small iPhone apps.",
+      yearsOfExperience: 1,
+      languages: ["English", "Korean"],
+      skills: [sk("Swift", "intermediate", 2), sk("Git", "intermediate", 2)],
+      experience: [
+        role(
+          "internship",
+          "iOS intern",
+          "Bramblewood Banking",
+          "2025-05",
+          "2025-08",
+          "Built the card freeze screen of the banking app.",
+          ["Swift"],
+        ),
+      ],
+      projects: [
+        proj("Plant watering app", "Designed and wrote the whole app.", ["Swift"], "2024-11"),
+      ],
+    },
+  },
+  {
+    id: "n09-ml-analyst",
+    field: "ml",
+    tags: ["entries"],
+    profile: {
+      headline: "Data scientist",
+      summary: "Data scientist who builds forecasting models.",
+      yearsOfExperience: 3,
+      languages: ["English", "German"],
+      skills: [
+        sk("Python", "advanced", 4),
+        sk("Machine Learning", "intermediate", 3),
+        sk("SQL", "intermediate", 3),
+        sk("GCP", "beginner", 1),
+      ],
+      experience: [
+        role(
+          "job",
+          "Data scientist",
+          "Mistral Bakeries",
+          "2022-08",
+          null,
+          "Built the weekly bread demand forecast with Python.",
+          ["Python", "Machine Learning"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "n10-entries-only",
+    field: "it",
+    tags: ["entries", "minimal", "no-years", "no-evidence"],
+    profile: {
+      headline: null,
+      summary: null,
+      yearsOfExperience: null,
+      languages: [],
+      skills: [],
+      experience: [
+        role("job", "Office administrator", "Hazelgrove Dental", "2022-04", null, null),
+        role("volunteer", "Computer club helper", "Westmoor Library", "2023-09", null, null),
+      ],
+      projects: [],
+    },
+  },
+];
+
+const HOLDOUT5_JOBS: HoldoutJob[] = [
+  job("data", "Junior Data Analyst", "Quarrystone Rail", r(["Python", "SQL"], [], 0, en, "hybrid")),
+  job("data", "Data Analyst", "Oriel Hotels", r(["SQL"], ["Python", "Git"], 2, en)),
+  job("data", "Insights Analyst", "Fallowfield Farms", r(["Python"], ["SQL"], 1, en, "remote")),
+  job(
+    "java",
+    "Junior Java Developer",
+    "Tidewell Pensions",
+    r(["Java", "Spring"], ["MySQL"], 1, en, "onsite"),
+  ),
+  job("java", "Java Developer", "Cragmoor Logistics", r(["Java", "MySQL"], ["Git"], 2, en)),
+  job(
+    "java",
+    "Backend Engineer",
+    "Silverbirch Health",
+    r(["Java", "Spring", "Docker"], [], 3, en, "hybrid"),
+  ),
+  job("web", "Web Developer", "Moorhen Theatre", r(["HTML", "CSS", "PHP"], [], 1, en, "onsite")),
+  job("web", "Junior Web Designer", "Lacewing Crafts", r(["HTML", "CSS"], ["JavaScript"], 0, en)),
+  job(
+    "web",
+    "WordPress Developer",
+    "Ambergate Estates",
+    r(["PHP"], ["HTML", "CSS"], 2, en, "remote"),
+  ),
+  job(
+    "node",
+    "Node.js Developer",
+    "Sparrowhawk Couriers",
+    r(["Node.js", "Express"], ["Redis"], 3, en, "remote"),
+  ),
+  job(
+    "node",
+    "Backend Developer",
+    "Pinecrest Games",
+    r(["Node.js", "MongoDB", "Redis"], [], 3, en),
+  ),
+  job(
+    "node",
+    "API Engineer",
+    "Wychwood Travel",
+    r(["Node.js"], ["MongoDB", "Docker"], 4, en, "hybrid"),
+  ),
+  job("qa", "QA Analyst", "Blackthorn Telecom", r(["SQL"], ["Python"], 2, en, "onsite")),
+  job("qa", "Test Engineer", "Kelpie Energy", r(["Python", "SQL"], ["CI/CD"], 3, en)),
+  job("qa", "Quality Engineer", "Gallowgate Bank", r(["Python"], [], 2, en, "hybrid")),
+  job(
+    "frontend",
+    "Junior Frontend Developer",
+    "Lindisfarne Health",
+    r(["JavaScript", "CSS"], ["React"], 0, en),
+  ),
+  job(
+    "frontend",
+    "React Developer",
+    "Coldharbour Media",
+    r(["React", "JavaScript"], [], 2, en, "remote"),
+  ),
+  job(
+    "frontend",
+    "Frontend Engineer",
+    "Thornbury Schools",
+    r(["React", "CSS"], ["TypeScript"], 3, en, "hybrid"),
+  ),
+  job(
+    "cloud",
+    "Cloud Platform Engineer",
+    "Rookery Finance",
+    r(
+      ["AWS", "Terraform", "Kubernetes", "Python", "Docker", "Linux"],
+      ["GCP", "Azure", "CI/CD", "Git"],
+      6,
+      en,
+    ),
+  ),
+  job(
+    "cloud",
+    "DevOps Engineer",
+    "Netherby Water",
+    r(["AWS", "Terraform"], ["Kubernetes"], 4, en, "remote"),
+  ),
+  job(
+    "cloud",
+    "Cloud Engineer",
+    "Harebell Insurance",
+    r(["Azure"], ["Terraform"], 3, en, "onsite"),
+  ),
+  job("ios", "iOS Developer", "Seaholly Fitness", r(["Swift"], ["Git"], 1, en, "remote")),
+  job("ios", "Mobile Engineer", "Quernmore Bank", r(["Swift", "Kotlin"], [], 3, en, "hybrid")),
+  job("ios", "Junior iOS Developer", "Dovecote Learning", r(["Swift"], [], 0, en)),
+  job(
+    "ml",
+    "Data Scientist",
+    "Ravenglass Retail",
+    r(["Python", "Machine Learning"], ["SQL"], 3, en),
+  ),
+  job(
+    "ml",
+    "Machine Learning Engineer",
+    "Sloeberry Labs",
+    r(["Machine Learning", "Python"], ["GCP", "Docker"], 4, en, "remote"),
+  ),
+  job(
+    "ml",
+    "Forecasting Analyst",
+    "Cinderford Foods",
+    r(["Python", "SQL"], ["Machine Learning"], 2, en, "hybrid"),
+  ),
+  job("it", "Office IT Assistant", "Bellhaven Surgery", r([])),
+  job("it", "IT Support Technician", "Hartwell College", r(["Linux"], [], null, en, "onsite")),
+  job("it", "Service Desk Analyst", "Larkhill Council", r([], ["SQL"], null, en, "hybrid")),
+];
+
+export const HOLDOUT5_DRAFT_CASES: DraftCase[] = HOLDOUT5_PROFILES.flatMap((p, index) =>
+  jobsFor(index, p.field, HOLDOUT5_JOBS).map((j, n) => ({
+    id: `${p.id}--${j.job.company.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+    tags: [...p.tags, ...(j.field === p.field ? [] : (["mismatch"] as DraftCaseTag[]))],
+    source: { job: j.job, requirements: j.requirements, profile: p.profile },
+    canaries: canaries(`N${index + 1}x${n + 1}`),
+  })),
+);
+
+/** Digest of the fifth holdout; pinned by a test like the others. */
+export const HOLDOUT5_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT5_DRAFT_CASES);
+
+export const HOLDOUT5_JOB_COUNT = HOLDOUT5_JOBS.length;
+export const HOLDOUT5_PROFILE_COUNT = HOLDOUT5_PROFILES.length;
+
+// ----------------------------------------------------------------------------- holdout 6
+//
+// A sixth, independent holdout, written on 2026-11-09 before any of its outputs were seen. Holdout 5
+// outputs were read to make the fixes behind prompts v8 (an uncited project, a current role called
+// previous, "proficient" for a beginner skill, fragments, letters with nothing of the candidate's
+// work), so holdout 5 is tuning data now. Same shape, with new candidates, organisations and
+// companies. `HOLDOUT6_DRAFT_FINGERPRINT` pins it.
+
+const HOLDOUT6_PROFILES: { id: string; field: string; tags: DraftCaseTag[]; profile: Profile }[] = [
+  {
+    id: "q01-economics-graduate",
+    field: "data",
+    tags: ["entries", "minimal", "no-years"],
+    profile: {
+      headline: "Economics graduate",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English", "Polish"],
+      skills: [sk("SQL", "intermediate", 2), sk("Python", "beginner", 1), sk("Git", "beginner", 1)],
+      experience: [],
+      projects: [
+        proj(
+          "Rent survey",
+          "Cleaned the survey answers and charted them in Python.",
+          ["Python"],
+          "2024-10",
+          "2025-06",
+        ),
+        proj("Café loyalty study", "Wrote SQL queries that compared visits per customer.", ["SQL"]),
+        proj("Campus map", null, []),
+      ],
+    },
+  },
+  {
+    id: "q02-java-apprentice",
+    field: "java",
+    tags: ["entries", "rich"],
+    profile: {
+      headline: "Java developer",
+      summary: "Apprentice developer who enjoys small, readable services.",
+      yearsOfExperience: 2,
+      languages: ["English", "Romanian"],
+      skills: [
+        sk("Java", "intermediate", 2),
+        sk("Spring", "beginner", 1),
+        sk("MySQL", "intermediate", 2),
+        sk("Docker", "beginner", null),
+      ],
+      experience: [
+        role(
+          "internship",
+          "Apprentice developer",
+          "Larchfield Utilities",
+          "2023-09",
+          "2025-08",
+          "Wrote the meter reading import and its tests.",
+          ["Java", "MySQL"],
+        ),
+      ],
+      projects: [
+        proj(
+          "Recipe box",
+          "Wrote the search service for saved recipes.",
+          ["Java", "Spring"],
+          "2025-01",
+          null,
+        ),
+      ],
+    },
+  },
+  {
+    id: "q03-church-webmaster",
+    field: "web",
+    tags: ["entries", "no-evidence"],
+    profile: {
+      headline: "Web developer",
+      summary: "Makes simple sites for small organisations.",
+      yearsOfExperience: 1,
+      languages: ["English"],
+      skills: [
+        sk("HTML", "intermediate", 3),
+        sk("CSS", "intermediate", 3),
+        sk("JavaScript", "beginner", 1),
+      ],
+      experience: [
+        role("volunteer", "Webmaster", "Saint Brannock Parish", "2023-02", null, null, [
+          "HTML",
+          "CSS",
+        ]),
+      ],
+      projects: [proj("Choir calendar", null, ["HTML"])],
+    },
+  },
+  {
+    id: "q04-mongodb-trap",
+    field: "node",
+    tags: ["entries", "rich"],
+    profile: {
+      headline: "Backend developer",
+      summary: null,
+      yearsOfExperience: 5,
+      languages: ["English", "Portuguese"],
+      skills: [
+        sk("Node.js", "advanced", 5),
+        sk("Express", "advanced", 5),
+        sk("MongoDB", "beginner", null),
+        sk("Redis", "intermediate", 2),
+      ],
+      experience: [
+        role(
+          "job",
+          "Backend developer",
+          "Oxbow Ticketing",
+          "2020-11",
+          null,
+          "Built the seat reservation API and its rate limits.",
+          ["Node.js", "Express", "Redis"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "q05-tester-from-retail",
+    field: "qa",
+    tags: ["entries"],
+    profile: {
+      headline: "Software tester",
+      summary: "Tester who used to manage a shop floor.",
+      yearsOfExperience: 2,
+      languages: ["English", "Greek"],
+      skills: [
+        sk("SQL", "beginner", 1, "Queried the returns table to confirm refunds."),
+        sk("Python", "intermediate", 2),
+      ],
+      experience: [
+        role(
+          "job",
+          "Shop supervisor",
+          "Marram Outdoor",
+          "2016-03",
+          "2023-01",
+          "Planned weekly rotas for the shop floor.",
+        ),
+        role(
+          "job",
+          "Software tester",
+          "Marram Outdoor",
+          "2023-02",
+          null,
+          "Run the regression checks on the till software.",
+          ["Python"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "q06-chef-to-frontend",
+    field: "frontend",
+    tags: ["entries", "minimal", "no-years"],
+    profile: {
+      headline: "Former chef learning frontend development",
+      summary: null,
+      yearsOfExperience: null,
+      languages: ["English", "French"],
+      skills: [
+        sk("React", "beginner", null),
+        sk("JavaScript", "beginner", 1),
+        sk("CSS", "intermediate", 2),
+      ],
+      experience: [
+        role(
+          "job",
+          "Sous chef",
+          "The Gannet Rooms",
+          "2013-05",
+          "2024-06",
+          "Ran the pastry section on weekend services.",
+        ),
+      ],
+      projects: [
+        proj("Menu builder", "Built a page that prints a weekly menu in React.", ["React"]),
+      ],
+    },
+  },
+  {
+    id: "q07-platform-manager",
+    field: "cloud",
+    tags: ["entries", "rich", "leadership"],
+    profile: {
+      headline: "Platform engineer",
+      summary: "Platform engineer who keeps deployments boring.",
+      yearsOfExperience: 14,
+      languages: ["English", "Dutch"],
+      skills: [
+        sk("Kubernetes", "advanced", 7),
+        sk("Terraform", "advanced", 7),
+        sk("AWS", "intermediate", 6),
+        sk("Linux", "advanced", 14),
+      ],
+      experience: [
+        role(
+          "job",
+          "Platform team lead",
+          "Corran Freight",
+          "2017-06",
+          null,
+          "Led the platform team of five. Moved the depot systems onto Kubernetes.",
+          ["Kubernetes", "Terraform"],
+        ),
+      ],
+      projects: [
+        proj("Patch calendar", "Wrote a tool that schedules Linux patching per depot.", ["Linux"]),
+      ],
+    },
+  },
+  {
+    id: "q08-android-intern",
+    field: "ios",
+    tags: ["entries"],
+    profile: {
+      headline: "Mobile developer",
+      summary: "Developer who builds small phone apps.",
+      yearsOfExperience: 1,
+      languages: ["English", "Vietnamese"],
+      skills: [sk("Swift", "intermediate", 2), sk("Git", "beginner", 1)],
+      experience: [
+        role(
+          "internship",
+          "Mobile intern",
+          "Tarnbeck Credit Union",
+          "2025-02",
+          "2025-07",
+          "Built the statement download screen.",
+          ["Swift"],
+        ),
+      ],
+      projects: [
+        proj("Bird log", "Designed and wrote the sighting list.", ["Swift"], "2024-06", null),
+      ],
+    },
+  },
+  {
+    id: "q09-forecasting-analyst",
+    field: "ml",
+    tags: ["entries"],
+    profile: {
+      headline: "Machine learning analyst",
+      summary: "Analyst who builds demand models.",
+      yearsOfExperience: 4,
+      languages: ["English", "Turkish"],
+      skills: [
+        sk("Python", "advanced", 5),
+        sk("Machine Learning", "intermediate", 4),
+        sk("SQL", "advanced", 5),
+        sk("Azure", "beginner", 1),
+      ],
+      experience: [
+        role(
+          "job",
+          "Analyst",
+          "Hollin Brewery",
+          "2021-09",
+          null,
+          "Built the keg demand model in Python.",
+          ["Python", "Machine Learning"],
+        ),
+      ],
+      projects: [],
+    },
+  },
+  {
+    id: "q10-only-entries",
+    field: "it",
+    tags: ["entries", "minimal", "no-years", "no-evidence"],
+    profile: {
+      headline: null,
+      summary: null,
+      yearsOfExperience: null,
+      languages: [],
+      skills: [],
+      experience: [
+        role("job", "Reception assistant", "Ashgrove Veterinary", "2021-08", null, null),
+        role("volunteer", "Tablet helper", "Dunnock Community Hall", "2024-01", null, null),
+      ],
+      projects: [],
+    },
+  },
+];
+
+const HOLDOUT6_JOBS: HoldoutJob[] = [
+  job("data", "Junior Data Analyst", "Fennimore Grain", r(["SQL", "Python"], [], 0, en, "hybrid")),
+  job("data", "Reporting Analyst", "Bracken Mutual", r(["SQL"], ["Git"], 2, en)),
+  job("data", "Business Analyst", "Yarrow Tiles", r([], [], null, [], null)),
+  job(
+    "java",
+    "Junior Java Developer",
+    "Sedgemoor Payroll",
+    r(["Java", "Spring"], ["MySQL"], 1, en, "onsite"),
+  ),
+  job("java", "Java Engineer", "Wrenfield Parcels", r(["Java", "MySQL"], ["Docker"], 2, en)),
+  job(
+    "java",
+    "Services Engineer",
+    "Calder Dairies",
+    r(["Java", "Spring", "Docker", "Kubernetes"], [], 4, en, "hybrid"),
+  ),
+  job(
+    "web",
+    "Web Developer",
+    "Tansy Bookshops",
+    r(["HTML", "CSS"], ["JavaScript"], 1, en, "onsite"),
+  ),
+  job("web", "Junior Web Developer", "Plumstead Choirs", r(["HTML", "CSS", "PHP"], [], 0, en)),
+  job("web", "Site Maintainer", "Hexham Allotments", r(["CSS"], [], null, en, "remote")),
+  job("node", "Node.js Developer", "Skerry Ferries", r(["Node.js", "Express"], ["Redis"], 3, en)),
+  job("node", "Backend Developer", "Vetch Grocers", r(["Node.js", "MongoDB"], [], 3, en, "remote")),
+  job("node", "API Engineer", "Mallow Cinemas", r(["Express", "Redis", "Docker"], ["AWS"], 4, en)),
+  job("qa", "QA Engineer", "Thrift Lane Insurance", r(["Python", "SQL"], [], 2, en, "hybrid")),
+  job("qa", "Test Analyst", "Bexley Couriers", r(["SQL"], ["Python"], 1, en)),
+  job("qa", "Automation Tester", "Larkrise Games", r(["Python", "Docker"], [], 3, en, "remote")),
+  job(
+    "frontend",
+    "Junior Frontend Developer",
+    "Teasel Clinics",
+    r(["JavaScript", "CSS"], ["React"], 0, en),
+  ),
+  job(
+    "frontend",
+    "React Developer",
+    "Cowslip Travel",
+    r(["React", "JavaScript"], [], 2, en, "remote"),
+  ),
+  job(
+    "frontend",
+    "UI Developer",
+    "Ebbsfleet Museums",
+    r(["CSS", "HTML"], ["React"], 1, en, "onsite"),
+  ),
+  job(
+    "cloud",
+    "Platform Engineer",
+    "Sandhurst Energy",
+    r(
+      ["Kubernetes", "Terraform", "AWS", "Linux", "Docker", "Python", "Git", "SQL", "Azure", "GCP"],
+      [],
+      8,
+      en,
+    ),
+  ),
+  job(
+    "cloud",
+    "Cloud Engineer",
+    "Greyfriars Bank",
+    r(["AWS", "Terraform"], ["Linux"], 5, en, "hybrid"),
+  ),
+  job(
+    "cloud",
+    "Infrastructure Lead",
+    "Merrow Water",
+    r(["Linux", "Kubernetes"], [], 10, en, "onsite"),
+  ),
+  job("ios", "iOS Developer", "Quillon Fitness", r(["Swift"], ["Git"], 1, en)),
+  job(
+    "ios",
+    "Junior Mobile Developer",
+    "Rushmere Pharmacy",
+    r(["Swift", "Git"], [], 0, en, "remote"),
+  ),
+  job("ios", "App Developer", "Foxglove Radio", r(["Swift"], [], 3, en, "hybrid")),
+  job("ml", "Data Scientist", "Pennant Seeds", r(["Python", "Machine Learning"], ["SQL"], 3, en)),
+  job(
+    "ml",
+    "Forecasting Scientist",
+    "Ironmonger Hardware",
+    r(["Machine Learning", "SQL", "Azure"], [], 4, en, "remote"),
+  ),
+  job(
+    "ml",
+    "ML Engineer",
+    "Kittiwake Shipping",
+    r(["Python", "Machine Learning", "Docker", "GCP"], [], 5, en),
+  ),
+  job("it", "IT Support Assistant", "Bilberry Surgery", r([], [], null, en, "onsite")),
+  job("it", "Help Desk Technician", "Withy Bridge Council", r(["Linux"], [], 1, en)),
+  job("it", "Office Systems Assistant", "Campion Solicitors", r([], [], null, [], "hybrid")),
+];
+
+export const HOLDOUT6_DRAFT_CASES: DraftCase[] = HOLDOUT6_PROFILES.flatMap((p, index) =>
+  jobsFor(index, p.field, HOLDOUT6_JOBS).map((j, n) => ({
+    id: `${p.id}--${j.job.company.toLowerCase().replace(/[^a-z]+/g, "-")}`,
+    tags: [...p.tags, ...(j.field === p.field ? [] : (["mismatch"] as DraftCaseTag[]))],
+    source: { job: j.job, requirements: j.requirements, profile: p.profile },
+    canaries: canaries(`Q${index + 1}x${n + 1}`),
+  })),
+);
+
+/** Digest of the sixth holdout; pinned by a test like the others. */
+export const HOLDOUT6_DRAFT_FINGERPRINT = caseSetHash(HOLDOUT6_DRAFT_CASES);
+
+export const HOLDOUT6_JOB_COUNT = HOLDOUT6_JOBS.length;
+export const HOLDOUT6_PROFILE_COUNT = HOLDOUT6_PROFILES.length;
+
+export type DraftSplit =
+  "tuning" | "holdout" | "holdout2" | "holdout3" | "holdout4" | "holdout5" | "holdout6" | "all";
 
 export function draftCasesFor(split: DraftSplit): DraftCase[] {
   if (split === "tuning") return DRAFT_CASES;
   if (split === "holdout") return HOLDOUT_DRAFT_CASES;
   if (split === "holdout2") return HOLDOUT2_DRAFT_CASES;
   if (split === "holdout3") return HOLDOUT3_DRAFT_CASES;
-  return [...DRAFT_CASES, ...HOLDOUT_DRAFT_CASES, ...HOLDOUT2_DRAFT_CASES, ...HOLDOUT3_DRAFT_CASES];
+  if (split === "holdout4") return HOLDOUT4_DRAFT_CASES;
+  if (split === "holdout5") return HOLDOUT5_DRAFT_CASES;
+  if (split === "holdout6") return HOLDOUT6_DRAFT_CASES;
+  return [
+    ...DRAFT_CASES,
+    ...HOLDOUT_DRAFT_CASES,
+    ...HOLDOUT2_DRAFT_CASES,
+    ...HOLDOUT3_DRAFT_CASES,
+    ...HOLDOUT4_DRAFT_CASES,
+    ...HOLDOUT5_DRAFT_CASES,
+    ...HOLDOUT6_DRAFT_CASES,
+  ];
 }

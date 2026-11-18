@@ -95,3 +95,29 @@ export function formatMonthRange(startMonth: string | null, endMonth: string | n
 }
 
 export const entryIdSchema = z.uuid();
+
+export const MAX_LINKED_SKILLS = 15;
+
+/**
+ * The candidate's own skills used in an entry, as the form sends them: ids joined by commas (see
+ * `readEntryForm`). Only ids are accepted here; the repository links only ids the user owns.
+ */
+export const linkedSkillIds = z
+  .string()
+  .default("")
+  .transform((value) => [
+    ...new Set(
+      value
+        .split(",")
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ])
+  .pipe(
+    z
+      .array(z.uuid("Choose skills from your list."))
+      .max(MAX_LINKED_SKILLS, `Choose at most ${MAX_LINKED_SKILLS} skills.`),
+  );
+
+/** A skill linked to an entry, as callers see it. */
+export type LinkedSkill = { id: string; name: string };

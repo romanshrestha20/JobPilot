@@ -1,11 +1,13 @@
 /**
  * Evaluation of CV tailoring and cover-letter drafts.
  *
- *   pnpm ai:eval:drafts --provider ollama [--model NAME] [--runs N] [--split tuning|holdout|holdout2|holdout3|all]
+ *   pnpm ai:eval:drafts --provider ollama [--model NAME] [--runs N] [--split tuning|holdout|holdout2|holdout3|holdout4|holdout5|holdout6|all]
  *       [--max-attempts N] [--out FILE] [--review-out FILE] [--strict]
  *   pnpm ai:eval:drafts --only reliability            no model; fault injection only
  *   pnpm ai:eval:drafts --score-review FILE           read back a human-scored review sheet
- *   pnpm ai:eval:drafts --rejudge FILE                current grounding rules on a saved sheet, no model
+ *   pnpm ai:eval:drafts --rejudge FILE [--show-reason R[,R]]
+ *                                                     current grounding rules on a saved sheet, no
+ *                                                     model; lists the (synthetic) items dropped for R
  *
  * Four parts, reported separately:
  *   1. Pipeline (objective, needs a verified-local Ollama): the production request builder,
@@ -144,9 +146,13 @@ function rejudge() {
     JSON.parse(readFileSync(resolve(path), "utf8")),
     draftCasesFor("all"),
     findSkillKeysInText,
+    (flagValue("--show-reason") ?? "").split(",").filter(Boolean),
   );
   console.log("REJUDGE: current grounding rules on saved answers. No model was called.");
-  for (const [kind, row] of Object.entries(report)) console.log(`${kind}: ${JSON.stringify(row)}`);
+  for (const [kind, { shown, ...row }] of Object.entries(report)) {
+    console.log(`${kind}: ${JSON.stringify(row)}`);
+    for (const item of shown ?? []) console.log(`  ${item.ref} [${item.reason}] ${item.text}`);
+  }
   const escapes = Object.values(report).reduce((n, r) => n + r.acceptedNamingMissingRequirement, 0);
   process.exitCode = escapes > 0 ? 1 : 0;
 }
@@ -192,8 +198,21 @@ async function main() {
   const runs = requireInt("--runs", 1, 1, 20);
   const maxAttempts = requireInt("--max-attempts", DRAFT_MAX_ATTEMPTS, 1, DRAFT_MAX_ATTEMPTS);
   const split = (flagValue("--split") ?? "tuning") as DraftSplit;
-  if (!["tuning", "holdout", "holdout2", "holdout3", "all"].includes(split)) {
-    throw new Error("--split must be tuning, holdout, holdout2, holdout3 or all.");
+  if (
+    ![
+      "tuning",
+      "holdout",
+      "holdout2",
+      "holdout3",
+      "holdout4",
+      "holdout5",
+      "holdout6",
+      "all",
+    ].includes(split)
+  ) {
+    throw new Error(
+      "--split must be tuning, holdout, holdout2, holdout3, holdout4, holdout5, holdout6 or all.",
+    );
   }
   const cases = draftCasesFor(split);
   const timeoutMs = timeoutFromEnv();

@@ -818,6 +818,9 @@ describe("rejudgeReviewSheet", () => {
         sentencesDropped: 0,
         acceptedNamingMissingRequirement: 0,
         escapes: [],
+        // The stored letter is rebuilt as the worker builds it: the one-paragraph correction gets
+        // a paragraph from the candidate's evidence, so it has no structural defect.
+        defects: { checked: 1, withDefect: 0, byCode: {}, cases: [] },
       },
     });
     expect(() =>

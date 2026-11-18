@@ -81,6 +81,7 @@ describe("buildCorrectionPrompt", () => {
         "not_grounded",
         "too_few_paragraphs",
         "unknown_cite",
+        "unlinked_skill",
         "unsupported_claim",
         "unsupported_name",
         "unsupported_number",

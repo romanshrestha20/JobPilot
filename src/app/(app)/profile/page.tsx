@@ -43,6 +43,7 @@ async function ProfileContent() {
     listMyProjects(user),
     listMyEducation(user),
   ]);
+  const skillOptions = skills.map(({ id, name }) => ({ id, name }));
   const completeness = profileCompleteness({ profile, skills, experience, projects, education });
   return (
     <div className="flex flex-col gap-6">
@@ -56,8 +57,8 @@ async function ProfileContent() {
           <ProfileForm initialValues={toFormValues(profile)} />
         </CardContent>
       </Card>
-      <ExperienceSection entries={experience} />
-      <ProjectsSection entries={projects} />
+      <ExperienceSection entries={experience} skills={skillOptions} />
+      <ProjectsSection entries={projects} skills={skillOptions} />
       <EducationSection entries={education} />
       <SkillsSection skills={skills} />
     </div>

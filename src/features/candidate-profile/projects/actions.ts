@@ -7,6 +7,7 @@ import { addMyProject, removeMyProject, updateMyProject } from "../index";
 import {
   EMPTY_PROJECT_FORM_VALUES,
   PROJECT_FIELDS,
+  PROJECT_MULTI_FIELDS,
   type ProjectField,
   toProjectFormValues,
 } from "./form";
@@ -17,7 +18,7 @@ type State = EntryFormState<ProjectField>;
 /** Server Action behind the "add project" form; the owner is always the session user. */
 export async function addProjectAction(_previous: State, formData: FormData): Promise<State> {
   const user = await requireUser();
-  const values = readEntryForm(formData, PROJECT_FIELDS);
+  const values = readEntryForm(formData, PROJECT_FIELDS, PROJECT_MULTI_FIELDS);
   const result = await addMyProject(user, values);
   if (result.ok) revalidatePath("/profile");
   return addEntryState(values, result, {
@@ -31,7 +32,7 @@ export async function addProjectAction(_previous: State, formData: FormData): Pr
 export async function updateProjectAction(_previous: State, formData: FormData): Promise<State> {
   const user = await requireUser();
   const id = formData.get("id");
-  const values = readEntryForm(formData, PROJECT_FIELDS);
+  const values = readEntryForm(formData, PROJECT_FIELDS, PROJECT_MULTI_FIELDS);
   const result = await updateMyProject(user, typeof id === "string" ? id : "", values);
   if (result.ok || result.reason === "not_found") revalidatePath("/profile");
   return updateEntryState(values, result, {

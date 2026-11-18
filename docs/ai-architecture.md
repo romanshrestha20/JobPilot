@@ -11,15 +11,15 @@ Section numbers are referenced from code comments (for example "section 6.2", "7
 
 ## 1. What exists
 
-| Area                   | State                                                                                               | Where                                                        |
-| ---------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| AI gateway, providers  | `ollama` and `demo`; timeout, size limit, schema validation, no retry, no fallback                  | `src/lib/ai/`                                                |
-| Requirements extraction | Prompt `extract-job-requirements.v1`, strict schema, grounding, dictionary `skills-v1` (44 skills) | `src/features/job-analysis/`                                 |
-| Analysis persistence   | `job_analysis` state machine, quota, one active run per job                                         | `src/features/job-analysis/`, migrations `0008`, `0009`      |
-| Queue and worker       | pg-boss, two queues, retry, stale recovery; web enqueues through `createProducerQueue`              | `src/lib/queue.ts`, `src/worker/`                            |
-| Scoring                | `match-v1`, deterministic, computed on read, never stored                                           | `src/features/job-analysis/domain/`, `src/features/job-matching/` |
-| Job drafts             | CV tailoring and cover letters; the only path that sends profile fields to a model                  | `src/features/job-drafts/`, migration `0012`                 |
-| UI                     | Requirements section, match card, drafts, polling, failure and retry states                         | `src/app/(app)/jobs/[id]/_analysis/`, `_drafts/`             |
+| Area                    | State                                                                                              | Where                                                             |
+| ----------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| AI gateway, providers   | `ollama` and `demo`; timeout, size limit, schema validation, no retry, no fallback                 | `src/lib/ai/`                                                     |
+| Requirements extraction | Prompt `extract-job-requirements.v1`, strict schema, grounding, dictionary `skills-v1` (44 skills) | `src/features/job-analysis/`                                      |
+| Analysis persistence    | `job_analysis` state machine, quota, one active run per job                                        | `src/features/job-analysis/`, migrations `0008`, `0009`           |
+| Queue and worker        | pg-boss, two queues, retry, stale recovery; web enqueues through `createProducerQueue`             | `src/lib/queue.ts`, `src/worker/`                                 |
+| Scoring                 | `match-v1`, deterministic, computed on read, never stored                                          | `src/features/job-analysis/domain/`, `src/features/job-matching/` |
+| Job drafts              | CV tailoring and cover letters; the only path that sends profile fields to a model                 | `src/features/job-drafts/`, migrations `0012`, `0013`             |
+| UI                      | Requirements section, match card, drafts, polling, failure and retry states                        | `src/app/(app)/jobs/[id]/_analysis/`, `_drafts/`                  |
 
 Not built: see section 14.
 
@@ -59,10 +59,10 @@ Tasks: `extract_job_requirements`, `draft_cv_tailoring`, `draft_cover_letter`.
 
 ### 4.1 Providers
 
-| Provider | Behaviour |
-| -------- | --------- |
+| Provider | Behaviour                                                                                                                                                                                                                                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `ollama` | `POST {OLLAMA_URL}/api/chat`, `stream: false`, temperature 0 unless the request sets `temperature`, `num_ctx` 8192, `num_predict` only when the request sets `maxOutputTokens`, `format` = JSON Schema from `z.toJSONSchema`; the response is capped at 64 000 characters, redirects are refused, and the parsed result is re-validated with Zod |
-| `demo`   | Deterministic extraction with no model (dictionary skills, year phrases, language and work-mode words); always schema-valid; results carry `provider = "demo"` and the UI labels them "Demo extraction (no AI model)" |
+| `demo`   | Deterministic extraction with no model (dictionary skills, year phrases, language and work-mode words); always schema-valid; results carry `provider = "demo"` and the UI labels them "Demo extraction (no AI model)"                                                                                                                            |
 
 - There is no automatic fallback from `ollama` to `demo`: if Ollama is down the run fails visibly.
 - `demo` is accepted only when `NODE_ENV` is explicitly `development` or `test`. The worker does not inherit `NODE_ENV` from `tsx`, so run a demo worker as `NODE_ENV=development pnpm worker`.
@@ -71,13 +71,13 @@ Tasks: `extract_job_requirements`, `draft_cv_tailoring`, `draft_cover_letter`.
 
 ### 4.2 Gateway errors
 
-| Code                   | Meaning                                              | Retried by the queue |
-| ---------------------- | ---------------------------------------------------- | -------------------- |
-| `provider_unavailable` | Connection refused, 5xx                              | Yes                  |
-| `model_unavailable`    | Model not pulled (404)                               | Yes                  |
-| `timeout`              | Exceeded `LLM_TIMEOUT_MS`                            | Yes                  |
-| `invalid_output`       | Not JSON, cut off, or fails the Zod schema           | Yes                  |
-| `too_long`             | Estimated prompt exceeds the context budget          | No                   |
+| Code                   | Meaning                                     | Retried by the queue |
+| ---------------------- | ------------------------------------------- | -------------------- |
+| `provider_unavailable` | Connection refused, 5xx                     | Yes                  |
+| `model_unavailable`    | Model not pulled (404)                      | Yes                  |
+| `timeout`              | Exceeded `LLM_TIMEOUT_MS`                   | Yes                  |
+| `invalid_output`       | Not JSON, cut off, or fails the Zod schema  | Yes                  |
+| `too_long`             | Estimated prompt exceeds the context budget | No                   |
 
 Provider error bodies are never shown or stored; only the code is. A valid answer with nothing usable is
 not an error (section 6.3). Drafts add one code of their own after grounding, `unsupported_content`
@@ -161,13 +161,13 @@ without that detail; **absent** = the profile has skills but not this one.
 
 ### 6.2 Skill states
 
-| State               | Condition                                              | Credit         |
-| ------------------- | ------------------------------------------------------ | -------------- |
-| `matched`           | Mapped requirement; candidate skill is described       | 1.0            |
-| `listed`            | Mapped requirement; candidate skill listed only        | 0.5            |
-| `absent`            | Mapped requirement; profile has skills, not this one   | 0              |
-| `unmapped`          | Requirement name not in the dictionary                 | not assessable |
-| `no_profile_skills` | Profile has no skills                                  | not assessable |
+| State               | Condition                                            | Credit         |
+| ------------------- | ---------------------------------------------------- | -------------- |
+| `matched`           | Mapped requirement; candidate skill is described     | 1.0            |
+| `listed`            | Mapped requirement; candidate skill listed only      | 0.5            |
+| `absent`            | Mapped requirement; profile has skills, not this one | 0              |
+| `unmapped`          | Requirement name not in the dictionary               | not assessable |
+| `no_profile_skills` | Profile has no skills                                | not assessable |
 
 Reason texts are fixed templates (`domain/skill-state.ts`). Absent (credit 0), listed (partial credit with
 an instruction to add detail) and not assessable (not penalized) are deliberately different.
@@ -187,12 +187,12 @@ Not an error; not retried.
 
 **Components and weights.**
 
-| Component              | Weight | Score (0 to 1), or not assessable                                                                                  |
-| ---------------------- | -----: | ------------------------------------------------------------------------------------------------------------------ |
-| Required skills        |     50 | Sum of credits over assessable required skills / their count                                                       |
-| Preferred skills       |     15 | Same, over preferred skills                                                                                        |
-| Experience             |     15 | Not assessable without a job minimum or profile years; else `min(1, profileYears / minYears)` (minimum 0 scores 1) |
-| Languages              |     10 | Share of the job's required languages found in the profile                                                         |
+| Component              | Weight | Score (0 to 1), or not assessable                                                                                                                                                           |
+| ---------------------- | -----: | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Required skills        |     50 | Sum of credits over assessable required skills / their count                                                                                                                                |
+| Preferred skills       |     15 | Same, over preferred skills                                                                                                                                                                 |
+| Experience             |     15 | Not assessable without a job minimum or profile years; else `min(1, profileYears / minYears)` (minimum 0 scores 1)                                                                          |
+| Languages              |     10 | Share of the job's required languages found in the profile                                                                                                                                  |
 | Location and work mode |     10 | Mode: exact 1.0; hybrid against remote or onsite 0.5; remote against onsite 0; halved for hybrid and onsite jobs when the profile location is known and matches none of the job's locations |
 
 **Combining.** `coverage` is the weight of assessable components, out of 100. `score =
@@ -276,10 +276,10 @@ no-op). If sending fails the row is marked `failed` (`enqueue_failed`) at once.
 ### 10.2 Worker handler (idempotent; `application/process-analysis.ts`)
 
 1. Validate the payload (strict); invalid is dropped. 2. Load the row by `(analysisId, userId)`; missing, foreign, `completed` or `failed` is skipped.
-3. Claim with a conditional `UPDATE` (`pending`, or `processing` older than the model timeout plus 10 seconds) that increments `attempts`; a run another delivery holds is not claimable.
-4. Read the job through `createJobTextReader`; deleted or not the owner's is `failed` (`job_missing`) without calling the model; no usable text is `empty_input`.
-5. Call extraction with the description **only**. 6. Validate against `groundedRequirementsSchema` and `complete` (conditional on `processing`).
-7. Permanent errors (`too_long`, `empty_input`) fail at once. Retryable errors with attempts left `release` the row and throw so the queue redelivers; on the last attempt (decided from the row's `attempts`) the row is `failed` with the code.
+2. Claim with a conditional `UPDATE` (`pending`, or `processing` older than the model timeout plus 10 seconds) that increments `attempts`; a run another delivery holds is not claimable.
+3. Read the job through `createJobTextReader`; deleted or not the owner's is `failed` (`job_missing`) without calling the model; no usable text is `empty_input`.
+4. Call extraction with the description **only**. 6. Validate against `groundedRequirementsSchema` and `complete` (conditional on `processing`).
+5. Permanent errors (`too_long`, `empty_input`) fail at once. Retryable errors with attempts left `release` the row and throw so the queue redelivers; on the last attempt (decided from the row's `attempts`) the row is `failed` with the code.
 
 An unexpected exception is rethrown and the queue retries; stale recovery ends the run if retries run out.
 Running the same delivery twice produces the same final state.
@@ -320,12 +320,12 @@ never carries meaning alone, and all job or model text is rendered as plain text
 Unit tests need no model: scoring, grounding, normalization, schema, state transitions, providers with a
 mocked `fetch`, and a fake gateway. Integration tests (guarded `jobpilot_test`) cover ownership, the
 composite FK, the one-active-run index, cascades and the idempotent processor. E2E runs the worker with
-`demo`. Real-model evaluation is manual and never in CI (`docs/ai-eval.md`). Unit tests must never call a
+`demo` for extraction and a stand-in local Ollama (`e2e/fake-ollama.ts`) for drafts. Real-model evaluation is manual and never in CI (`docs/ai-eval.md`). Unit tests must never call a
 live model (`AGENTS.md`).
 
 ## 13. Decisions
 
-1. ~~Local chat model.~~ `llama3.2` for now (`docs/ai-eval.md`).
+1. ~~Local chat model.~~ `llama3.2` for extraction for now; `qwen2.5:7b-instruct` through `LLM_DRAFT_MODEL` for drafts (section 4.3, `docs/ai-eval.md`).
 2. ~~Score on read or persisted.~~ Computed on read, never persisted. Open: history if scores over time must be shown.
 3. ~~pg-boss and a separate worker.~~ `docs/decisions/0001-pg-boss.md`.
 4. ~~May profile data go to a model.~~ Decided 2026-10-18: not for extraction or matching; one exception, drafts, only to a verified-local Ollama. The match path is enforced by tests (a byte-identical model request with and without a profile; import-boundary tests).
@@ -344,11 +344,11 @@ The only feature allowed to send candidate data to a model. Privacy rules and li
 - **Flow:** Generate on the job page; the action checks the job, a completed analysis, a usable profile and the local endpoint; a `pending` row is inserted (one active run per job and kind by partial unique index, plus a daily limit); `{ draftId, userId }` is queued on `job-drafts.generate`. The worker claims the row, verifies the endpoint is local, reloads everything as that user, and runs `generateDraft` (`application/generate-draft.ts`): build the input, one draft call, validate and ground, and at most one correction call when it can change the result ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)). Then it completes or fails the row. Retry and recovery follow section 10.
 - **Correction call:** made only where it can change the result: nothing storable, a letter with fewer than two paragraphs or whose kept text names none of the candidate's skills, or a CV with no bullet left although the input has evidence. Not for a removed sentence, a lost bullet next to kept ones, or a CV that fell back to the own summary: on the tuning split those corrections added nothing, and each call costs as long as the draft (generation runs at about 9 tokens/s; `docs/ai-eval.md`). The same allowlisted user message and system rules plus fixed guidance per rejection code (`CORRECTIONS` in `domain/prompt.ts`); the rejected text is never sent back. Its answer is grounded again; a CV keeps a passing summary and adds new passing bullets from the other answer, a letter is one whole answer (one naming the candidate's skills, then more paragraphs, then fewer drops). `prompt_version` gets `+correction` when it contributed.
 - **Failures:** provider faults and `invalid_output` (malformed, cut off or schema-invalid) go back to the queue while attempts remain; `unsupported_content` (well-formed, nothing supported after the correction) and `local_only_required` end the run. The user may retry any of them by hand.
-- **Input:** two allowlist layers. `candidate-profile/reader.ts` returns `DraftProfile` (headline, summary, years, languages, skills with level, years and evidence; no name, email, ids, location or work modes), and `domain/model-input.ts` builds the exact fields sent.
-- **Output:** JSON validated with Zod; items cite input ids (`headline`, `summary`, `years`, `language:N`, `skill:N`, `evidence:N`). Skill order is computed in code. Grounding runs sentence by sentence (`checkSentences`) and removes unsupported claims (leadership, achievements, praise and outcomes, numbers, qualifications, seniority, years) and wording only the job description supplies; an item keeps its passing sentences. Wording thresholds per sentence: summary and paragraph 0.5, bullet 0.6. A CV whose model summary never passes uses the candidate's own `summary` or `headline` fact (`ownSummary`, prompt version `+own-summary`). A skill named only in the job's title or company does not count as one of the candidate's (`mentionsCandidateSkill`). A skill level above the candidate's ("advanced" for an intermediate skill) is an unsupported claim, and numbers match with or without thousands separators. A letter whose kept text names none of the candidate's skills gets a second paragraph written by code from their own evidence (`withOwnParagraph`: the evidence of the one or two most relevant skills word for word; nothing is written when no skill has evidence), checked by the same rules and marked `+own-paragraph`; the page says so. The model's letter schema requires two or three paragraphs (Ollama constrains generation with it); grounding may still leave fewer.
+- **Input:** two allowlist layers. `candidate-profile/reader.ts` returns `DraftProfile` (headline, summary, years, languages, skills with level, years and evidence, roles with their description and linked skills, and projects with the candidate's `contribution` and linked skills; no name, email, ids, location, work modes, education, project descriptions or links), and `domain/model-input.ts` builds the exact fields sent.
+- **Output:** JSON validated with Zod; items cite input ids (`headline`, `summary`, `years`, `language:N`, `skill:N`, `evidence:N`, and since prompts `v6` `role:N`, `evidence:role:N`, `project:N`, `evidence:project:N`; ADR 0008 phase 1b). A skill named in the same clause as cited work must be tied to that work by the candidate's own facts (`unlinked_skill`), and employment words next to a cited role must come from a cited fact. A sentence naming a role or project without citing that entry's own evidence (`evidence:role:N`, `evidence:project:N`) may only restate the entry: a project's `contribution` or a role's description is the only source of personal work. Skill order is computed in code. Grounding runs sentence by sentence (`checkSentences`) and removes unsupported claims (leadership, achievements, praise and outcomes, numbers, qualifications, seniority, years) and wording only the job description supplies; an item keeps its passing sentences. Wording thresholds per sentence: summary and paragraph 0.5, bullet 0.6. A CV whose model summary never passes uses the candidate's own `summary` or `headline` fact, or with neither their most recent role, else project (`ownSummary`, prompt version `+own-summary`). A skill named only in the job's title or company does not count as one of the candidate's (`mentionsCandidateSkill`). A skill level above the candidate's ("advanced" for an intermediate skill) is an unsupported claim, and numbers match with or without thousands separators. A letter whose kept text names none of the candidate's skills gets a second paragraph written by code from their own evidence (`withOwnParagraph`: the evidence of the one or two most relevant skills word for word; nothing is written when no skill has evidence), checked by the same rules and marked `+own-paragraph`; the page says so. The model's letter schema requires two or three paragraphs (Ollama constrains generation with it); grounding may still leave fewer.
 - **Freshness:** `input_hash` is the SHA-256 of the exact allowlisted input; a draft is out of date when the current hash differs. Unsent fields (location, work modes, description text, notes) do not change it.
 - **Stored:** provider, model, prompt version, source analysis id, input hash, dropped counts; never the prompt. The generated text and the user's edit are stored apart, and the edit can be reset. Nothing is sent anywhere.
-- **Prompts:** `draft-cv-tailoring.v5` and `draft-cover-letter.v5` say how to build a sentence from its cited facts and list the wording grounding removes (outcomes and praise such as "robust", "ensured", "proven", "expertise"); the letter has a fixed fact-based layout (role and company with only the headline and years, evidence, other skills, languages without a level, no number of years without a `years` fact). Examples name no real value: v4's example "English and Finnish" was copied into letters of candidates who list no Finnish. The wording was chosen on the tuning split only.
+- **Prompts:** `draft-cv-tailoring.v7` and `draft-cover-letter.v7` (v6 added roles and projects; v7 was tuned on holdout 4) say how to build a sentence from its cited facts and list the wording grounding removes (outcomes and praise such as "robust", "ensured", "proven", "expertise"); the letter has a fixed fact-based layout (role and company with only the headline and years, evidence, other skills, languages without a level, no number of years without a `years` fact). Examples name no real value: v4's example "English and Finnish" was copied into letters of candidates who list no Finnish. The wording was chosen on the tuning split only.
 - **Known gaps:** a name that is also an ordinary lower-case word, or a name the candidate's evidence writes in another form, is outside the name rule. Measured results and remaining limits: `docs/ai-eval.md`.
 
 ## Evaluation harness
@@ -362,4 +362,5 @@ Moved to `docs/ai-eval.md` (suites, metrics, acceptance criteria, real-model run
 - Persisted score history.
 - Dictionary beyond 44 skills, stored aliases, `skill` tables, and mapping stored candidate skill keys.
 - CV upload and extraction, PDF export, drafts in other languages, interview preparation.
-- Real-model results that meet the proposed acceptance criteria (`docs/ai-eval.md`).
+- Extraction: real-model results on its holdout that meet the proposed acceptance criteria.
+- Drafts: holdout 5 (2026-11-09) met 8 of the 9 computed criteria and missed the letter defect rate (0.16, target 0.10); the human audit of 40 drafts has not been done (`docs/ai-eval.md`).

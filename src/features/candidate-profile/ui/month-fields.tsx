@@ -12,7 +12,10 @@ export function MonthFields({
   errors,
   startRequired,
   endHint,
-}: Omit<EntryFieldsProps, "autoFocus"> & { startRequired: boolean; endHint: string }) {
+}: Pick<EntryFieldsProps, "idPrefix" | "values" | "errors"> & {
+  startRequired: boolean;
+  endHint: string;
+}) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <FormField

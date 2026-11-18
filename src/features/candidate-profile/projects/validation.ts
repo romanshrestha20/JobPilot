@@ -3,6 +3,8 @@ import {
   END_BEFORE_START,
   endsBeforeStart,
   hasControlCharacters,
+  type LinkedSkill,
+  linkedSkillIds,
   optionalMonth,
   optionalText,
   requiredLine,
@@ -51,6 +53,7 @@ export const projectInputSchema = z
     url: projectUrl,
     startMonth: optionalMonth,
     endMonth: optionalMonth,
+    skillIds: linkedSkillIds,
   })
   .refine((value) => !endsBeforeStart(value), END_BEFORE_START);
 
@@ -65,5 +68,7 @@ export type CandidateProjectDto = {
   url: string | null;
   startMonth: string | null;
   endMonth: string | null;
+  /** The candidate's own skills they used in this project. */
+  skills: LinkedSkill[];
   updatedAt: Date;
 };

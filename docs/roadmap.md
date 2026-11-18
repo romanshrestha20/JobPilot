@@ -39,15 +39,18 @@ accessibility, security and automated tests passing and a verified production de
 
 ## Features
 
-Status as of 2026-11-02, from the code. "Exists" lists what is built; "Wanted" what the plan adds.
+Status as of 2026-11-09, from the code. "Exists" lists what is built; "Wanted" what the plan adds.
+Whether a built feature is finished, measured or waiting for a migration is in `docs/progress.md`.
 
 ### 1. Candidate profile (P0; import is P1)
 
 - **Exists:** headline, summary, location, years of experience, languages, work modes; up to 50 skills
-  with level, years and evidence.
-- **Wanted:** education, work experience, projects and achievements
-  ([ADR 0008](decisions/0008-structured-candidate-profile.md), proposed); certifications; GitHub,
-  LinkedIn and portfolio links; a profile completeness indicator; technical and soft skills.
+  with level, years and evidence; experience, education and project entries with skills linked to
+  experience and projects, and a completeness checklist
+  ([ADR 0008](decisions/0008-structured-candidate-profile.md), accepted; migrations `0014` and `0015`
+  not applied outside the test database).
+- **Wanted:** achievements; certifications; GitHub, LinkedIn and portfolio links; technical and soft
+  skills.
 - **P1:** CV upload with extraction ([ADR 0006](decisions/0006-storage-provider-abstraction.md),
   proposed) and portfolio import. Extracted values are suggestions the user approves; they never become
   verified profile data on their own.
@@ -75,8 +78,8 @@ the match grounded in the breakdown, and improvement suggestions built from miss
 ### 5. Application assistant (foundation exists)
 
 Tailored CV text and cover letters from a verified-local model, grounded per sentence, user edits kept,
-out-of-date flag. Wanted: use of experience and project entries (ADR 0008 phase 1b), better drafts for
-thin profiles.
+out-of-date flag. Experience and project entries are used in drafts (ADR 0008 phase 1b: implemented
+and measured on holdout 5, not complete; `docs/progress.md`). Wanted: better drafts for thin profiles.
 
 ### 6. Application tracking (exists)
 

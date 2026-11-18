@@ -7,6 +7,7 @@ import { addMyExperience, removeMyExperience, updateMyExperience } from "../inde
 import {
   EMPTY_EXPERIENCE_FORM_VALUES,
   EXPERIENCE_FIELDS,
+  EXPERIENCE_MULTI_FIELDS,
   type ExperienceField,
   toExperienceFormValues,
 } from "./form";
@@ -20,7 +21,7 @@ type State = EntryFormState<ExperienceField>;
  */
 export async function addExperienceAction(_previous: State, formData: FormData): Promise<State> {
   const user = await requireUser();
-  const values = readEntryForm(formData, EXPERIENCE_FIELDS);
+  const values = readEntryForm(formData, EXPERIENCE_FIELDS, EXPERIENCE_MULTI_FIELDS);
   const result = await addMyExperience(user, values);
   if (result.ok) revalidatePath("/profile");
   return addEntryState(values, result, {
@@ -37,7 +38,7 @@ export async function addExperienceAction(_previous: State, formData: FormData):
 export async function updateExperienceAction(_previous: State, formData: FormData): Promise<State> {
   const user = await requireUser();
   const id = formData.get("id");
-  const values = readEntryForm(formData, EXPERIENCE_FIELDS);
+  const values = readEntryForm(formData, EXPERIENCE_FIELDS, EXPERIENCE_MULTI_FIELDS);
   const result = await updateMyExperience(user, typeof id === "string" ? id : "", values);
   if (result.ok || result.reason === "not_found") revalidatePath("/profile");
   return updateEntryState(values, result, {

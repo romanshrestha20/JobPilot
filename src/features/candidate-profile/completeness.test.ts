@@ -28,6 +28,7 @@ const project = {
   url: null,
   startMonth: null,
   endMonth: null,
+  skills: [],
   updatedAt: now,
 };
 

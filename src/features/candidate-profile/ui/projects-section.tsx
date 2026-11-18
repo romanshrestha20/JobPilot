@@ -4,7 +4,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { linkClass } from "@/components/ui/link";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMonthRange } from "../entry-fields";
+import { type LinkedSkill, formatMonthRange } from "../entry-fields";
 import { addProjectAction, deleteProjectAction, updateProjectAction } from "../projects/actions";
 import { EMPTY_PROJECT_FORM_VALUES, toProjectFormValues } from "../projects/form";
 import { type CandidateProjectDto, PROJECT_LIMITS } from "../projects/validation";
@@ -16,8 +16,9 @@ import {
   type EntryFieldsProps,
 } from "./entry-section";
 import { MonthFields } from "./month-fields";
+import { LinkedSkills, SkillPicker } from "./skill-picker";
 
-function ProjectFields({ idPrefix, values, errors, autoFocus }: EntryFieldsProps) {
+function ProjectFields({ idPrefix, values, errors, autoFocus, skills }: EntryFieldsProps) {
   return (
     <>
       <FormField id={`${idPrefix}-name`} label="Project name" error={errors.name}>
@@ -88,6 +89,12 @@ function ProjectFields({ idPrefix, values, errors, autoFocus }: EntryFieldsProps
         startRequired={false}
         endHint="Optional. Leave empty if the project is ongoing."
       />
+      <SkillPicker
+        idPrefix={idPrefix}
+        skills={skills}
+        selected={values.skillIds}
+        error={errors.skillIds}
+      />
     </>
   );
 }
@@ -98,6 +105,7 @@ function ProjectView({ entry }: { entry: CandidateProjectDto }) {
       <EntryHeading title={entry.name} meta={formatMonthRange(entry.startMonth, entry.endMonth)} />
       <EntryText label="Your contribution" text={entry.contribution} />
       <EntryText text={entry.description} />
+      <LinkedSkills skills={entry.skills} />
       {entry.url && (
         <p className="text-body-sm wrap-anywhere">
           {/* Shown as a link for the owner only; the server never fetches it. */}
@@ -134,6 +142,12 @@ const config: EntrySectionConfig<CandidateProjectDto> = {
   deleteAction: deleteProjectAction,
 };
 
-export function ProjectsSection({ entries }: { entries: CandidateProjectDto[] }) {
-  return <EntrySection entries={entries} config={config} />;
+export function ProjectsSection({
+  entries,
+  skills,
+}: {
+  entries: CandidateProjectDto[];
+  skills: LinkedSkill[];
+}) {
+  return <EntrySection entries={entries} config={config} skills={skills} />;
 }

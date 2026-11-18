@@ -4,7 +4,7 @@ import { FormField } from "@/components/ui/form-field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { formatMonthRange } from "../entry-fields";
+import { type LinkedSkill, formatMonthRange } from "../entry-fields";
 import {
   addExperienceAction,
   deleteExperienceAction,
@@ -25,8 +25,9 @@ import {
   type EntryFieldsProps,
 } from "./entry-section";
 import { MonthFields } from "./month-fields";
+import { LinkedSkills, SkillPicker } from "./skill-picker";
 
-function ExperienceFields({ idPrefix, values, errors, autoFocus }: EntryFieldsProps) {
+function ExperienceFields({ idPrefix, values, errors, autoFocus, skills }: EntryFieldsProps) {
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-3">
@@ -89,6 +90,12 @@ function ExperienceFields({ idPrefix, values, errors, autoFocus }: EntryFieldsPr
           />
         )}
       </FormField>
+      <SkillPicker
+        idPrefix={idPrefix}
+        skills={skills}
+        selected={values.skillIds}
+        error={errors.skillIds}
+      />
     </>
   );
 }
@@ -102,6 +109,7 @@ function ExperienceView({ entry }: { entry: CandidateExperienceDto }) {
         meta={[EXPERIENCE_KIND_LABELS[entry.kind], range].filter(Boolean).join(" · ")}
       />
       <EntryText text={entry.description} />
+      <LinkedSkills skills={entry.skills} />
     </>
   );
 }
@@ -124,6 +132,12 @@ const config: EntrySectionConfig<CandidateExperienceDto> = {
   deleteAction: deleteExperienceAction,
 };
 
-export function ExperienceSection({ entries }: { entries: CandidateExperienceDto[] }) {
-  return <EntrySection entries={entries} config={config} />;
+export function ExperienceSection({
+  entries,
+  skills,
+}: {
+  entries: CandidateExperienceDto[];
+  skills: LinkedSkill[];
+}) {
+  return <EntrySection entries={entries} config={config} skills={skills} />;
 }

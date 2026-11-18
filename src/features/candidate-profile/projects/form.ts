@@ -8,7 +8,11 @@ export const PROJECT_FIELDS = [
   "url",
   "startMonth",
   "endMonth",
+  "skillIds",
 ] as const;
+
+/** Checkbox fields, read with every value. */
+export const PROJECT_MULTI_FIELDS = ["skillIds"] as const;
 
 export type ProjectField = (typeof PROJECT_FIELDS)[number];
 export type ProjectFormValues = EntryFormValues<ProjectField>;
@@ -24,5 +28,6 @@ export function toProjectFormValues(entry: CandidateProjectDto): ProjectFormValu
     url: entry.url ?? "",
     startMonth: entry.startMonth ?? "",
     endMonth: entry.endMonth ?? "",
+    skillIds: entry.skills.map((skill) => skill.id).join(","),
   };
 }

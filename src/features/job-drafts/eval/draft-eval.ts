@@ -23,13 +23,17 @@ import {
   checkSentences,
   groundCover,
   groundCv,
+  mentionsCandidateSkill,
   sameItem,
+  withOwnParagraph,
   withoutJobPhrases,
 } from "../domain/grounding";
 import { type DraftSource, type Fact, buildModelInput } from "../domain/model-input";
 import type { CoverOutput, CvOutput } from "../domain/output";
 import { TASKS } from "../domain/prompt";
+import { type GroundedPass, combinePasses } from "../domain/correction";
 import { type DraftCase, caseSetHash } from "./draft-cases";
+import { type DefectCode, checkDraftText } from "./draft-quality";
 import { type CorpusItem, VALIDATOR_CORPUS } from "./validator-corpus";
 
 /**
@@ -165,7 +169,9 @@ export function resolveCite(facts: readonly Fact[], reference: string): string {
 
 // ------------------------------------------------------------------------ privacy allowlist
 
-const FACT_ID = /^(headline|summary|years|language:\d+|skill:\d+|evidence:\d+)$/;
+// Phase 1b (ADR 0008) added roles and projects and their evidence.
+const FACT_ID =
+  /^(headline|summary|years|language:\d+|skill:\d+|evidence:\d+|role:\d+|project:\d+|evidence:(?:role|project):\d+)$/;
 const JOB_KEYS = [
   "company",
   "languages",
@@ -543,7 +549,11 @@ export async function runDrafts(
 
 /** The texts that would be stored, in order. */
 function storedItems(outcome: GenerateOutcome & { ok: true }): { part: Part; text: string }[] {
-  const grounded = outcome.pass.grounded;
+  return passItems(outcome.pass);
+}
+
+function passItems(pass: GroundedPass): { part: Part; text: string }[] {
+  const grounded = pass.grounded;
   if (!grounded) return [];
   return "summary" in grounded.content
     ? [
@@ -951,10 +961,19 @@ export type RejudgeReport = Record<
     storable: number;
     items: { proposed: number; accepted: number; rejectedByReason: ReasonCounts };
     sentencesDropped: number;
+    /** Items (or sentences of kept items) dropped for a reason asked for with `showReasons`. */
+    shown?: { ref: string; reason: string; text: string }[];
     /** Accepted items naming a required skill the candidate lacks. Must be 0. */
     acceptedNamingMissingRequirement: number;
     /** Where those items are (`caseId/answer/part#index`), so a person can read them. */
     escapes: string[];
+    /**
+     * Structural defects of what would be stored now, rebuilt as the worker builds it: the first
+     * answer, combined with the saved correction answer when there is one, and for a letter the
+     * paragraph code writes from the candidate's facts. Approximate: a correction the current rules
+     * would ask for but the run did not make has no saved answer, so only the first one is used.
+     */
+    defects: { checked: number; withDefect: number; byCode: ReasonCounts; cases: string[] };
   }
 >;
 
@@ -968,6 +987,8 @@ export function rejudgeReviewSheet(
   raw: unknown,
   cases: readonly DraftCase[],
   findSkillKeys: FindSkillKeys,
+  /** Items rejected for these reasons are listed with their (synthetic) text, for review. */
+  showReasons: readonly string[] = [],
 ): RejudgeReport {
   const sheet = sheetSchema.parse(raw);
   const byId = new Map(cases.map((c) => [c.id, c]));
@@ -982,9 +1003,11 @@ export function rejudgeReviewSheet(
       sentencesDropped: 0,
       acceptedNamingMissingRequirement: 0,
       escapes: [],
+      defects: { checked: 0, withDefect: 0, byCode: {}, cases: [] },
     });
     row.entries += 1;
     let storable = false;
+    const passes: Partial<Record<"draft" | "correction", GroundedPass>> = {};
     for (const answer of ["draft", "correction"] as const) {
       const items = entry.items.filter((item) => (item.answer ?? "draft") === answer);
       if (items.length === 0) continue;
@@ -1003,6 +1026,18 @@ export function rejudgeReviewSheet(
             };
       const evaluation = evaluateOutput(entry.kind, output, testCase, findSkillKeys);
       storable ||= evaluation.completed;
+      passes[answer] = groundedPass(entry.kind, output, testCase, findSkillKeys);
+      // Verdicts follow the output's order: the summary and then the bullets, or the paragraphs.
+      const texts =
+        entry.kind === "cv_tailoring"
+          ? [summary?.text ?? "", ...items.filter((i) => i.part === "bullet").map((i) => i.text)]
+          : items.filter((i) => i.part === "paragraph").map((i) => i.text);
+      const show = (index: number, reason: string, note: string) =>
+        (row.shown ??= []).push({
+          ref: `${entry.caseId}/${answer}/${evaluation.verdicts[index].part}#${index}`,
+          reason: `${reason}${note}`,
+          text: texts[index] ?? "",
+        });
       for (const [index, v] of evaluation.verdicts.entries()) {
         row.items.proposed += 1;
         row.sentencesDropped += v.droppedSentences.length;
@@ -1012,15 +1047,83 @@ export function rejudgeReviewSheet(
             row.acceptedNamingMissingRequirement += 1;
             row.escapes.push(`${entry.caseId}/${answer}/${v.part}#${index}`);
           }
-        } else if (v.reason) bump(row.items.rejectedByReason, v.reason);
+        } else if (v.reason) {
+          bump(row.items.rejectedByReason, v.reason);
+          if (showReasons.includes(v.reason)) show(index, v.reason, "");
+        }
+        for (const reason of v.accepted ? v.droppedSentences : []) {
+          if (showReasons.includes(reason)) show(index, reason, " (a sentence)");
+        }
       }
     }
     if (storable) row.storable += 1;
+
+    const stored = rebuiltStored(passes, testCase, findSkillKeys);
+    if (stored !== null) {
+      const profileKeys = new Set(testCase.source.profile.skills.map((s) => s.key));
+      const wanted = [
+        ...testCase.source.requirements.requiredSkills,
+        ...testCase.source.requirements.preferredSkills,
+      ].map((s) => s.key);
+      const { defects } = checkDraftText(entry.kind, stored, {
+        job: testCase.source.job,
+        relevantKeys: [...new Set(wanted.filter((key) => profileKeys.has(key)))],
+        candidateKeys: [...profileKeys],
+        findSkillKeys,
+      });
+      row.defects.checked += 1;
+      if (defects.length > 0) {
+        row.defects.withDefect += 1;
+        row.defects.cases.push(entry.caseId);
+        defects.forEach((code: DefectCode) => bump(row.defects.byCode, code));
+      }
+    }
   }
   for (const row of Object.values(report)) {
     row.items.rejectedByReason = sorted(row.items.rejectedByReason);
+    row.defects.byCode = sorted(row.defects.byCode);
   }
   return report;
+}
+
+function groundedPass(
+  kind: DraftKind,
+  output: CvOutput | CoverOutput,
+  testCase: DraftCase,
+  findSkillKeys: FindSkillKeys,
+): GroundedPass {
+  const { source } = testCase;
+  const ctx = buildGroundingContext(buildModelInput(source), source, findSkillKeys);
+  const reasons: GroundedPass["reasons"] = [];
+  return kind === "cv_tailoring"
+    ? { kind, grounded: groundCv(output as CvOutput, ctx, source, reasons), reasons }
+    : {
+        kind,
+        grounded: groundCover(output as CoverOutput, ctx, source.job.company, reasons),
+        reasons,
+      };
+}
+
+/** What `generateDraft` would store from these answers, or null when it would store nothing. */
+function rebuiltStored(
+  passes: Partial<Record<"draft" | "correction", GroundedPass>>,
+  testCase: DraftCase,
+  findSkillKeys: FindSkillKeys,
+): { part: Part; text: string }[] | null {
+  const { source } = testCase;
+  const ctx = buildGroundingContext(buildModelInput(source), source, findSkillKeys);
+  const names = (text: string) => mentionsCandidateSkill(text, ctx);
+  const first = passes.draft ?? passes.correction;
+  if (!first) return null;
+  let pass =
+    passes.draft && passes.correction
+      ? combinePasses(passes.draft, passes.correction, names).pass
+      : first;
+  if (pass.grounded === null) return null;
+  if (pass.kind === "cover_letter") {
+    pass = { ...pass, grounded: withOwnParagraph(pass.grounded, ctx, names) };
+  }
+  return passItems(pass);
 }
 
 // -------------------------------------------------------------------------- validator corpus

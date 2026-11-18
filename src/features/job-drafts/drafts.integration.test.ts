@@ -227,8 +227,10 @@ describe("the sources expose only what drafts may use", () => {
 
     const profile = await sources.profile(owner.owner.id);
     expect(Object.keys(profile).sort()).toEqual([
+      "experience",
       "headline",
       "languages",
+      "projects",
       "skills",
       "summary",
       "yearsOfExperience",

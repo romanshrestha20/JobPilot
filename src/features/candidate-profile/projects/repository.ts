@@ -1,12 +1,19 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { EntryRepository } from "../entries";
-import { fromStoredMonth, toStoredMonth } from "../entry-fields";
-import { candidateProject } from "../schema";
+import {
+  type LinkedSkill,
+  MAX_LINKED_SKILLS,
+  fromStoredMonth,
+  toStoredMonth,
+} from "../entry-fields";
+import { candidateProject, candidateProjectSkill, candidateSkill } from "../schema";
 import { type CandidateProjectDto, PROJECT_LIMITS, type ProjectInput } from "./validation";
 import { guardRepository } from "@/lib/db-error";
 
-export type CandidateProjectRecord = typeof candidateProject.$inferSelect;
+export type CandidateProjectRecord = typeof candidateProject.$inferSelect & {
+  skills: LinkedSkill[];
+};
 
 const toColumns = (data: ProjectInput) => ({
   name: data.name,
@@ -26,11 +33,13 @@ export function toProjectDto(record: CandidateProjectRecord): CandidateProjectDt
     url: record.url,
     startMonth: fromStoredMonth(record.startMonth),
     endMonth: fromStoredMonth(record.endMonth),
+    skills: record.skills,
     updatedAt: record.updatedAt,
   };
 }
 
-type Transaction = Parameters<Parameters<PostgresJsDatabase["transaction"]>[0]>[0];
+type Db = PostgresJsDatabase;
+type Transaction = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * Serializes writes of one user's entries for the rest of the transaction, then counts them, so
@@ -47,26 +56,102 @@ async function lockAndCount(tx: Transaction, userId: string): Promise<number> {
   return count;
 }
 
+/**
+ * Replaces an entry's skill links. Only skills the user owns are linked: a foreign or unknown id
+ * is dropped here, and the composite foreign key would refuse it anyway.
+ */
+async function replaceSkillLinks(
+  tx: Transaction,
+  userId: string,
+  projectId: string,
+  skillIds: string[],
+) {
+  await tx
+    .delete(candidateProjectSkill)
+    .where(
+      and(eq(candidateProjectSkill.projectId, projectId), eq(candidateProjectSkill.userId, userId)),
+    );
+  if (skillIds.length === 0) return;
+  const owned = await tx
+    .select({ id: candidateSkill.id })
+    .from(candidateSkill)
+    .where(and(eq(candidateSkill.userId, userId), inArray(candidateSkill.id, skillIds)))
+    .limit(MAX_LINKED_SKILLS);
+  if (owned.length === 0) return;
+  await tx
+    .insert(candidateProjectSkill)
+    .values(owned.map(({ id }) => ({ projectId, skillId: id, userId })));
+}
+
+/** The linked skills of the given entries, by entry id, sorted by name. */
+async function skillsByEntry(
+  q: Db | Transaction,
+  userId: string,
+  entryIds: string[],
+): Promise<Map<string, LinkedSkill[]>> {
+  const byEntry = new Map<string, LinkedSkill[]>();
+  if (entryIds.length === 0) return byEntry;
+  const rows = await q
+    .select({
+      entryId: candidateProjectSkill.projectId,
+      id: candidateSkill.id,
+      name: candidateSkill.displayName,
+    })
+    .from(candidateProjectSkill)
+    .innerJoin(
+      candidateSkill,
+      and(
+        eq(candidateSkill.id, candidateProjectSkill.skillId),
+        eq(candidateSkill.userId, candidateProjectSkill.userId),
+      ),
+    )
+    .where(
+      and(
+        eq(candidateProjectSkill.userId, userId),
+        inArray(candidateProjectSkill.projectId, entryIds),
+      ),
+    )
+    .orderBy(asc(sql`lower(${candidateSkill.displayName})`), asc(candidateSkill.id))
+    // Bounded: at most the entry cap times the link cap.
+    .limit(PROJECT_LIMITS.maxEntries * MAX_LINKED_SKILLS);
+  for (const { entryId, id, name } of rows) {
+    byEntry.set(entryId, [...(byEntry.get(entryId) ?? []), { id, name }]);
+  }
+  return byEntry;
+}
+
+async function withSkills(
+  q: Db | Transaction,
+  userId: string,
+  row: typeof candidateProject.$inferSelect,
+): Promise<CandidateProjectRecord> {
+  return { ...row, skills: (await skillsByEntry(q, userId, [row.id])).get(row.id) ?? [] };
+}
+
 export function createProjectRepository(
   db: PostgresJsDatabase,
 ): EntryRepository<ProjectInput, CandidateProjectRecord> {
   // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
   return guardRepository({
     async listByUserId(userId) {
-      return (
-        db
-          .select()
-          .from(candidateProject)
-          .where(eq(candidateProject.userId, userId))
-          // Ongoing first, then the most recent: the usual CV order.
-          .orderBy(
-            sql`${candidateProject.endMonth} desc nulls first`,
-            sql`${candidateProject.startMonth} desc nulls last`,
-            asc(candidateProject.id),
-          )
-          // Bounded: a user can never hold more than the limit.
-          .limit(PROJECT_LIMITS.maxEntries)
+      const rows = await db
+        .select()
+        .from(candidateProject)
+        .where(eq(candidateProject.userId, userId))
+        // Ongoing first, then the most recent: the usual CV order.
+        .orderBy(
+          sql`${candidateProject.endMonth} desc nulls first`,
+          sql`${candidateProject.startMonth} desc nulls last`,
+          asc(candidateProject.id),
+        )
+        // Bounded: a user can never hold more than the limit.
+        .limit(PROJECT_LIMITS.maxEntries);
+      const skills = await skillsByEntry(
+        db,
+        userId,
+        rows.map((row) => row.id),
       );
+      return rows.map((row) => ({ ...row, skills: skills.get(row.id) ?? [] }));
     },
 
     async create(userId, data) {
@@ -79,18 +164,23 @@ export function createProjectRepository(
           .insert(candidateProject)
           .values({ userId, ...toColumns(data) })
           .returning();
-        return { ok: true, entry: row } as const;
+        await replaceSkillLinks(tx, userId, row.id, data.skillIds);
+        return { ok: true, entry: await withSkills(tx, userId, row) } as const;
       });
     },
 
     async update(userId, id, data) {
-      const [row] = await db
-        .update(candidateProject)
-        .set({ ...toColumns(data), updatedAt: sql`now()` })
-        // The owner is part of the WHERE clause: someone else's id matches nothing.
-        .where(and(eq(candidateProject.id, id), eq(candidateProject.userId, userId)))
-        .returning();
-      return row ?? null;
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(candidateProject)
+          .set({ ...toColumns(data), updatedAt: sql`now()` })
+          // The owner is part of the WHERE clause: someone else's id matches nothing.
+          .where(and(eq(candidateProject.id, id), eq(candidateProject.userId, userId)))
+          .returning();
+        if (!row) return null;
+        await replaceSkillLinks(tx, userId, row.id, data.skillIds);
+        return withSkills(tx, userId, row);
+      });
     },
 
     async delete(userId, id) {

@@ -4,6 +4,7 @@ import { type ReactNode, useActionState, useEffect, useRef, useState } from "rea
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import type { LinkedSkill } from "../entry-fields";
 import type { EntryFormState, EntryFormValues } from "../entry-form";
 
 type FormAction = (state: EntryFormState, formData: FormData) => Promise<EntryFormState>;
@@ -13,6 +14,8 @@ export type EntryFieldsProps = {
   values: EntryFormValues;
   errors: Record<string, string>;
   autoFocus: boolean;
+  /** The candidate's skills, for sections that link skills to an entry. */
+  skills: LinkedSkill[];
 };
 
 /** Everything that differs between experience, education and projects. */
@@ -42,9 +45,11 @@ export type EntrySectionConfig<Dto extends { id: string }> = {
 export function EntrySection<Dto extends { id: string }>({
   entries,
   config,
+  skills = [],
 }: {
   entries: Dto[];
   config: EntrySectionConfig<Dto>;
+  skills?: LinkedSkill[];
 }) {
   const headingId = `${config.id}-heading`;
   const atLimit = entries.length >= config.maxEntries;
@@ -68,7 +73,13 @@ export function EntrySection<Dto extends { id: string }>({
         ) : (
           <ul className="flex flex-col gap-3" aria-label={`Your ${config.title.toLowerCase()}`}>
             {entries.map((entry) => (
-              <EntryItem key={entry.id} entry={entry} config={config} headingId={headingId} />
+              <EntryItem
+                key={entry.id}
+                entry={entry}
+                config={config}
+                headingId={headingId}
+                skills={skills}
+              />
             ))}
           </ul>
         )}
@@ -77,14 +88,20 @@ export function EntrySection<Dto extends { id: string }>({
             You have reached the limit of {config.maxEntries}. Remove one to add another.
           </Alert>
         ) : (
-          <AddEntry config={config} />
+          <AddEntry config={config} skills={skills} />
         )}
       </CardContent>
     </Card>
   );
 }
 
-function AddEntry<Dto extends { id: string }>({ config }: { config: EntrySectionConfig<Dto> }) {
+function AddEntry<Dto extends { id: string }>({
+  config,
+  skills,
+}: {
+  config: EntrySectionConfig<Dto>;
+  skills: LinkedSkill[];
+}) {
   const [open, setOpen] = useState(false);
   const [dismissed, setDismissed] = useState<EntryFormState | null>(null);
   const [state, formAction, pending] = useActionState<EntryFormState, FormData>(config.addAction, {
@@ -126,6 +143,7 @@ function AddEntry<Dto extends { id: string }>({ config }: { config: EntrySection
             values={failed ? failed.values : config.emptyValues}
             errors={failed ? failed.fieldErrors : {}}
             autoFocus
+            skills={skills}
           />
           <div aria-live="polite" className="empty:hidden">
             {failed && (
@@ -165,10 +183,12 @@ function EntryItem<Dto extends { id: string }>({
   entry,
   config,
   headingId,
+  skills,
 }: {
   entry: Dto;
   config: EntrySectionConfig<Dto>;
   headingId: string;
+  skills: LinkedSkill[];
 }) {
   const [editing, setEditing] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -225,6 +245,7 @@ function EntryItem<Dto extends { id: string }>({
             values={failed ? failed.values : config.toValues(entry)}
             errors={failed ? failed.fieldErrors : {}}
             autoFocus
+            skills={skills}
           />
           <div aria-live="polite" className="empty:hidden">
             {failed && (

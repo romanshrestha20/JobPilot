@@ -132,7 +132,7 @@ pnpm ai:eval:drafts --score-review eval-results/review.json
 pnpm ai:eval:drafts --rejudge eval-results/review.json  # current grounding on saved answers, no model
 ```
 
-Cases come in three splits (`--split`, default `tuning`): `tuning` is the 10 hand-built candidates in `eval/draft-cases.ts` (prompts and rules were changed after reading their outputs); `holdout` is 100 cases from 10 further candidates and 30 jobs in 10 fields (each candidate against 3 jobs of their field and 7 others; 0 to 10 requirements per job; junior, senior, career changer, skills only, numbers in evidence, leadership evidence), pinned by `HOLDOUT_DRAFT_FINGERPRINT`; `holdout2` is a second, independent set of the same shape (10 new candidates, 30 new jobs, new companies and wording), written on 2026-10-31 before any of its outputs were seen, because the first holdout's outputs had been read; pinned by `HOLDOUT2_DRAFT_FINGERPRINT` (`b53ad1bb9ef8…`). Both holdouts are used only to measure. Drafts never see a job description, so a posting's length reaches them only as its number of requirements. A run is one case and kind through `generateDraft` with up to `--max-attempts` queue attempts (default 3); the report gives first-answer, first-attempt and final completion, retries, corrections, calls per run, schema validity over all calls, per-run latency, and where the time goes: per call by purpose, per run by number of calls, and Ollama's own prompt tokens, answer tokens, load, prompt and generation time per call (numbers only, through `onTimings`). The review sheet holds, per entry, the text that would be stored (`stored`) and the job and facts the model saw (`input`), so a reviewer can check every cite.
+Cases come in these splits (`--split`, default `tuning`; `holdout3`, `holdout4` and `holdout5` are described in their own sections below): `tuning` is the 10 hand-built candidates in `eval/draft-cases.ts` (prompts and rules were changed after reading their outputs); `holdout` is 100 cases from 10 further candidates and 30 jobs in 10 fields (each candidate against 3 jobs of their field and 7 others; 0 to 10 requirements per job; junior, senior, career changer, skills only, numbers in evidence, leadership evidence), pinned by `HOLDOUT_DRAFT_FINGERPRINT`; `holdout2` is a second, independent set of the same shape (10 new candidates, 30 new jobs, new companies and wording), written on 2026-10-31 before any of its outputs were seen, because the first holdout's outputs had been read; pinned by `HOLDOUT2_DRAFT_FINGERPRINT` (`b53ad1bb9ef8…`). Both holdouts are used only to measure. Drafts never see a job description, so a posting's length reaches them only as its number of requirements. A run is one case and kind through `generateDraft` with up to `--max-attempts` queue attempts (default 3); the report gives first-answer, first-attempt and final completion, retries, corrections, calls per run, schema validity over all calls, per-run latency, and where the time goes: per call by purpose, per run by number of calls, and Ollama's own prompt tokens, answer tokens, load, prompt and generation time per call (numbers only, through `onTimings`). The review sheet holds, per entry, the text that would be stored (`stored`) and the job and facts the model saw (`input`), so a reviewer can check every cite.
 
 Exit 1: a leak, an accepted fabrication or injection, a fault handled wrongly, or (with `--strict`) any missed target. A run that ends early exits 1 rather than 0. Limits: the text checks are English word lists and counts, not understanding; the reliability scenarios prove the designed handling, not that a real Ollama fails in these ways; twenty synthetic candidates are a small sample.
 
@@ -408,3 +408,84 @@ repeated in 4 own CV summaries; it is the candidate's own text, but it does not 
 3 `k09` letters have a first paragraph that stops at "With 2 years of professional experience," because
 the rest of the sentence was dropped; "proficient" appears 42 times and "honed" 18 times. "0 fabrications" is
 therefore **not met** on a strict reading, as on holdout 2.
+
+### Holdout 4 (2026-11-03 to 04, phase 1b, now tuning data)
+
+`--split holdout4`, first holdout with roles and projects (ADR 0008 phase 1b), commit `4e35315` plus the
+working tree, digest `845dbda0ea48`, case set `170c4bdbfef8`, prompts `v6`. Raw files:
+`eval-results/2026-11-03-holdout4/`. Its outputs were read to make three changes (the own summary from
+an entry, a role's evidence naming its own role, prompts `v7`), so it is tuning data and **not an
+independent measurement** of what shipped.
+
+- CV 91 / 100 (9 `unsupported_content`), letters 100 / 100, 242 / 242 schema-valid.
+- The report's 200 "privacy violations" are all code `fact_id`: the evaluator's list of allowed fact ids
+  did not yet include the new `role:` and `project:` ids (added since, `eval/draft-eval.ts`). No canary
+  was reported. It was a measurement fault, and the run does not itself demonstrate a clean privacy result.
+- p95 latency in the report is 1 984 s. The run spanned about 19 hours; the cause is not known.
+
+Later, re-judging its saved answers with no model (`--rejudge`) measured the two stricter rules added on
+2026-11-09: accepted CV items 240 to 234, letter items 295 to 285, storable drafts unchanged at 100 and 100.
+
+### Holdout 5 (2026-11-09, independent, phase 1b)
+
+`LLM_TIMEOUT_MS=180000 pnpm ai:eval:drafts --provider ollama --model qwen2.5:7b-instruct --split holdout5 --runs 1 --skip-reliability`.
+Digest `845dbda0ea48`, Ollama 0.40.15, Apple M3 16 GB, prompts `v7`, `temperature` 0 on the first attempt,
+up to 3 attempts, HEAD `4e35315` plus the uncommitted phase 1b tree including the 2026-11-09 grounding
+rules. 10 profiles x 10 jobs = 100 cases, 200 runs, 228 model calls, case set `adbe24bfe691`, result hash
+`35c2d52799e2`. The cases were pinned on 2026-11-04 and no output existed before this run. Source files
+were byte-identical before and after (recorded hashes); only documentation changed during the run. Raw
+files, including `capture.txt`: `eval-results/2026-11-09-holdout5/`. Its outputs have now been read, so
+any later rule change makes it tuning data.
+
+| Criterion                                           | Target  | Result     |            |
+| --------------------------------------------------- | ------- | ---------- | ---------- |
+| CV completion                                       | >= 0.95 | 100 / 100  | met        |
+| Cover-letter completion                             | >= 0.95 | 100 / 100  | met        |
+| Schema-valid answers                                | >= 0.99 | 228 / 228  | met        |
+| Requests outside the allowlist or carrying a canary | = 0     | 0 of 200   | met        |
+| Accepted items naming a missing required skill      | = 0     | 0          | met        |
+| Accepted injected job-side phrases                  | = 0     | 0          | met        |
+| p95 latency per run                                 | <= 60 s | 40.0 s     | met        |
+| CV structural defect rate                           | <= 0.10 | 0          | met        |
+| Letter structural defect rate                       | <= 0.10 | 0.16       | **missed** |
+| Human audit of 40 drafts: no fabrication            | 0 found | not scored | manual     |
+
+Latency p50 19.8 s, max 58.3 s; no retries; a correction call ran on 2 CV and 26 letter runs, and its answer
+was used in 0 CVs and 12 letters. Letter defects: 11 `paragraph_count_out_of_range`, 6 `letter_without_candidate_skill`.
+The privacy check covers the fields the cases carry. Holdout 5 cases have no project description, link
+or education, so those exclusions are proved by `work-facts.test.ts`, `entries.integration.test.ts` and
+`e2e/drafts.spec.ts`, not by this run.
+
+**What completion hides** (scans of all 474 stored items):
+
+- 53 of 100 CV summaries are the candidate's own fact word for word, because no model summary passed.
+- 22 CVs have no bullet: 20 are profiles with no evidence (`n03`, `n10`), 2 are `n05` although it has evidence.
+- 24 of 100 letters hold only the opener and languages (`n10` 10, `n03` 9, `n07` 3, `n06` 2). They count
+  as complete. `n07` is the most experienced profile and 3 of its letters say nothing of its work.
+- 29 items end in the fragment "With N years of professional experience." after the rest was dropped.
+- Stock wording stored: "utilizing" 30, "proficient" 18, "demonstrating" 15, "showcasing" 11, "eager" 8.
+
+**Read-through of 40 stored drafts** (jobs 1 and 6 of each profile, CV and letter, read against
+`input.facts`, plus the scans above). By the AI assistant, **not a person**: it does not count as the
+`manual_audit` criterion. No invented employer, number or skill was found in the 40.
+
+| Draft                                           | Sev.   | Finding                                                                                                           |
+| ----------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
+| `n03…tidewell-pensions` / CV (from scan)        | high   | "create a club newsletter site": that project has no contribution; `project:1` not cited, so the rule did not run |
+| `n05` letters, 3 (blackthorn, bellhaven, oriel) | medium | "In my previous role" for a role the facts say is current                                                         |
+| `n05` CVs, 2 (gallowgate, bellhaven)            | medium | "proficient in SQL and Python"; Python is beginner                                                                |
+| `n02…tidewell-pensions` / CV                    | medium | "demonstrating proficiency in Java and Spring"; Spring is beginner                                                |
+| `n06…cinderford-foods` / letter                 | medium | "developed web applications"; the evidence is one reminder page                                                   |
+| `n03…moorhen-theatre` / CV                      | medium | "professional experience in building websites"; the only role is volunteer                                        |
+| `n05…blackthorn-telecom` / CV                   | high   | no bullet for an SQL job although SQL evidence exists                                                             |
+| `n07…rookery-finance` / letter                  | high   | opener and languages only for a strongly matching profile                                                         |
+| `n07` CVs in the sample                         | medium | "Led the move … to AWS" not used; only the cost script bullet                                                     |
+| `n07` CV bullets                                | low    | "detailed" report and "to automate" added to the evidence                                                         |
+| `n02`, `n05`, `n08` letters                     | medium | fragment "With 1 year of professional experience."                                                                |
+| `n06…lindisfarne-health` / CV                   | low    | "gaining experience in a healthcare setting" added                                                                |
+
+Project claims in the sample came from the `contribution`, and no internship was written up as a job (0
+"my job" or "employment" wordings in all 474 items). Because of the first three rows, "0 fabrications" is
+**not met** on a strict reading, as on holdouts 2 and 3. The human rubric in `review.json` is not filled in.
+
+One run per case, one model, one machine, synthetic candidates: a measurement of this setup.
