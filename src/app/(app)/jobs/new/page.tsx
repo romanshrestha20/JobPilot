@@ -3,7 +3,7 @@ import { LoadingState } from "@/components/layout/loading-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageShell } from "@/components/layout/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
-import { JobForm } from "@/features/job-intake";
+import { JobForm, listMyJobFacets } from "@/features/job-intake";
 import { requireUser } from "@/features/identity/server";
 
 export const metadata = { title: "Add a job · JobPilot" };
@@ -25,11 +25,12 @@ export default function NewJobPage() {
 
 // Signed-out visitors are redirected here too; the proxy is only the first, optimistic check.
 async function NewJobContent() {
-  await requireUser();
+  const user = await requireUser();
+  const { category } = await listMyJobFacets(user);
   return (
     <Card>
       <CardContent>
-        <JobForm />
+        <JobForm categories={category.map((c) => c.value)} />
       </CardContent>
     </Card>
   );

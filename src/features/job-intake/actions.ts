@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/features/identity/server";
-import { readJobForm, toFieldErrors } from "./form";
+import { readAllowDuplicate, readJobForm, toFieldErrors } from "./form";
 import type { JobFormState, JobStatusFormState } from "./form";
 import { createMyJob, deleteMyJob, updateMyJob, updateMyJobStatus } from "./index";
 import { JOB_STATUS_LABELS } from "./validation";
@@ -18,9 +18,14 @@ export async function createJobAction(
 ): Promise<JobFormState> {
   const user = await requireUser();
   const values = readJobForm(formData);
-  const result = await createMyJob(user, values);
+  const result = await createMyJob(user, values, {
+    allowDuplicate: readAllowDuplicate(formData),
+  });
 
   if (!result.ok) {
+    if (result.reason === "duplicate") {
+      return { status: "duplicate", values, duplicates: result.duplicates };
+    }
     return { status: "error", values, fieldErrors: toFieldErrors(result.errors) };
   }
   // redirect() throws, so it must stay outside any try/catch.

@@ -7,6 +7,8 @@ import {
   jobInputSchema,
   jobStatusInputSchema,
   jobStatusSchema,
+  parseDeadlineFilter,
+  parseFacetValue,
   parseJobStatus,
 } from "./validation";
 
@@ -207,5 +209,42 @@ describe("job status", () => {
       status: "offered",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("category and deadline", () => {
+  it("accepts both, and turns blanks into null", () => {
+    expect(parse({ category: " Backend ", deadlineOn: "2026-12-01" })).toMatchObject({
+      success: true,
+      data: { category: "Backend", deadlineOn: "2026-12-01" },
+    });
+    expect(parse({ category: "", deadlineOn: "" })).toMatchObject({
+      success: true,
+      data: { category: null, deadlineOn: null },
+    });
+  });
+
+  it("rejects a long or multi-line category and a date that is not a real day", () => {
+    expect(
+      firstError(parse({ category: "x".repeat(JOB_LIMITS.category + 1) }), "category"),
+    ).toMatch(/at most/);
+    expect(firstError(parse({ category: "a\nb" }), "category")).toMatch(/single line/);
+    expect(firstError(parse({ deadlineOn: "2026-02-30" }), "deadlineOn")).toMatch(/real date/);
+    expect(firstError(parse({ deadlineOn: "1999-12-31" }), "deadlineOn")).toMatch(/real date/);
+  });
+});
+
+describe("list filters from the URL", () => {
+  it("knows only the 'soon' deadline filter", () => {
+    expect(parseDeadlineFilter("soon")).toBe("soon");
+    expect(parseDeadlineFilter("later")).toBeUndefined();
+    expect(parseDeadlineFilter(["soon"])).toBeUndefined();
+  });
+
+  it("cleans a facet value and drops an empty one", () => {
+    expect(parseFacetValue("  Acme \n Oy ")).toBe("Acme Oy");
+    expect(parseFacetValue("   ")).toBeUndefined();
+    expect(parseFacetValue(undefined)).toBeUndefined();
+    expect(parseFacetValue("x".repeat(500))).toHaveLength(JOB_LIMITS.company);
   });
 });

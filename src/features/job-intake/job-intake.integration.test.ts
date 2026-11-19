@@ -18,8 +18,13 @@ async function rowsFor(userId: string) {
   return db.select().from(jobPosting).where(eq(jobPosting.userId, userId));
 }
 
+// Setup jobs are often alike on purpose; the duplicate warning has its own tests below.
 async function createJob(user: { id: string }, overrides: Record<string, unknown> = {}) {
-  const result = await service.createMyJob(user, { ...input, ...overrides });
+  const result = await service.createMyJob(
+    user,
+    { ...input, ...overrides },
+    { allowDuplicate: true },
+  );
   if (!result.ok) throw new Error("setup failed");
   return result.job;
 }
@@ -520,5 +525,143 @@ describe("application status (real PostgreSQL)", () => {
       expect((await service.listMyJobs(dana, 1, { status: "offered" })).jobs).toEqual([]);
       expect((await service.listMyJobs(dana, 5, { status: "applied" })).jobs).toEqual([]);
     });
+  });
+});
+
+describe("deadline, category and grouping (real PostgreSQL)", () => {
+  let erin: { id: string };
+  const today = () => new Date().toISOString().slice(0, 10);
+  const inDays = (days: number) =>
+    new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+  beforeAll(async () => {
+    erin = await createTestUser(db, "job-erin");
+    createdUsers.push(erin.id);
+  });
+
+  it("stores the deadline and category and lists them", async () => {
+    const job = await createJob(erin, {
+      title: "Stored fields",
+      category: "Backend",
+      deadlineOn: "2030-01-15",
+    });
+    expect(job).toMatchObject({ category: "Backend", deadlineOn: "2030-01-15" });
+    const { jobs } = await service.listMyJobs(erin, 1, { category: "backend" });
+    expect(jobs.map((j) => j.id)).toEqual([job.id]);
+    expect(jobs[0]).toMatchObject({ category: "Backend", deadlineOn: "2030-01-15" });
+  });
+
+  it("rejects a bad deadline or category in SQL too (CHECK constraints)", async () => {
+    const insert = (values: Partial<typeof jobPosting.$inferInsert>) =>
+      db.insert(jobPosting).values({ ...input, userId: erin.id, ...values });
+    await expect(insert({ deadlineOn: "1999-01-01" })).rejects.toThrow();
+    await expect(insert({ category: "   " })).rejects.toThrow();
+    await expect(insert({ category: "x".repeat(61) })).rejects.toThrow();
+  });
+
+  it("'closing soon' lists saved jobs due in the next 14 days, earliest first", async () => {
+    const frank = await createTestUser(db, "job-frank");
+    createdUsers.push(frank.id);
+    const later = await createJob(frank, { title: "Later", deadlineOn: inDays(10) });
+    const first = await createJob(frank, { title: "Today", deadlineOn: today() });
+    await createJob(frank, { title: "Too late", deadlineOn: inDays(-1) });
+    await createJob(frank, { title: "Too far", deadlineOn: inDays(20) });
+    await createJob(frank, { title: "No deadline" });
+    const applied = await createJob(frank, { title: "Applied", deadlineOn: inDays(2) });
+    await service.updateMyJobStatus(frank, applied.id, { status: "applied" });
+
+    const { jobs } = await service.listMyJobs(frank, 1, { deadline: "soon" });
+    expect(jobs.map((j) => j.id)).toEqual([first.id, later.id]);
+  });
+
+  it("filters by company and location ignoring case and spaces, combined with AND", async () => {
+    const gina = await createTestUser(db, "job-gina");
+    createdUsers.push(gina.id);
+    const a = await createJob(gina, { title: "A", company: "Acme Oy", location: "Helsinki" });
+    await createJob(gina, { title: "B", company: "acme oy", location: "Espoo" });
+    await createJob(gina, { title: "C", company: "Acme Oy Labs", location: "Helsinki" });
+
+    expect((await service.listMyJobs(gina, 1, { company: " ACME OY " })).jobs).toHaveLength(2);
+    const both = await service.listMyJobs(gina, 1, { company: "acme oy", location: "HELSINKI" });
+    expect(both.jobs.map((j) => j.id)).toEqual([a.id]);
+    // A LIKE wildcard is a literal character here, never a pattern.
+    expect((await service.listMyJobs(gina, 1, { company: "%" })).jobs).toEqual([]);
+  });
+
+  it("counts facets per owner, grouping spellings, most used first", async () => {
+    const hana = await createTestUser(db, "job-hana");
+    createdUsers.push(hana.id);
+    await createJob(hana, { title: "1", company: "Beta", category: "Data" });
+    await createJob(hana, { title: "2", company: "beta", category: "data" });
+    await createJob(hana, { title: "3", company: "Alpha", location: "Oulu" });
+    await createJob(bob, { title: "Bob's", company: "Secret Corp", category: "Hidden" });
+
+    const facets = await service.listMyJobFacets(hana);
+    expect(facets.company).toEqual([
+      { value: expect.stringMatching(/^beta$/i), count: 2 },
+      { value: "Alpha", count: 1 },
+    ]);
+    expect(facets.category).toEqual([{ value: expect.stringMatching(/^data$/i), count: 2 }]);
+    expect(facets.location).toEqual([{ value: "Oulu", count: 1 }]);
+    expect(JSON.stringify(facets)).not.toContain("Secret");
+  });
+});
+
+describe("duplicate warning (real PostgreSQL)", () => {
+  let ivan: { id: string };
+
+  beforeAll(async () => {
+    ivan = await createTestUser(db, "job-ivan");
+    createdUsers.push(ivan.id);
+  });
+
+  it("finds the same title and company, and the same link, without saving", async () => {
+    const original = await createJob(ivan, {
+      title: "Data Analyst",
+      company: "Northwind  Oy",
+      sourceUrl: "https://careers.example.com/jobs/42",
+    });
+
+    const sameName = await service.createMyJob(ivan, {
+      ...input,
+      title: "data analyst",
+      company: "NORTHWIND OY.",
+    });
+    expect(sameName).toMatchObject({
+      ok: false,
+      reason: "duplicate",
+      duplicates: [{ id: original.id, reason: "same_title_company" }],
+    });
+
+    const sameLink = await service.createMyJob(ivan, {
+      ...input,
+      title: "Renamed",
+      company: "Other",
+      sourceUrl: "http://www.careers.example.com/jobs/42/?utm_source=mail",
+    });
+    expect(sameLink).toMatchObject({
+      ok: false,
+      reason: "duplicate",
+      duplicates: [{ id: original.id, reason: "same_link" }],
+    });
+    expect(await rowsFor(ivan.id)).toHaveLength(1);
+
+    const kept = await service.createMyJob(
+      ivan,
+      { ...input, title: "Data Analyst", company: "Northwind Oy" },
+      { allowDuplicate: true },
+    );
+    expect(kept.ok).toBe(true);
+    expect(await rowsFor(ivan.id)).toHaveLength(2);
+  });
+
+  it("never matches another user's jobs", async () => {
+    await createJob(bob, { title: "Shared title", company: "Same Co" });
+    const result = await service.createMyJob(ivan, {
+      ...input,
+      title: "Shared title",
+      company: "Same Co",
+    });
+    expect(result.ok).toBe(true);
   });
 });

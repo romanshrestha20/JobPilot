@@ -11,10 +11,12 @@ const record = (overrides: Partial<JobRecord> = {}): JobRecord => ({
   company: "Acme",
   location: null,
   sourceUrl: null,
+  category: null,
   description: "Do things.",
   status: "saved",
   appliedOn: null,
   followUpOn: null,
+  deadlineOn: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"),
   ...overrides,
@@ -22,7 +24,7 @@ const record = (overrides: Partial<JobRecord> = {}): JobRecord => ({
 
 function fakeRepository(stored: JobRecord | null = record()) {
   return {
-    create: vi.fn(async (userId: string, data: object) => record({ userId, ...data })),
+    create: vi.fn<JobRepository["create"]>(async (userId, data) => record({ userId, ...data })),
     listForUser: vi.fn<JobRepository["listForUser"]>(async () => []),
     findForUser: vi.fn(async () => stored),
     updateForUser: vi.fn<JobRepository["updateForUser"]>(async (userId, _id, data) =>
@@ -32,6 +34,12 @@ function fakeRepository(stored: JobRecord | null = record()) {
       record({ userId, status, updatedAt: new Date("2026-02-01T00:00:00Z") }),
     ),
     deleteForUser: vi.fn(async () => true),
+    listDuplicateCandidates: vi.fn<JobRepository["listDuplicateCandidates"]>(async () => []),
+    facetsForUser: vi.fn<JobRepository["facetsForUser"]>(async () => ({
+      company: [],
+      location: [],
+      category: [],
+    })),
   } satisfies JobRepository;
 }
 
@@ -78,9 +86,11 @@ describe("job service", () => {
       company: "c",
       location: null,
       sourceUrl: null,
+      category: null,
       status: "saved" as const,
       appliedOn: null,
       followUpOn: null,
+      deadlineOn: null,
       createdAt: new Date(),
     }));
     repo.listForUser.mockResolvedValueOnce(rows);
@@ -123,6 +133,75 @@ describe("job service", () => {
     const repo = fakeRepository();
     await expect(createJobService(repo).deleteMyJob(alice, ID)).resolves.toBe(true);
     expect(repo.deleteForUser).toHaveBeenCalledWith("user-alice", ID);
+  });
+});
+
+describe("job service: duplicates", () => {
+  const existing = {
+    id: "22222222-2222-4222-8222-222222222222",
+    title: "engineer",
+    company: "ACME",
+    sourceUrl: null,
+    status: "applied",
+    createdAt: new Date("2026-01-02T00:00:00Z"),
+  };
+
+  it("saves nothing and names the job that looks the same", async () => {
+    const repo = fakeRepository();
+    repo.listDuplicateCandidates.mockResolvedValueOnce([existing]);
+    const result = await createJobService(repo).createMyJob(alice, input);
+
+    expect(repo.listDuplicateCandidates).toHaveBeenCalledWith("user-alice", {
+      company: "acme",
+      host: null,
+    });
+    expect(result).toEqual({
+      ok: false,
+      reason: "duplicate",
+      duplicates: [
+        {
+          id: existing.id,
+          title: "engineer",
+          company: "ACME",
+          status: "applied",
+          createdAt: existing.createdAt,
+          reason: "same_title_company",
+        },
+      ],
+    });
+    expect(repo.create).not.toHaveBeenCalled();
+  });
+
+  it("saves when no candidate really matches, and when the owner chose to save anyway", async () => {
+    const repo = fakeRepository();
+    repo.listDuplicateCandidates.mockResolvedValue([{ ...existing, title: "Other role" }]);
+    expect((await createJobService(repo).createMyJob(alice, input)).ok).toBe(true);
+
+    repo.listDuplicateCandidates.mockResolvedValue([existing]);
+    const forced = await createJobService(repo).createMyJob(alice, input, { allowDuplicate: true });
+    expect(forced.ok).toBe(true);
+    expect(repo.create).toHaveBeenCalledTimes(2);
+  });
+
+  it("narrows by the link's host, and shows at most five", async () => {
+    const repo = fakeRepository();
+    const link = "https://www.jobs.example.com/a/1?utm_source=x";
+    repo.listDuplicateCandidates.mockResolvedValueOnce(
+      Array.from({ length: 8 }, (_, i) => ({
+        ...existing,
+        id: `22222222-2222-4222-8222-22222222222${i}`,
+        title: `Role ${i}`,
+        sourceUrl: "https://jobs.example.com/a/1/",
+      })),
+    );
+    const result = await createJobService(repo).createMyJob(alice, { ...input, sourceUrl: link });
+    expect(repo.listDuplicateCandidates).toHaveBeenCalledWith("user-alice", {
+      company: "acme",
+      host: "jobs.example.com",
+    });
+    expect(result.ok === false && result.reason === "duplicate" && result.duplicates).toHaveLength(
+      5,
+    );
   });
 });
 

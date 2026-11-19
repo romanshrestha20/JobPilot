@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { optionalDate } from "./dates";
 
 export const JOB_LIMITS = {
   title: 200,
   company: 200,
   location: 200,
+  category: 60,
   sourceUrl: 2048,
   description: 20_000,
 } as const;
@@ -88,6 +90,10 @@ export const jobInputSchema = z.strictObject({
   company: requiredLine("Company", JOB_LIMITS.company),
   location: optionalLine("Location", JOB_LIMITS.location, { rejectWebAddress: true }),
   sourceUrl: optionalHttpUrl,
+  /** The user's own grouping ("Backend", "Data", "Dream companies"). Plain text, never sent to a model. */
+  category: optionalLine("Category", JOB_LIMITS.category),
+  /** The employer's last day to apply, as a calendar day. */
+  deadlineOn: optionalDate("Application deadline"),
   description,
 });
 
@@ -138,14 +144,31 @@ export type JobDto = {
   company: string;
   location: string | null;
   sourceUrl: string | null;
+  category: string | null;
   description: string;
   status: JobStatus;
   /** Calendar days as `YYYY-MM-DD`; null when not set. */
   appliedOn: string | null;
   followUpOn: string | null;
+  deadlineOn: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
 /** List rows omit the (large) description. */
 export type JobSummaryDto = Omit<JobDto, "description" | "updatedAt">;
+
+/** The deadline filter on the job list: only "soon" exists; anything else means no filter. */
+export function parseDeadlineFilter(value: unknown): "soon" | undefined {
+  return value === "soon" ? "soon" : undefined;
+}
+
+const FILTER_CONTROL = /[\u0000-\u001f\u007f]/g;
+
+/** A company, location or category filter from untrusted input, or undefined when none is left. */
+export function parseFacetValue(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replace(FILTER_CONTROL, " ").replace(/\s+/g, " ").trim();
+  if (cleaned === "") return undefined;
+  return cleaned.slice(0, JOB_LIMITS.company);
+}

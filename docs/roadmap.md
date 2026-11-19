@@ -57,9 +57,10 @@ Whether a built feature is finished, measured or waiting for a migration is in `
 
 ### 2. Job collection (P0; URL import is P1, discovery P3)
 
-- **Exists:** manual add, edit, delete; list with pagination, status, follow-up-due and text filters.
-- **Wanted (P0):** application deadlines, duplicate detection, organising by company, location and
-  category.
+- **Exists:** manual add, edit, delete; list with pagination, status, follow-up-due, closing-soon and
+  text filters; application deadlines; a category per job; filters by company, location and category
+  with counts; a duplicate warning (same link, or same title and company) with "Save anyway"
+  (migration `0016`).
 - **P1, constrained:** "import from a URL" and "save from job portals" are allowed only through public
   APIs whose terms permit it (`AGENTS.md`: no scraping). The server never fetches a job link today
   (`docs/security.md`); changing that needs an ADR covering SSRF and untrusted content.

@@ -9,12 +9,20 @@ import { Alert } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 import { Card, CardContent } from "@/components/ui/card";
 import {
+  DEADLINE_SOON_DAYS,
+  FACET_FIELDS,
+  type FacetField,
+  type JobFacets,
   JOB_STATUSES,
   JOB_STATUS_LABELS,
   JobStatusBadge,
+  listMyJobFacets,
   listMyJobs,
+  parseDeadlineFilter,
+  parseFacetValue,
   parseFollowUpFilter,
   parseJobStatus,
   parsePage,
@@ -30,11 +38,23 @@ type SearchParams = Promise<{ [key: string]: string | string[] | undefined }>;
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
+const FACET_LABELS: Record<FacetField, string> = {
+  company: "Company",
+  location: "Location",
+  category: "Category",
+};
+
 /** `/jobs` URL for a filter and page. Changing the filter never carries a page over. */
-function jobsHref({ status, followUp, query }: JobListFilter, page?: number) {
+function jobsHref(filter: JobListFilter, page?: number) {
+  const { status, followUp, deadline, query } = filter;
   const params = new URLSearchParams();
   if (status) params.set("status", status);
   if (followUp) params.set("followUp", followUp);
+  if (deadline) params.set("deadline", deadline);
+  for (const field of FACET_FIELDS) {
+    const value = filter[field];
+    if (value) params.set(field, value);
+  }
   if (query) params.set("q", query);
   if (page && page > 1) params.set("page", String(page));
   const search = params.toString();
@@ -62,12 +82,20 @@ export default function JobsPage({ searchParams }: { searchParams: SearchParams 
   );
 }
 
-function Filters({ filter }: { filter: JobListFilter }) {
-  const { status, followUp, query } = filter;
+/** The company, location and category part of a filter (kept when the status changes). */
+const facetsOf = (filter: JobListFilter): JobListFilter => ({
+  company: filter.company,
+  location: filter.location,
+  category: filter.category,
+});
+
+function Filters({ filter, facets }: { filter: JobListFilter; facets: JobFacets }) {
+  const { status, followUp, deadline, query } = filter;
+  const grouped = FACET_FIELDS.some((field) => filter[field]);
   const link = (label: string, next: JobListFilter, active: boolean) => (
     <Link
       key={label}
-      href={jobsHref({ ...next, query })}
+      href={jobsHref({ ...next, ...facetsOf(filter), query })}
       aria-current={active ? "page" : undefined}
       className={buttonVariants({ variant: active ? "primary" : "secondary", size: "sm" })}
     >
@@ -77,16 +105,47 @@ function Filters({ filter }: { filter: JobListFilter }) {
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label="Filter by status" className="flex flex-wrap gap-2">
-        {link("All", {}, !status && !followUp)}
+        {link("All", {}, !status && !followUp && !deadline)}
         {JOB_STATUSES.map((value) =>
           link(JOB_STATUS_LABELS[value], { status: value }, status === value),
         )}
         {link("Follow-up due", { followUp: "due" }, followUp === "due")}
+        {link("Closing soon", { deadline: "soon" }, deadline === "soon")}
       </nav>
       {/* A plain GET form: the search works without JavaScript and keeps the chosen filter. */}
       <form action="/jobs" method="get" role="search" className="flex flex-wrap items-end gap-2">
         {status ? <input type="hidden" name="status" value={status} /> : null}
         {followUp ? <input type="hidden" name="followUp" value={followUp} /> : null}
+        {deadline ? <input type="hidden" name="deadline" value={deadline} /> : null}
+        {FACET_FIELDS.map((field) => {
+          const options = facets[field];
+          const current = filter[field];
+          // A value no longer among the options (the last job with it was changed) stays selectable.
+          const known = options.some((o) => o.value.toLowerCase() === current?.toLowerCase());
+          if (options.length === 0 && !current) return null;
+          return (
+            <div key={field} className="flex min-w-0 flex-col gap-1.5 sm:w-44">
+              <Label htmlFor={`job-filter-${field}`}>{FACET_LABELS[field]}</Label>
+              <Select
+                id={`job-filter-${field}`}
+                name={field}
+                defaultValue={
+                  options.find((o) => o.value.toLowerCase() === current?.toLowerCase())?.value ??
+                  current ??
+                  ""
+                }
+              >
+                <option value="">Any</option>
+                {current && !known ? <option value={current}>{current}</option> : null}
+                {options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.value} ({option.count})
+                  </option>
+                ))}
+              </Select>
+            </div>
+          );
+        })}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:max-w-sm">
           <Label htmlFor="job-search">Search saved jobs</Label>
           <Input
@@ -101,9 +160,9 @@ function Filters({ filter }: { filter: JobListFilter }) {
         <Button type="submit" variant="secondary">
           Search
         </Button>
-        {query ? (
+        {query || grouped ? (
           <Link
-            href={jobsHref({ status, followUp })}
+            href={jobsHref({ status, followUp, deadline })}
             className={buttonVariants({ variant: "ghost" })}
           >
             Clear search
@@ -123,10 +182,18 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
   const filter: JobListFilter = {
     status: parseJobStatus(first(params.status)),
     followUp: parseFollowUpFilter(first(params.followUp)),
+    deadline: parseDeadlineFilter(first(params.deadline)),
     query: parseSearchQuery(first(params.q)),
+    company: parseFacetValue(first(params.company)),
+    location: parseFacetValue(first(params.location)),
+    category: parseFacetValue(first(params.category)),
   };
-  const { status, followUp, query } = filter;
-  const { jobs, page, hasMore } = await listMyJobs(user, parsePage(first(params.page)), filter);
+  const { status, followUp, deadline, query } = filter;
+  const grouped = FACET_FIELDS.some((field) => filter[field]);
+  const [{ jobs, page, hasMore }, facets] = await Promise.all([
+    listMyJobs(user, parsePage(first(params.page)), filter),
+    listMyJobFacets(user),
+  ]);
 
   // A page past the end (e.g. after switching filter by hand) goes back to the first page.
   if (jobs.length === 0 && page > 1) redirect(jobsHref(filter));
@@ -137,20 +204,24 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
     return (
       <div className="flex flex-col gap-6">
         {deleted}
-        <Filters filter={filter} />
-        {status || followUp || query ? (
+        <Filters filter={filter} facets={facets} />
+        {status || followUp || deadline || query || grouped ? (
           <EmptyState
             title={
-              query
+              query || grouped
                 ? "No jobs match your search"
                 : followUp
                   ? "No follow-ups due"
-                  : `No ${JOB_STATUS_LABELS[status!].toLowerCase()} jobs`
+                  : deadline
+                    ? "Nothing closing soon"
+                    : `No ${JOB_STATUS_LABELS[status!].toLowerCase()} jobs`
             }
             description={
               followUp
                 ? "A job appears here from its follow-up date, until it is rejected or withdrawn."
-                : "Change a job's status from its page, or show every job."
+                : deadline
+                  ? `Saved jobs you have not applied for yet appear here when their deadline is in the next ${DEADLINE_SOON_DAYS} days.`
+                  : "Change a job's status from its page, or show every job."
             }
             action={
               <Link href={jobsHref({})} className={buttonVariants({ variant: "secondary" })}>
@@ -176,7 +247,7 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
   return (
     <div className="flex flex-col gap-6">
       {deleted}
-      <Filters filter={filter} />
+      <Filters filter={filter} facets={facets} />
       <ul className="flex flex-col gap-6">
         {jobs.map((job) => (
           <li key={job.id}>
@@ -187,7 +258,18 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
                     {job.title}
                   </Link>
                 </h2>
-                <p className="text-body text-foreground">{job.company}</p>
+                <p className="text-body text-foreground">
+                  <Link
+                    href={jobsHref({ company: job.company })}
+                    className="underline-offset-4 hover:underline"
+                    aria-label={`Show jobs at ${job.company}`}
+                  >
+                    {job.company}
+                  </Link>
+                  {job.category ? (
+                    <span className="text-muted-foreground"> · {job.category}</span>
+                  ) : null}
+                </p>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <JobStatusBadge status={job.status} />
                   <p className="text-body-sm text-muted-foreground">
@@ -196,6 +278,7 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
                       `Saved ${job.createdAt.toLocaleDateString("en", { dateStyle: "medium" })}`,
                       job.appliedOn ? `Applied ${formatDay(job.appliedOn)}` : null,
                       job.followUpOn ? `Follow up ${formatDay(job.followUpOn)}` : null,
+                      job.deadlineOn ? `Apply by ${formatDay(job.deadlineOn)}` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}

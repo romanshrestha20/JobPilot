@@ -10,14 +10,24 @@ describe("job form helpers", () => {
         company: "C",
         location: null,
         sourceUrl: null,
+        category: null,
         description: "D\nE",
         status: "saved",
         appliedOn: null,
         followUpOn: null,
+        deadlineOn: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       }),
-    ).toEqual({ title: "T", company: "C", location: "", sourceUrl: "", description: "D\nE" });
+    ).toEqual({
+      title: "T",
+      company: "C",
+      location: "",
+      sourceUrl: "",
+      category: "",
+      deadlineOn: "",
+      description: "D\nE",
+    });
   });
 
   it("reads named fields only and ignores everything else", () => {
@@ -26,7 +36,9 @@ describe("job form helpers", () => {
     data.append("userId", "evil");
     data.append("id", "evil");
     expect(Object.keys(readJobForm(data)).sort()).toEqual([
+      "category",
       "company",
+      "deadlineOn",
       "description",
       "location",
       "sourceUrl",

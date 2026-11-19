@@ -96,6 +96,30 @@ async function JobContent({ params, searchParams }: Props) {
                     </dd>
                   </>
                 ) : null}
+                {job.deadlineOn ? (
+                  <>
+                    <dt className="text-muted-foreground">Application deadline</dt>
+                    <dd>
+                      {new Date(`${job.deadlineOn}T00:00:00Z`).toLocaleDateString("en", {
+                        dateStyle: "medium",
+                        timeZone: "UTC",
+                      })}
+                    </dd>
+                  </>
+                ) : null}
+                {job.category ? (
+                  <>
+                    <dt className="text-muted-foreground">Category</dt>
+                    <dd className="wrap-anywhere">
+                      <Link
+                        href={`/jobs?category=${encodeURIComponent(job.category)}`}
+                        className={linkClass}
+                      >
+                        {job.category}
+                      </Link>
+                    </dd>
+                  </>
+                ) : null}
                 {job.sourceUrl ? (
                   <>
                     <dt className="text-muted-foreground">Original posting</dt>

@@ -77,6 +77,8 @@ const BAD_JOB = {
   title: "x".repeat(201),
   company: "Acme",
   location: null,
+  category: null,
+  deadlineOn: null,
   sourceUrl: null,
   description: `Confidential description ${MARKER}`,
 };

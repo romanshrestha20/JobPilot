@@ -54,6 +54,37 @@ describe("createJobAction", () => {
     expect(createMyJob).not.toHaveBeenCalled();
   });
 
+  it("returns the duplicate warning without saving, and saves anyway only on that button", async () => {
+    const user = { id: "user-alice" };
+    requireUser.mockResolvedValue(user);
+    const duplicates = [
+      {
+        id: ID,
+        title: "Engineer",
+        company: "Acme",
+        status: "saved",
+        createdAt: new Date(),
+        reason: "same_title_company",
+      },
+    ];
+    createMyJob.mockResolvedValueOnce({ ok: false, reason: "duplicate", duplicates });
+    const fields: [string, string][] = [
+      ["title", "Engineer"],
+      ["company", "Acme"],
+      ["description", "Do things."],
+    ];
+
+    const state = await createJobAction(idle, form(fields));
+    expect(state).toMatchObject({ status: "duplicate", duplicates });
+    expect(createMyJob.mock.calls[0][2]).toEqual({ allowDuplicate: false });
+
+    createMyJob.mockResolvedValueOnce({ ok: true, job: { id: ID } });
+    await expect(createJobAction(idle, form([...fields, ["allowDuplicate", "1"]]))).rejects.toThrow(
+      "NEXT_REDIRECT",
+    );
+    expect(createMyJob.mock.calls[1][2]).toEqual({ allowDuplicate: true });
+  });
+
   it("creates for the session user, forwards named fields only, then redirects", async () => {
     const user = { id: "user-alice" };
     requireUser.mockResolvedValue(user);
@@ -75,7 +106,9 @@ describe("createJobAction", () => {
     const [owner, values] = createMyJob.mock.calls[0];
     expect(owner).toBe(user);
     expect(Object.keys(values).sort()).toEqual([
+      "category",
       "company",
+      "deadlineOn",
       "description",
       "location",
       "sourceUrl",
@@ -154,7 +187,9 @@ describe("updateJobAction", () => {
     expect(owner).toBe(user);
     expect(id).toBe(ID);
     expect(Object.keys(values).sort()).toEqual([
+      "category",
       "company",
+      "deadlineOn",
       "description",
       "location",
       "sourceUrl",

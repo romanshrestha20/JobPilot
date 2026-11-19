@@ -4,7 +4,7 @@ import { LoadingState } from "@/components/layout/loading-state";
 import { PageHeader } from "@/components/layout/page-header";
 import { PageShell } from "@/components/layout/page-shell";
 import { Card, CardContent } from "@/components/ui/card";
-import { JobForm, getMyJob, toJobFormValues } from "@/features/job-intake";
+import { JobForm, getMyJob, listMyJobFacets, toJobFormValues } from "@/features/job-intake";
 import { requireUser } from "@/features/identity/server";
 
 export const metadata = { title: "Edit job · JobPilot" };
@@ -27,6 +27,7 @@ async function EditJobContent({ params }: Props) {
   // Scoped to the signed-in user in SQL; a missing, malformed and foreign id are all a plain 404.
   const job = await getMyJob(user, id);
   if (!job) notFound();
+  const categories = (await listMyJobFacets(user)).category.map((c) => c.value);
 
   return (
     <>
@@ -41,7 +42,7 @@ async function EditJobContent({ params }: Props) {
       />
       <Card>
         <CardContent>
-          <JobForm job={{ id: job.id, values: toJobFormValues(job) }} />
+          <JobForm job={{ id: job.id, values: toJobFormValues(job) }} categories={categories} />
         </CardContent>
       </Card>
     </>

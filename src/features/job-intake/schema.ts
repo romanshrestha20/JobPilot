@@ -11,8 +11,9 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "@/lib/schema";
-import { DATE_RANGE, TRACKING_LIMITS } from "./tracking/validation";
-import { JOB_STATUSES } from "./validation";
+import { DATE_RANGE } from "./dates";
+import { TRACKING_LIMITS } from "./tracking/validation";
+import { JOB_LIMITS, JOB_STATUSES } from "./validation";
 
 // Keep in sync with JOB_LIMITS in validation.ts (the CHECK constraints are the last line of defence).
 export const jobPosting = pgTable(
@@ -27,6 +28,8 @@ export const jobPosting = pgTable(
     company: text("company").notNull(),
     location: text("location"),
     sourceUrl: text("source_url"),
+    // The owner's own grouping of jobs, free text.
+    category: text("category"),
     description: text("description").notNull(),
     // Current application status. Existing and new rows start as "saved".
     status: text("status").notNull().default("saved"),
@@ -34,6 +37,8 @@ export const jobPosting = pgTable(
     // "applied"; both can be edited by the owner.
     appliedOn: date("applied_on", { mode: "string" }),
     followUpOn: date("follow_up_on", { mode: "string" }),
+    // The employer's application deadline, a calendar day the owner entered.
+    deadlineOn: date("deadline_on", { mode: "string" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -81,6 +86,18 @@ export const jobPosting = pgTable(
       "job_posting_follow_up_on_range",
       sql`${table.followUpOn} IS NULL OR ${table.followUpOn} BETWEEN ${sql.raw(`'${DATE_RANGE.min}'`)} AND ${sql.raw(`'${DATE_RANGE.max}'`)}`,
     ),
+    check(
+      "job_posting_category_length",
+      sql`${table.category} IS NULL OR (${table.category} ~ '[^[:space:]]' AND char_length(${table.category}) <= ${sql.raw(String(JOB_LIMITS.category))})`,
+    ),
+    check(
+      "job_posting_deadline_on_range",
+      sql`${table.deadlineOn} IS NULL OR ${table.deadlineOn} BETWEEN ${sql.raw(`'${DATE_RANGE.min}'`)} AND ${sql.raw(`'${DATE_RANGE.max}'`)}`,
+    ),
+    // Serves the "closing soon" filter without scanning jobs that have no deadline.
+    index("job_posting_user_id_deadline_on_idx")
+      .on(table.userId, table.deadlineOn)
+      .where(sql`${table.deadlineOn} IS NOT NULL`),
     check(
       "job_posting_source_url_http",
       sql`${table.sourceUrl} IS NULL OR (char_length(${table.sourceUrl}) <= 2048 AND ${table.sourceUrl} ~* '^https?://')`,

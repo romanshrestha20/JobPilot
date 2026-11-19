@@ -382,22 +382,24 @@ test.describe("edit job", () => {
     await expect(page.getByText("Loading job…")).toBeHidden();
     await expect(page.getByRole("button", { name: "Save changes" })).toBeEnabled();
 
-    // Tab order follows the visual order.
+    // Tab order follows the visual order. A date input has a tab stop per part (day, month,
+    // year), so repeats of the same control are counted once.
     await page.getByLabel("Job title").focus();
     const order: string[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 12 && order.length < 8; i++) {
       await page.keyboard.press("Tab");
-      order.push(
-        await page.evaluate(() => {
-          const el = document.activeElement as HTMLElement;
-          return el.id || el.textContent?.trim() || el.tagName;
-        }),
-      );
+      const focused = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement;
+        return el.id || el.textContent?.trim() || el.tagName;
+      });
+      if (order.at(-1) !== focused) order.push(focused);
     }
     expect(order).toEqual([
       "company",
       "location",
       "sourceUrl",
+      "category",
+      "deadlineOn",
       "description",
       "Save changes",
       "Cancel",

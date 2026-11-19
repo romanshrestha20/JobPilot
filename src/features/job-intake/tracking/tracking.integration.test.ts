@@ -23,7 +23,7 @@ const createdUsers: string[] = [];
 const input = { title: "Backend engineer", company: "Acme", description: "Build services." };
 
 async function createJob(user: { id: string }, overrides: Record<string, unknown> = {}) {
-  const result = await jobs.createMyJob(user, { ...input, ...overrides });
+  const result = await jobs.createMyJob(user, { ...input, ...overrides }, { allowDuplicate: true });
   if (!result.ok) throw new Error("setup failed");
   return result.job;
 }

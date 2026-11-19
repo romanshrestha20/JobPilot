@@ -1,7 +1,7 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-11-09** (HEAD `4e35315` plus the
-uncommitted phase 1b tree). Update
+Derived from the code, migrations and test runs, last reconciled **2026-11-19** (HEAD `5af07cb` plus the
+uncommitted P0 step 2 tree). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
@@ -12,7 +12,7 @@ actually run. If this file and the code disagree, the code is right. Architectur
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                 | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                         |
 | Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md)) | `src/features/candidate-profile`, `0002`, `0006`, `0014`, `0015` (see below) |
-| Job intake           | Create, list (pagination, status, follow-up-due and text filters), detail, edit, delete; six statuses                                                                                                                                          | `src/features/job-intake`, `0003` to `0005`, `0007`                          |
+| Job intake           | Create, list (pagination, status, follow-up-due, closing-soon, text, company, location and category filters with counts), detail, edit, delete; six statuses; application deadline and category; duplicate warning with "Save anyway"          | `src/features/job-intake`, `0003` to `0005`, `0007`, `0016`                  |
 | Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                         | `src/features/job-intake/tracking`, `0011`                                   |
 | AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                                 |
 | Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`                    |
@@ -71,21 +71,38 @@ tests passed; `pnpm test:e2e` for the drafts, profile-entries, profile, skills a
 `pnpm ai:eval --suite validator` 0 of 47 false acceptances, 3 of 21 false rejections. Holdout 5 with
 `qwen2.5:7b-instruct`: 8 of 9 computed criteria met (`docs/ai-eval.md`).
 
-**Migration state, read from the databases on 2026-11-09:** the development database `jobpilot` has
-`0000` to `0013`, and not `0014` or `0015`. The guarded `jobpilot_test` database has all of them (the
-test harness applies them). The current code needs `0014` and `0015` on any database it runs against.
+P0 steps 1 and 2 (2026-11-18 to 19). Step 1 committed as `5af07cb` after `pnpm lint`, `pnpm typecheck`,
+`pnpm test` (1426 passed; `src/worker/preflight.test.ts` timed out once at load average 45 and passed
+alone), `pnpm test:integration` (17 files, 246 passed) and `pnpm test:e2e` for the drafts,
+profile-entries, profile, skills and navigation specs (59 of 59, one worker). The same commit moves Next.js
+and `eslint-config-next` from 16.4.3 to 16.4.6: `next build` stopped with a security advisory on 16.4.3,
+which blocked e2e, CI and the image build. Holdout 6 ran on that commit (`docs/ai-eval.md`): 8 of 9
+computed criteria met, letter defect rate 0.02; latency missed because the machine was swapping. Step 2
+(job management, uncommitted): `pnpm lint` and `pnpm typecheck` clean; `pnpm test` 96 files, 1441 passed
+(after a fix to `listDuplicateCandidates` that `repository-guard.test.ts` found); `pnpm test:integration`
+17 files, 253 passed; `drizzle-kit check` clean; full `pnpm test:e2e` 137 of 137 passed (two workers).
+
+**Migration state, read from the databases on 2026-11-19:** the local development database `jobpilot`
+has `0000` to `0016` (applied with the owner's approval, 2026-11-18 and 19). The guarded `jobpilot_test`
+database has all of them (the test harness applies them). No other database exists. Production will need
+`0013` to `0016` as an explicit deploy step (`docs/deployment.md`).
 
 ## In progress
 
-**P0 step 1, Profile integration (ADR 0008 phase 1b): implemented and measured, not complete.**
-Uncommitted on `feat/drafting-auth-deploy`. Open before it can be called complete:
+**P0 step 1, Profile integration (ADR 0008 phase 1b): committed (`5af07cb`), measured on holdout 6;
+waiting for the owner.** The letter defect rate (0.16 on holdout 5) is 0.02 on holdout 6; the uncited
+project rule, the current-role rule and the fragment rule are in; migrations `0014` and `0015` are applied
+locally. Open:
 
-- Human audit of 40 drafts not done. The AI read-through found statements that go past the facts, so "0
-  fabrications" is not met on a strict reading.
-- Letter structural defect rate 0.16 (target 0.10); 24 of 100 letters hold only the opener and languages.
-- A project with no contribution was named as personal work in one stored CV, in a sentence that does
-  not cite the project, so the rule does not check it. A fix changes grounding and needs a new holdout.
-- Migrations `0014` and `0015` not applied outside the test database (approval needed).
+- Human audit of 40 drafts: only a person can do it. Score `eval-results/2026-11-18-holdout6/review.json`
+  (fill in `scores` and `fabricationFound`, then `pnpm ai:eval:drafts --score-review FILE`).
+- Latency: re-measure on an idle machine (holdout 6 ran while the machine was swapping).
+
+**P0 step 2, Job management: built and tested, not committed.** Application deadline and category per
+job (migration `0016`, applied locally), a "closing soon" filter (saved jobs, deadline in the next 14
+days), company, location and category filters built from the owner's own values with counts, and a
+duplicate warning on save (same link ignoring tracking parameters, or same title and company) with
+"Save anyway". The duplicate check runs on create only, not on edit; it is a warning, not a constraint.
 
 Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to `main` as of 2026-11-01:
 
@@ -115,7 +132,7 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
   ADR 0008) failed the same way under the same load, and all pass with `--workers=1`. Not investigated.
 - **Flaky e2e:** `e2e/jobs.spec.ts:660` "application status works by keyboard alone" failed once in a full run and passed 3 of 3 alone. Cause not found.
 - **Load-sensitive unit tests:** `src/worker/preflight.test.ts` (and once `src/test/repository-guard.test.ts`) time out at 5 s when the machine is busy.
-- **Next.js:** the working tree pins 16.4.3 (installed and used for the image build); 16.4.0 reported a vulnerability notice. Whether the notice is gone and whether the e2e start-up flake went with it is not re-verified (e2e not run on this tree).
+- **Next.js:** pinned to 16.4.6 since `5af07cb`. 16.4.3 was flagged by a security advisory and `next build` stopped on it (the first retry went on; a fresh `.next-e2e` build stopped again). The full e2e suite passed on 16.4.6.
 - **`pnpm format:check` fails** (2026-11-09) on `AGENTS.md`, `pnpm-workspace.yaml`, `tsconfig.json` and the generated `drizzle/meta/_journal.json` and `*_snapshot.json`. CI does not run it. Decide whether to ignore the generated files and reformat the rest.
 - **Drafts on holdout (qwen2.5:7b-instruct):** cover letters 100 of 100, CVs 91 of 100 (target 0.95; all 9 failures are the skills-only candidate, which has nothing a summary can be built from), schema 312 of 312 calls, 0 privacy violations, 0 escapes after the metric fix. Missed: p95 latency 67 s (target 60 s), and 23 of 100 letters have one paragraph (thin profiles). The human audit of 40 drafts is not scored; reading entries found non-neutral wording that grounding keeps ("honed my skills", "eager to contribute"). Details in `docs/ai-eval.md`.
 - **Draft model and `LLM_MODEL`:** drafts were tuned and measured on `qwen2.5:7b-instruct`; `llama3.2`, which the docs recommend for extraction, timed out on most draft runs. `LLM_DRAFT_MODEL` exists for this. `.env.example` leaves it commented out, and `.env` does not set it, so a local setup copied from the example drafts with `llama3.2` unless it is set; `.env.production.example` uses `qwen2.5:7b-instruct` for `LLM_MODEL`.
@@ -131,17 +148,16 @@ The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`
 feature: inspect, write requirements, implement, test, update docs, commit. No migration is applied, no
 branch merged and nothing deployed without approval.
 
-1. **Profile integration:** ADR 0008 phase 1b: built and measured, not complete (see "In progress").
-2. **Job management:** application deadlines, duplicate detection, organising by company, location and
-   category.
+1. **Profile integration:** ADR 0008 phase 1b: committed and measured; the human audit and a latency
+   re-run are open (see "In progress").
+2. **Job management:** built (see "In progress"); commit pending.
 3. **Job analysis:** required versus preferred qualifications, education and experience requirements,
    responsibilities and keywords, a plain explanation of what the employer expects; skill aliases
    (`postgres` and `postgresql` are different keys today); a real-model run on the extraction holdout.
 4. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
    from missing skills, both computed in code.
-5. **Drafting:** thin (skills-only) profiles and the open grounding issues in Known issues; apply
-   migrations `0014` and `0015` (approval needed) and score the human audit of 40 drafts from
-   `eval-results/2026-11-09-holdout5/review.json`.
+5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written
+   paragraph reads like a form on holdout 6) and the open grounding issues in Known issues.
 6. **Tracking:** interview and outcome records; whether to change the status list (a migration and a
    decision).
 7. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky

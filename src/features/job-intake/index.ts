@@ -19,6 +19,7 @@ export const getMyJob = service.getMyJob;
 export const updateMyJob = service.updateMyJob;
 export const updateMyJobStatus = service.updateMyJobStatus;
 export const deleteMyJob = service.deleteMyJob;
+export const listMyJobFacets = service.listMyJobFacets;
 
 export const getMyJobTracking = tracking.getTracking;
 export const addMyJobNote = tracking.addNote;
@@ -26,7 +27,16 @@ export const deleteMyJobNote = tracking.deleteNote;
 export const updateMyJobDates = tracking.updateDates;
 
 export { JOBS_PAGE_SIZE, parsePage } from "./service";
-export type { CreateJobResult, JobsPage, UpdateJobResult, UpdateJobStatusResult } from "./service";
+export type {
+  CreateJobResult,
+  DuplicateJobDto,
+  JobFacets,
+  JobsPage,
+  UpdateJobResult,
+  UpdateJobStatusResult,
+} from "./service";
+export { DEADLINE_SOON_DAYS, FACET_FIELDS, type FacetField } from "./repository";
+export { parseDeadlineFilter, parseFacetValue } from "./validation";
 export { toJobFormValues } from "./form";
 export type { JobFormState, JobFormValues, JobStatusFormState } from "./form";
 export type { JobListFilter } from "./repository";

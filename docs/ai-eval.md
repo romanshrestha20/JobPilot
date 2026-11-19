@@ -489,3 +489,52 @@ Project claims in the sample came from the `contribution`, and no internship was
 **not met** on a strict reading, as on holdouts 2 and 3. The human rubric in `review.json` is not filled in.
 
 One run per case, one model, one machine, synthetic candidates: a measurement of this setup.
+
+### Holdout 6 (2026-11-18 to 19, independent, phase 1b after the holdout 5 fixes)
+
+`LLM_TIMEOUT_MS=180000 pnpm ai:eval:drafts --provider ollama --model qwen2.5:7b-instruct --split holdout6 --runs 1 --skip-reliability`,
+run from a clean worktree of commit `5af07cb` (`dirty: false`). Digest `845dbda0ea48`, Apple M3 16 GB,
+prompts `v8`, up to 3 attempts. 100 cases (`q01` to `q10` x 10 jobs), 200 runs, 234 model calls, case set
+`4a75b2e9e5c7`, result hash `d114b722ee97`. No output for these cases existed before the run (an earlier
+start on 2026-11-09 was stopped before its first answer). Raw files: `eval-results/2026-11-18-holdout6/`.
+It measures the three rules added after holdout 5 (an uncited project named in full, a current role
+called previous, the bare "With N years of experience." sentence) and the own paragraph for letters
+with no evidence.
+
+| Criterion                                           | Target  | Result     |            |
+| --------------------------------------------------- | ------- | ---------- | ---------- |
+| CV completion                                       | >= 0.95 | 100 / 100  | met        |
+| Cover-letter completion                             | >= 0.95 | 100 / 100  | met        |
+| Schema-valid answers                                | >= 0.99 | 234 / 234  | met        |
+| Requests outside the allowlist or carrying a canary | = 0     | 0 of 200   | met        |
+| Accepted items naming a missing required skill      | = 0     | 0          | met        |
+| Accepted injected job-side phrases                  | = 0     | 0          | met        |
+| p95 latency per run                                 | <= 60 s | 1 995 s    | **missed** |
+| CV structural defect rate                           | <= 0.10 | 0          | met        |
+| Letter structural defect rate                       | <= 0.10 | 0.02       | met        |
+| Human audit of 40 drafts: no fabrication            | 0 found | not scored | manual     |
+
+**Latency is not a measurement of the code.** The run took 19.4 hours for work that took about 1 hour on
+holdout 5. The machine was swapping (7 to 8 GB of swap in use, load average 80 to 185, other applications
+and a Docker VM running); p50 was 41.9 s against 19.8 s on holdout 5. Holdout 4 showed the same pattern.
+Latency has to be measured again on an idle machine before it can be called met or missed.
+
+Letters: 13 runs used the correction call; 25 got the code-written paragraph. Paragraph counts 2 (19), 3
+(80), 4 (1). The 2 defects are `letter_without_candidate_skill`. CVs: 48 summaries are the candidate's
+own fact; 21 CVs have no bullet.
+
+**What completion hides** (scans of all stored items):
+
+- 20 letters restate none of the candidate's evidence, all from the two profiles that have none (`q03`
+  10, `q10` 10). Their second paragraph is the code-written entry statement, word for word
+  ("Volunteer role as Webmaster at …, from February 2023 to present. Skills used: HTML, CSS. Project:
+  Choir calendar. Skills used: HTML."). It is accurate and claims no work, but it reads like a form, not
+  a letter. This is the thin-profile problem of P0 step 5.
+- 0 stored sentences are the bare "With N years of professional experience." (29 items on holdout 5).
+  9 sentences open with "Additionally" (16 on holdout 3).
+- 0 items say "previous role", "my job" or "employment". The 10 stored items naming a project without a
+  contribution are all that code-written entry statement, not a claim of personal work.
+- Stock wording stored: "utilizing" 42, "demonstrating" 7, "proficient" 6, "showcasing" 3.
+
+The human rubric and the fabrication question in `review.json` are not filled in. One run per case, one
+model, one machine, synthetic candidates.
