@@ -59,6 +59,8 @@ export { scoreMatch } from "./domain/score-match";
 export { normalizeSkillName } from "./domain/skill-dictionary";
 export { findSkillKeysInText } from "./domain/skill-scan";
 export { groundedRequirementsSchema } from "./domain/requirements";
+// A plain summary of a stored result, written by code from its facts (no model).
+export { explainRequirements } from "./domain/explanation";
 export type {
   ComponentResult,
   MatchBreakdown,

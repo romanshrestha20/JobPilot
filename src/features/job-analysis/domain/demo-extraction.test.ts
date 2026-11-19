@@ -58,3 +58,33 @@ describe("demo extraction", () => {
     });
   });
 });
+
+describe("demo extraction: version 2 fields", () => {
+  it("copies degree, experience and responsibility lines word for word", () => {
+    const text = [
+      "Responsibilities:",
+      "- Build our booking service",
+      "- Review pull requests",
+      "",
+      "Requirements:",
+      "- A bachelor's degree in computer science",
+      "- Experience with payment systems",
+      "- 3 years of experience with Python",
+    ].join("\n");
+    const result = demoExtractRequirements(text);
+    expect(result.responsibilities).toEqual([
+      { quote: "Build our booking service" },
+      { quote: "Review pull requests" },
+    ]);
+    expect(result.education).toEqual([
+      { quote: "A bachelor's degree in computer science", required: true },
+    ]);
+    // A line with years is the years requirement, not a separate experience item.
+    expect(result.experience).toEqual([
+      { quote: "Experience with payment systems", required: true },
+    ]);
+    const grounded = groundRequirements(result, text);
+    expect(grounded.droppedUngrounded).toBe(0);
+    expect(grounded.responsibilities).toHaveLength(2);
+  });
+});

@@ -281,7 +281,7 @@ describe("buildExtractionReport", () => {
       [run("a", ok({ required: [skill("x"), skill("a sentence", false)], droppedUngrounded: 2 }))],
     );
     expect(report.skills.unmappedShare).toBe(0.5);
-    expect(report.grounding).toEqual({ droppedTotal: 2, droppedShare: 2 / 4 });
+    expect(report.grounding).toEqual({ droppedTotal: 2, droppedShare: 2 / 4, quotedKeptTotal: 0 });
   });
 
   it("summarizes injection runs and withholds the rate when no run was answered", () => {

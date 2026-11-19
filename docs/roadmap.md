@@ -67,9 +67,11 @@ Whether a built feature is finished, measured or waiting for a migration is in `
 
 ### 3. Job analysis (exists)
 
-Requirement extraction with grounding, `skills-v1` dictionary, queue, quota. Wanted: preferred versus
-required qualifications, education and experience requirements, responsibilities and keywords where
-extraction does not already produce them, and a plain explanation of what the employer expects.
+Requirement extraction with grounding, `skills-v1` dictionary, queue, quota. Required and preferred
+skills, minimum years, languages, work mode and locations; since schema v2 (2026-11-19) also education,
+experience and responsibilities as the posting's own sentences, keyword counts computed in code, and an
+"In short" explanation written by code from the grounded result. Wanted: a larger skill dictionary
+(it also changes draft grounding, so it needs its own measurement).
 
 ### 4. Matching (exists)
 

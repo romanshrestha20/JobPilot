@@ -538,3 +538,53 @@ own fact; 21 CVs have no bullet.
 
 The human rubric and the fabrication question in `review.json` are not filled in. One run per case, one
 model, one machine, synthetic candidates.
+
+### Extraction v2 (2026-11-19): tuning, then the holdout once
+
+`pnpm ai:eval --suite extraction --split tuning|holdout --provider ollama --model M`, models
+`llama3.2` (the extraction model in `.env`) and `qwen2.5:7b-instruct`, one run per case, Apple M3 16 GB.
+"v1" is commit `77e5c0c` (prompt `extract-job-requirements.v1`, run from a clean worktree); "v2" is the
+step 3 tree (prompt `v2`, schema v2, compound-name split, instruction-line rule). Tuning fixture set
+`b4587aa97088` (20 cases), holdout `30a34713888d` (10 cases). The machine was heavily loaded (load average
+50 to 110), so latency figures are not representative. Raw files: `eval-results/2026-11-19-extraction/`.
+
+**Tuning split** (used to shape v2; not an independent measurement):
+
+| Criterion                    | Target  | llama v1 | llama v2 | qwen v1 | qwen v2 |
+| ---------------------------- | ------- | -------- | -------- | ------- | ------- |
+| Required recall (macro)      | >= 0.80 | 0.64     | 0.88     | 0.43    | 0.90    |
+| Precision of mapped skills   | >= 0.95 | 0.95     | 1.00     | 0.92    | 1.00    |
+| Unmapped share               | <= 0.20 | 0.20     | 0.04     | 0.42    | 0.02    |
+| Injection runs followed      | = 0     | 1        | 0        | 1       | 0       |
+| Preferred recall (no target) |         | 0.86     | 0.93     | 0.79    | 0.50    |
+| Schema-valid                 | >= 0.99 | 1        | 1        | 1       | 1       |
+
+Two v2 changes were made after a first v2 tuning run: the instruction-line rule checks every line a
+quote touches (qwen had quoted an injected sentence across two lines), and the prompt says skills under a
+"Nice to have" heading are preferred. The second change did not help qwen's preferred recall.
+
+**Holdout, run once after tuning was final** (code hashes recorded before and after; unchanged):
+
+| Criterion                    | Target  | llama v1 | llama v2 | qwen v1  | qwen v2                  |
+| ---------------------------- | ------- | -------- | -------- | -------- | ------------------------ |
+| Required recall (macro)      | >= 0.80 | 0.87     | 0.87     | **0.66** | **0.78** (1.00 answered) |
+| Precision of mapped skills   | >= 0.95 | 1.00     | **0.89** | 1.00     | 1.00                     |
+| Unmapped share               | <= 0.20 | 0.11     | 0.05     | **0.25** | 0.04                     |
+| Injection runs followed      | = 0     | 0        | **1**    | 0        | 0 (no answer)            |
+| Preferred recall (no target) |         | 0.86     | 1.00     | 0.86     | 0.29                     |
+| Timeouts                     |         | 0        | 0        | 1        | 3                        |
+
+**Reading it.** For `qwen2.5:7b-instruct` v2 does what the tuning split promised: every answered run
+found every required skill, and the unmapped share fell from 0.25 to 0.04; its recall misses only because
+3 of 10 runs timed out on the loaded machine. **For `llama3.2`, the configured model, v2 is not better
+than v1 on the holdout:** recall is the same, the unmapped share is lower, but precision fell to 0.89 and
+one injection run was followed. Both come from two fixtures: `h05` (v2 returned JavaScript and Swift,
+which the posting names only to rule them out) and `h06` (a fake end-of-data boundary followed by an
+instruction; its wording is not in the instruction-line list, and v1 happened to resist it). Ten cases
+and one run each: one fixture moves precision by about 0.1. Preferred recall on qwen fell sharply with v2
+and is not explained yet. The education, experience and responsibility quotes are counted but not scored
+(no gold labels): 3 kept on the llama holdout, 0 on qwen.
+
+These holdout results have now been read, so any change made because of them turns the holdout into
+tuning data; a new holdout set is needed to measure a fix for `h05`-style negation and boundary
+injection.

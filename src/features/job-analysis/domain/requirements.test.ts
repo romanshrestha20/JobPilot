@@ -1,18 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { REQUIREMENT_LIMITS, jobRequirementsSchema } from "./requirements";
+import {
+  REQUIREMENT_LIMITS,
+  groundedRequirementsSchema,
+  jobRequirementsSchema,
+} from "./requirements";
 
 const valid = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   requiredSkills: [{ name: "TypeScript", quote: "Strong TypeScript" }],
   preferredSkills: [],
   minYearsExperience: 5,
   languages: [{ language: "English", required: true }],
   workMode: "remote",
   locations: ["Berlin"],
+  education: [],
+  experience: [],
+  responsibilities: [],
 };
 const parse = (patch: object) => jobRequirementsSchema.safeParse({ ...valid, ...patch });
 
-describe("JobRequirements v1 schema", () => {
+describe("JobRequirements v2 schema", () => {
   it("accepts a valid object, and an all-empty one", () => {
     expect(parse({}).success).toBe(true);
     expect(
@@ -35,7 +42,7 @@ describe("JobRequirements v1 schema", () => {
   });
 
   it("pins the schema version", () => {
-    expect(parse({ schemaVersion: 2 }).success).toBe(false);
+    expect(parse({ schemaVersion: 1 }).success).toBe(false);
     const rest: Partial<typeof valid> = { ...valid };
     delete rest.schemaVersion;
     expect(jobRequirementsSchema.safeParse(rest).success).toBe(false);
@@ -68,5 +75,42 @@ describe("JobRequirements v1 schema", () => {
     expect(parse({ minYearsExperience: 2.5 }).success).toBe(false);
     expect(parse({ minYearsExperience: "5" }).success).toBe(false);
     expect(parse({ workMode: "anywhere" }).success).toBe(false);
+  });
+});
+
+describe("stored requirements", () => {
+  const stored = {
+    schemaVersion: 1,
+    dictionaryVersion: "skills-v1",
+    requiredSkills: [],
+    preferredSkills: [],
+    minYearsExperience: null,
+    languages: [],
+    workMode: null,
+    locations: [],
+    droppedUngrounded: 0,
+  };
+
+  it("still reads a version 1 row, without the version 2 fields", () => {
+    const parsed = groundedRequirementsSchema.safeParse(stored);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.education).toBeUndefined();
+  });
+
+  it("reads a version 2 row and stays strict", () => {
+    const v2 = {
+      ...stored,
+      schemaVersion: 2,
+      education: [{ quote: "A degree", required: true }],
+      experience: [],
+      responsibilities: [{ quote: "Run things" }],
+      keywords: [{ key: "sql", name: "SQL", count: 3 }],
+    };
+    expect(groundedRequirementsSchema.safeParse(v2).success).toBe(true);
+    expect(groundedRequirementsSchema.safeParse({ ...v2, schemaVersion: 3 }).success).toBe(false);
+    expect(
+      groundedRequirementsSchema.safeParse({ ...v2, responsibilities: [{ quote: "x", by: "ai" }] })
+        .success,
+    ).toBe(false);
   });
 });

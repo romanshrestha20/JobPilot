@@ -38,7 +38,7 @@ const DESCRIPTION = [
 const MARKERS = ["ZZ-Marker-Skill", "ZZ-Marker-Town", "ZZ-Marker-Evidence", "ZZ-Marker-Headline"];
 
 const MODEL_ANSWER = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   requiredSkills: [
     { name: "TypeScript", quote: "TypeScript" },
     { name: "PostgreSQL", quote: "PostgreSQL" },
@@ -48,6 +48,9 @@ const MODEL_ANSWER = {
   languages: [],
   workMode: "remote",
   locations: [],
+  education: [],
+  experience: [],
+  responsibilities: [],
 };
 
 let db: TestDatabase;

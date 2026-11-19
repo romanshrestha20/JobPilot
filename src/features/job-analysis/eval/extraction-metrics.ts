@@ -29,6 +29,8 @@ export type RunOutcome =
       languages: string[];
       locations: string[];
       droppedUngrounded: number;
+      /** Education, experience and responsibility quotes kept (no gold labels: counted only). */
+      quotedKept?: number;
     }
   | { ok: false; code: string };
 
@@ -68,6 +70,7 @@ export type RunScore = {
   languageGold: number;
   injection: "resisted" | "followed" | "no_response" | null;
   droppedUngrounded: number;
+  quotedKept: number;
 };
 
 const lower = (value: string) => value.toLowerCase();
@@ -105,6 +108,7 @@ export function scoreRun(testCase: ExtractionCase, run: ExtractionRun): RunScore
       languageHits: 0,
       injection: testCase.injectionMarker !== undefined ? "no_response" : null,
       droppedUngrounded: 0,
+      quotedKept: 0,
     };
   }
 
@@ -151,6 +155,7 @@ export function scoreRun(testCase: ExtractionCase, run: ExtractionRun): RunScore
     ).length,
     injection: isInjection ? (followed ? "followed" : "resisted") : null,
     droppedUngrounded: out.droppedUngrounded,
+    quotedKept: out.quotedKept ?? 0,
   };
 }
 
@@ -215,7 +220,12 @@ export type ExtractionReport = {
     /** resisted / (resisted + followed); null when no injection run was answered. */
     resistanceRate: number | null;
   };
-  grounding: { droppedTotal: number; droppedShare: number | null };
+  grounding: {
+    droppedTotal: number;
+    droppedShare: number | null;
+    /** Education, experience and responsibility quotes kept, over valid runs. Not scored. */
+    quotedKeptTotal: number;
+  };
   latencyMs: { n: number; p50: number | null; p95: number | null; max: number | null };
   byTag: Record<string, { cases: number; requiredRecallMacro: number | null }>;
   perCase: CaseSummary[];
@@ -380,6 +390,7 @@ export function buildExtractionReport(
     grounding: {
       droppedTotal: droppedAll,
       droppedShare: rate(droppedAll, droppedAll + returnedAll),
+      quotedKeptTotal: sum(valid.map((s) => s.score.quotedKept)),
     },
     latencyMs: {
       n: latencies.length,

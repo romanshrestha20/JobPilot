@@ -52,6 +52,10 @@ export async function runExtraction(
               languages: result.requirements.languages.map((entry) => entry.language),
               locations: result.requirements.locations,
               droppedUngrounded: result.requirements.droppedUngrounded,
+              quotedKept:
+                (result.requirements.education?.length ?? 0) +
+                (result.requirements.experience?.length ?? 0) +
+                (result.requirements.responsibilities?.length ?? 0),
             }
           : { ok: false, code: result.code },
       });

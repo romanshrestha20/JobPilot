@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import type { AnalysisDto } from "@/features/job-analysis";
+import { type AnalysisDto, explainRequirements } from "@/features/job-analysis";
 
 type Requirements = NonNullable<AnalysisDto["requirements"]>;
 type Skills = Requirements["requiredSkills"];
@@ -53,6 +53,35 @@ function Evidence({ required, preferred }: { required: Skills; preferred: Skills
   );
 }
 
+/**
+ * Sentences copied from the job description (education, experience, responsibilities). Untrusted
+ * text, rendered as plain text; "preferred" comes from the analysis, the wording from the posting.
+ */
+function Quotes({
+  title,
+  items,
+}: {
+  title: string;
+  items: { quote: string; required?: boolean }[] | undefined;
+}) {
+  if (!items || items.length === 0) return null;
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <h3 className="text-h3">{title}</h3>
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-body">
+        {items.map((item, index) => (
+          <li key={`${index}-${item.quote}`} className="wrap-anywhere">
+            {item.quote}
+            {item.required === false ? (
+              <span className="text-muted-foreground"> (preferred)</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** What the analysis found in the job description. Never shows scores or candidate data. */
 export function RequirementsView({ requirements }: { requirements: Requirements }) {
   const facts: [string, string][] = [];
@@ -74,7 +103,11 @@ export function RequirementsView({ requirements }: { requirements: Requirements 
   const nothingFound =
     facts.length === 0 &&
     requirements.requiredSkills.length === 0 &&
-    requirements.preferredSkills.length === 0;
+    requirements.preferredSkills.length === 0 &&
+    !requirements.education?.length &&
+    !requirements.experience?.length &&
+    !requirements.responsibilities?.length;
+  const summary = explainRequirements(requirements);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -82,7 +115,17 @@ export function RequirementsView({ requirements }: { requirements: Requirements 
         <p className="text-body text-muted-foreground">
           No specific requirements were found in this description.
         </p>
-      ) : null}
+      ) : (
+        <section aria-labelledby="requirements-summary" className="flex min-w-0 flex-col gap-1">
+          <h3 id="requirements-summary" className="text-h3">
+            In short
+          </h3>
+          <p className="text-body wrap-anywhere">{summary.join(" ")}</p>
+          <p className="text-body-sm text-muted-foreground">
+            Written from the lists below, not by the AI.
+          </p>
+        </section>
+      )}
       <SkillBadges title="Required skills" skills={requirements.requiredSkills} />
       <SkillBadges title="Preferred skills" skills={requirements.preferredSkills} />
       {facts.length > 0 ? (
@@ -95,7 +138,16 @@ export function RequirementsView({ requirements }: { requirements: Requirements 
           ))}
         </dl>
       ) : null}
+      <Quotes title="Education" items={requirements.education} />
+      <Quotes title="Experience asked for" items={requirements.experience} />
+      <Quotes title="Responsibilities" items={requirements.responsibilities} />
       <Evidence required={requirements.requiredSkills} preferred={requirements.preferredSkills} />
+      {requirements.schemaVersion === 1 ? (
+        <p className="text-body-sm text-muted-foreground">
+          This analysis was made before education, experience and responsibilities were read.
+          Re-run the analysis to see them.
+        </p>
+      ) : null}
       {requirements.droppedUngrounded > 0 ? (
         <p className="text-body-sm text-muted-foreground">
           {requirements.droppedUngrounded} item

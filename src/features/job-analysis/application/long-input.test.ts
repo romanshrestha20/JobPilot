@@ -13,13 +13,16 @@ import { MAX_JOB_TEXT_CHARS, extractRequirements } from "./extract";
 // The real Ollama provider and the real gateway, with a mocked `fetch` that counts requests.
 // Deterministic unit tests: they show what we send and refuse, not how a model behaves.
 const validAnswer = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   requiredSkills: [],
   preferredSkills: [],
   minYearsExperience: null,
   languages: [],
   workMode: null,
   locations: [],
+  education: [],
+  experience: [],
+  responsibilities: [],
 };
 
 function setup(responseExtra: Record<string, unknown> = {}, numCtx?: number) {
@@ -156,7 +159,7 @@ describe("long job descriptions through the real Ollama provider (mocked fetch)"
   it("rejects an answer that stopped at a length limit instead of returning a partial extraction", async () => {
     const { gateway } = setup({
       done_reason: "length",
-      message: { role: "assistant", content: '{"schemaVersion":1,"requiredSkills":[{"name":"Ty' },
+      message: { role: "assistant", content: '{"schemaVersion":2,"requiredSkills":[{"name":"Ty' },
     });
     expect(await extractRequirements(gateway, english(2000))).toEqual({
       ok: false,

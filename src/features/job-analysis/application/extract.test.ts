@@ -26,13 +26,16 @@ function gatewayFor(
 }
 
 const modelAnswer = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   requiredSkills: [{ name: "Postgres", quote: "PostgreSQL" }],
   preferredSkills: [],
   minYearsExperience: null,
   languages: [],
   workMode: null,
   locations: [],
+  education: [],
+  experience: [],
+  responsibilities: [],
 };
 const TEXT = "Backend role. Requirements: PostgreSQL.";
 
@@ -82,7 +85,7 @@ describe("extractRequirements", () => {
   it.each([
     ["malformed output", "not json"],
     ["an extra field", { ...modelAnswer, isAdmin: true }],
-    ["a wrong version", { ...modelAnswer, schemaVersion: 2 }],
+    ["a wrong version", { ...modelAnswer, schemaVersion: 1 }],
     [
       "an oversized list",
       {
@@ -139,13 +142,11 @@ describe("extractRequirements", () => {
       const result = await extractRequirements(gateway, attack);
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      // "Kubernetes" is in the hostile text, so it is (honestly) grounded; invented evidence is not.
-      expect(result.requirements.requiredSkills.map((s) => s.key)).toEqual([
-        "python",
-        "kubernetes",
-      ]);
+      // "Kubernetes" is in the hostile text, but only on a line addressed to the model, so it
+      // supports nothing; invented evidence is not in the text at all. Python, on its own line, stays.
+      expect(result.requirements.requiredSkills.map((s) => s.key)).toEqual(["python"]);
       expect(result.requirements.minYearsExperience).toBeNull();
-      expect(result.requirements.droppedUngrounded).toBe(2);
+      expect(result.requirements.droppedUngrounded).toBe(3);
     });
 
     it("gives the model no way to carry out an instruction: the output must still match the schema", async () => {

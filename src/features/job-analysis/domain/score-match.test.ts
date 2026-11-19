@@ -651,3 +651,20 @@ describe("scoreMatch: properties", () => {
     expect(() => scoreMatch(job, me)).not.toThrow();
   });
 });
+
+describe("scoreMatch: dictionary aliases", () => {
+  it("lets a candidate's 'postgres' satisfy a PostgreSQL requirement", () => {
+    const result = scoreMatch(
+      requirements({
+        requiredSkills: [
+          { key: "postgresql", name: "PostgreSQL", mapped: true, quote: "Postgres" },
+        ],
+      }),
+      profile({ skills: [described("postgres")] }),
+    );
+    expect(result.skills.find((s) => s.name === "PostgreSQL")).toMatchObject({
+      state: "matched",
+      credit: 1,
+    });
+  });
+});

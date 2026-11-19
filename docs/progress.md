@@ -98,7 +98,7 @@ locally. Open:
   (fill in `scores` and `fabricationFound`, then `pnpm ai:eval:drafts --score-review FILE`).
 - Latency: re-measure on an idle machine (holdout 6 ran while the machine was swapping).
 
-**P0 step 2, Job management: built and tested, not committed.** Application deadline and category per
+**P0 step 2, Job management: committed (`77e5c0c`).** Application deadline and category per
 job (migration `0016`, applied locally), a "closing soon" filter (saved jobs, deadline in the next 14
 days), company, location and category filters built from the owner's own values with counts, and a
 duplicate warning on save (same link ignoring tracking parameters, or same title and company) with
@@ -112,6 +112,19 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
 - The draft evaluation command (`scripts/ai-eval-drafts.ts`, `src/features/job-drafts/eval/draft-{quality,reliability,provenance,suite}.ts` and tests, `ai:eval:drafts` script).
 - This documentation restructure.
 - Drafting reliability ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)): generation settings in the gateway (`temperature`, `num_predict`), prompts `v5`, per-sentence grounding with stricter embellishment rules, one correction call per attempt (`generate-draft.ts`, `correction.ts`), the own-summary fallback, the `unsupported_content` failure code (migration `0013`, generated, not applied), case-sensitive scanning for skill names that are ordinary words (`matchCase`), the 100-case draft holdout, `--split`, `--max-attempts` and `--rejudge`.
+
+**P0 step 3, Job analysis: built, measured, committed with an open regression.** Requirements schema
+v2 and prompt `extract-job-requirements.v2`: education, experience and responsibilities as the posting's
+own sentences; keyword counts computed in code; an "In short" explanation written by code from the
+grounded result; compound skill names split into the dictionary skills they name; quotes that only touch
+lines addressed to the model are dropped. Stored v1 analyses still load and ask for a re-run. No
+migration (the column is `jsonb`). Skill aliases: matching already compares candidate and job skills
+through the dictionary (`postgres` satisfies `postgresql`), now covered by a test; the stored candidate
+key stays the cleaned name. Measured (`docs/ai-eval.md`, "Extraction v2"): on the tuning split both
+models meet every quality criterion; on the holdout, run once, qwen2.5 improves (answered runs recall
+1.00, unmapped 0.04) but **llama3.2, the configured extraction model, is worse than v1 on precision
+(0.89 against 1.00) and followed one injection** (`h05` negation, `h06` fake boundary). Not fixed: a
+fix needs a new holdout to be measured.
 
 ## Known issues
 
@@ -150,10 +163,10 @@ branch merged and nothing deployed without approval.
 
 1. **Profile integration:** ADR 0008 phase 1b: committed and measured; the human audit and a latency
    re-run are open (see "In progress").
-2. **Job management:** built (see "In progress"); commit pending.
-3. **Job analysis:** required versus preferred qualifications, education and experience requirements,
-   responsibilities and keywords, a plain explanation of what the employer expects; skill aliases
-   (`postgres` and `postgresql` are different keys today); a real-model run on the extraction holdout.
+2. **Job management:** done (`77e5c0c`).
+3. **Job analysis:** schema v2 built (see "In progress"). Open: the llama3.2 holdout regression
+   (negated skills, boundary injection), a new extraction holdout to measure a fix, and a larger
+   dictionary (it changes draft grounding too, so it needs its own measurement).
 4. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
    from missing skills, both computed in code.
 5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written

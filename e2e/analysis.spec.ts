@@ -54,6 +54,49 @@ test.describe("job analysis", () => {
     await expect(panel.getByRole("button", { name: "Re-run analysis" })).toBeVisible();
   });
 
+  test("shows responsibilities, education and experience as the posting's own words, and a summary written by code", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    await signInViaApi(page, registeredUser, origin);
+    await page.goto("/jobs/new");
+    await page.getByLabel("Job title").fill("Data engineer");
+    await page.getByLabel("Company").fill("Acme Oy");
+    await page
+      .getByLabel("Job description")
+      .fill(
+        [
+          "Data engineer",
+          "",
+          "Responsibilities:",
+          "- Build and run our <b>reporting</b> pipelines",
+          "",
+          "Requirements:",
+          "- Python and SQL, Python every day",
+          "- A bachelor's degree in computer science",
+          "- Experience with payment systems",
+        ].join("\n"),
+      );
+    await page.getByRole("button", { name: "Save job" }).click();
+    await expect(page).toHaveURL(/\?saved=1$/);
+    const panel = page.getByRole("region", { name: "Job requirements" });
+    await panel.getByRole("button", { name: "Analyse job" }).click();
+
+    await expect(panel.getByRole("heading", { name: "In short" })).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByText(/The posting requires Python and SQL\./)).toBeVisible();
+    await expect(panel.getByText(/It lists 1 responsibility\./)).toBeVisible();
+    await expect(panel.getByText("Written from the lists below, not by the AI.")).toBeVisible();
+    // The posting's own sentences, as plain text: the markup is shown, not rendered.
+    const duties = panel.locator("div", {
+      has: page.getByRole("heading", { name: "Responsibilities" }),
+    });
+    await expect(duties.getByText("Build and run our <b>reporting</b> pipelines")).toBeVisible();
+    await expect(panel.locator("b")).toHaveCount(0);
+    await expect(panel.getByText("A bachelor's degree in computer science")).toBeVisible();
+    await expect(panel.getByText("Experience with payment systems")).toBeVisible();
+  });
+
   test("editing the description marks the result out of date and offers a re-run", async ({
     page,
     registeredUser,

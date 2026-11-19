@@ -3,7 +3,7 @@ import { PROMPT_VERSION, boundaryFor, buildExtractionPrompt } from "./prompt";
 
 describe("extraction prompt", () => {
   it("is versioned", () => {
-    expect(PROMPT_VERSION).toBe("extract-job-requirements.v1");
+    expect(PROMPT_VERSION).toBe("extract-job-requirements.v2");
   });
 
   it("puts the job text only in the user message, between boundary lines", () => {

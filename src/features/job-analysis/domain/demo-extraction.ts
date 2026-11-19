@@ -15,6 +15,20 @@ const PREFERRED_CUE = /nice[- ]to[- ]have|preferred|bonus|a plus|is a plus|desir
 const REQUIRED_CUE =
   /requirements?|required|must[- ]have|qualifications|responsibilities|you have/iu;
 
+const EDUCATION_CUE = /\b(?:degree|bachelor|master|diploma|phd|certification|certified)\b/iu;
+const EXPERIENCE_CUE = /\bexperience (?:with|in|of|building|running)\b/iu;
+const RESPONSIBILITIES_HEADING =
+  /^(?:responsibilities|what you(?:'|\u2019)?ll do|your role|the role)\b/iu;
+const HEADING = /^[^\s\-*\u2022].{0,60}:\s*$/u;
+
+/** A line without its bullet, at most the quote limit (still a substring of the text). */
+const quoteOf = (line: string) =>
+  line
+    .replace(/^\s*(?:[-*\u2022]|\d+[.)])\s*/u, "")
+    .trim()
+    .slice(0, REQUIREMENT_LIMITS.quote)
+    .trim();
+
 const YEARS = new RegExp(
   `(?<![\\p{L}\\p{N}])(\\d{1,2}|${Object.keys(NUMBER_WORDS).join("|")})\\+?\\s*(?:years?|yrs?)(?![\\p{L}])`,
   "iu",
@@ -34,10 +48,27 @@ export function demoExtractRequirements(jobText: string): JobRequirements {
   let minYears: number | null = null;
   let workMode: WorkMode | null = null;
 
+  const education: JobRequirements["education"] = [];
+  const experience: JobRequirements["experience"] = [];
+  const responsibilities: JobRequirements["responsibilities"] = [];
+
   let inPreferred = false;
+  let inResponsibilities = false;
   for (const line of jobText.split(/\r?\n/u)) {
     if (PREFERRED_CUE.test(line)) inPreferred = true;
     else if (REQUIRED_CUE.test(line)) inPreferred = false;
+
+    const trimmed = line.trim();
+    if (RESPONSIBILITIES_HEADING.test(trimmed)) inResponsibilities = true;
+    else if (trimmed === "" || HEADING.test(trimmed)) inResponsibilities = false;
+    else if (inResponsibilities && quoteOf(line) !== "") {
+      responsibilities.push({ quote: quoteOf(line) });
+    }
+    if (EDUCATION_CUE.test(line) && quoteOf(line) !== "") {
+      education.push({ quote: quoteOf(line), required: !inPreferred });
+    } else if (EXPERIENCE_CUE.test(line) && !YEARS.test(line) && quoteOf(line) !== "") {
+      experience.push({ quote: quoteOf(line), required: !inPreferred });
+    }
 
     // Longest terms first; blank out what matched so "Node.js" is not also read as "Node".
     let rest = line;
@@ -83,5 +114,8 @@ export function demoExtractRequirements(jobText: string): JobRequirements {
     languages: languages.slice(0, REQUIREMENT_LIMITS.languages),
     workMode,
     locations: [],
+    education: education.slice(0, REQUIREMENT_LIMITS.education),
+    experience: experience.slice(0, REQUIREMENT_LIMITS.experience),
+    responsibilities: responsibilities.slice(0, REQUIREMENT_LIMITS.responsibilities),
   };
 }

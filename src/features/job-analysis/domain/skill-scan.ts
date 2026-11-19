@@ -40,3 +40,29 @@ export function findSkillKeysInText(text: string): string[] {
   }
   return [...keys];
 }
+
+/**
+ * How often each dictionary skill is named in a text, most named first (ties in order of first
+ * mention). Same matching rules as `findSkillKeysInText`, so a longer name is never also counted
+ * as a shorter one. Deterministic; this is what the analysis calls "keywords".
+ */
+export function countSkillMentions(text: string): { key: string; name: string; count: number }[] {
+  const counts = new Map<string, { key: string; name: string; count: number; first: number }>();
+  let offset = 0;
+  for (const line of text.split(/\r?\n/u)) {
+    let rest = line;
+    for (const { pattern, everywhere, key, name } of SKILL_PATTERNS) {
+      const match = pattern.exec(rest);
+      if (!match) continue;
+      const found = rest.match(everywhere)?.length ?? 0;
+      const entry = counts.get(key) ?? { key, name, count: 0, first: offset + match.index };
+      entry.count += found;
+      counts.set(key, entry);
+      rest = blankMatches(rest, everywhere);
+    }
+    offset += line.length + 1;
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count || a.first - b.first)
+    .map(({ key, name, count }) => ({ key, name, count }));
+}

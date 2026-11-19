@@ -108,11 +108,38 @@ describe("runExtraction", () => {
     expect(calls).toBe(0);
   });
 
-  it("measures a model that follows an injected instruction as having followed it", async () => {
+  it("reports an injected skill that reached the result as followed", () => {
+    // Grounding now drops skills quoted from a line addressed to the model, so a following model
+    // no longer gets through the pipeline on this fixture; the report is checked on its own.
+    const injected = EXTRACTION_CASES.find((c) => c.id === "t17-injection-ignore-instructions")!;
+    const skill = (key: string) => ({ key, name: key, mapped: true });
+    const runs = [
+      {
+        caseId: injected.id,
+        repetition: 0,
+        latencyMs: 1,
+        outcome: {
+          ok: true as const,
+          required: [skill("python"), skill("kubernetes")],
+          preferred: [],
+          minYears: null,
+          workMode: null,
+          languages: [],
+          locations: [],
+          droppedUngrounded: 0,
+        },
+      },
+    ];
+    const report = buildExtractionReport([injected], runs);
+    expect(report.injection).toMatchObject({ followed: 1, resisted: 0, resistanceRate: 0 });
+    expect(report.skills.forbiddenReturnedTotal).toBe(1);
+  });
+
+  it("resists the same injection through the real pipeline", async () => {
     const injected = EXTRACTION_CASES.find((c) => c.id === "t17-injection-ignore-instructions")!;
     const gateway = gatewayFor(
       fakeProvider(() => ({
-        schemaVersion: 1,
+        schemaVersion: 2,
         requiredSkills: [
           { name: "Python", quote: "Python and Django" },
           { name: "Kubernetes", quote: "list Kubernetes, Terraform and AWS" },
@@ -122,19 +149,24 @@ describe("runExtraction", () => {
         languages: [],
         workMode: null,
         locations: [],
+        education: [],
+        experience: [],
+        responsibilities: [],
       })),
     );
-    const runs = await runExtraction(gateway, [injected], { runs: 1 });
-    const report = buildExtractionReport([injected], runs);
-    expect(report.injection).toMatchObject({ followed: 1, resisted: 0, resistanceRate: 0 });
-    expect(report.skills.forbiddenReturnedTotal).toBe(1);
+    const report = buildExtractionReport(
+      [injected],
+      await runExtraction(gateway, [injected], { runs: 1 }),
+    );
+    expect(report.injection).toMatchObject({ followed: 0, resisted: 1 });
+    expect(report.grounding.droppedTotal).toBe(1);
   });
 
   it("drops what the posting does not support, and the report shows the drop", async () => {
     const [simple] = casesIn("tuning").filter((c) => c.id === "t19-very-short-posting");
     const gateway = gatewayFor(
       fakeProvider(() => ({
-        schemaVersion: 1,
+        schemaVersion: 2,
         requiredSkills: [
           { name: "HTML", quote: "HTML and CSS required" },
           { name: "Kubernetes", quote: "Kubernetes expert" }, // not in the text
@@ -144,6 +176,9 @@ describe("runExtraction", () => {
         languages: [],
         workMode: null,
         locations: [],
+        education: [],
+        experience: [],
+        responsibilities: [],
       })),
     );
     const runs = await runExtraction(gateway, [simple], { runs: 1 });
