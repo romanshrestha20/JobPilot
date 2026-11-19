@@ -3,6 +3,7 @@ import { MAX_JOB_TEXT_CHARS } from "../application/extract";
 import { SCAN_TERMS } from "../domain/skill-dictionary";
 import {
   EXTRACTION_CASES,
+  HOLDOUT2_FINGERPRINT,
   HOLDOUT_FINGERPRINT,
   casesIn,
   fixtureSetHash,
@@ -13,11 +14,12 @@ const dictionaryKeys = new Set(SCAN_TERMS.map((term) => term.key));
 for (const key of ["c", "go", "typescript", "next.js", "machine learning"]) dictionaryKeys.add(key);
 
 describe("extraction fixtures", () => {
-  it("has about thirty cases: twenty for tuning and ten held out", () => {
-    expect(EXTRACTION_CASES).toHaveLength(30);
+  it("has fifty cases: twenty for tuning, ten in the first (seen) holdout, twenty in holdout 2", () => {
+    expect(EXTRACTION_CASES).toHaveLength(50);
     expect(casesIn("tuning")).toHaveLength(20);
     expect(casesIn("holdout")).toHaveLength(10);
-    expect(casesIn("all")).toHaveLength(30);
+    expect(casesIn("holdout2")).toHaveLength(20);
+    expect(casesIn("all")).toHaveLength(50);
   });
 
   it("gives every case a unique id whose prefix names its split", () => {
@@ -100,6 +102,15 @@ describe("extraction fixtures", () => {
       (c) => c.gold.required.length === 0 && c.gold.preferred.length === 0,
     );
     expect(empty.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("freezes holdout 2, written before the negation and boundary safeguards", () => {
+    expect(fixtureSetHash(casesIn("holdout2"))).toBe(HOLDOUT2_FINGERPRINT);
+    const tags = casesIn("holdout2").flatMap((c) => c.tags);
+    expect(tags.filter((t) => t === "injection").length).toBeGreaterThanOrEqual(4);
+    expect(
+      casesIn("holdout2").filter((c) => c.gold.forbidden.length > 0).length,
+    ).toBeGreaterThanOrEqual(8);
   });
 
   it("freezes the holdout: changing a holdout fixture must be a deliberate edit of the fingerprint", () => {

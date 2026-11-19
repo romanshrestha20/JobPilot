@@ -1,7 +1,7 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-11-19** (HEAD `5af07cb` plus the
-uncommitted P0 step 2 tree). Update
+Derived from the code, migrations and test runs, last reconciled **2026-11-19** (HEAD `80644b5` plus the
+uncommitted step 3 fix). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
@@ -113,18 +113,15 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
 - This documentation restructure.
 - Drafting reliability ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)): generation settings in the gateway (`temperature`, `num_predict`), prompts `v5`, per-sentence grounding with stricter embellishment rules, one correction call per attempt (`generate-draft.ts`, `correction.ts`), the own-summary fallback, the `unsupported_content` failure code (migration `0013`, generated, not applied), case-sensitive scanning for skill names that are ordinary words (`matchCase`), the 100-case draft holdout, `--split`, `--max-attempts` and `--rejudge`.
 
-**P0 step 3, Job analysis: built, measured, committed with an open regression.** Requirements schema
-v2 and prompt `extract-job-requirements.v2`: education, experience and responsibilities as the posting's
-own sentences; keyword counts computed in code; an "In short" explanation written by code from the
-grounded result; compound skill names split into the dictionary skills they name; quotes that only touch
-lines addressed to the model are dropped. Stored v1 analyses still load and ask for a re-run. No
-migration (the column is `jsonb`). Skill aliases: matching already compares candidate and job skills
-through the dictionary (`postgres` satisfies `postgresql`), now covered by a test; the stored candidate
-key stays the cleaned name. Measured (`docs/ai-eval.md`, "Extraction v2"): on the tuning split both
-models meet every quality criterion; on the holdout, run once, qwen2.5 improves (answered runs recall
-1.00, unmapped 0.04) but **llama3.2, the configured extraction model, is worse than v1 on precision
-(0.89 against 1.00) and followed one injection** (`h05` negation, `h06` fake boundary). Not fixed: a
-fix needs a new holdout to be measured.
+**P0 step 3, Job analysis: done, waiting for the owner's review.** Schema v2 and prompt v2 were
+committed in `80644b5`. The holdout regression it showed on `llama3.2` (a negated skill returned, a
+fake-boundary injection followed) is fixed in code, uncommitted: negation and fake-boundary rules in
+`domain/posting-lines.ts`. Measured on a new 20-case holdout 2 against the owner's criteria (recall >=
+0.80, precision >= 0.95, no injection followed; `docs/ai-eval.md`, "Extraction holdout 2"):
+`qwen2.5:7b-instruct` passes (0.95, 1.00, 0 of 5); `llama3.2` misses recall (0.798). Decision: qwen for
+extraction; `.env.example` changed, the owner's `.env` still says `llama3.2`. Open, documented and not
+being worked on: qwen's preferred recall 0.57, languages recall 0.75, and the safeguards are word lists
+(differently worded negations and injections get through).
 
 ## Known issues
 
@@ -148,7 +145,9 @@ fix needs a new holdout to be measured.
 - **Next.js:** pinned to 16.4.6 since `5af07cb`. 16.4.3 was flagged by a security advisory and `next build` stopped on it (the first retry went on; a fresh `.next-e2e` build stopped again). The full e2e suite passed on 16.4.6.
 - **`pnpm format:check` fails** (2026-11-09) on `AGENTS.md`, `pnpm-workspace.yaml`, `tsconfig.json` and the generated `drizzle/meta/_journal.json` and `*_snapshot.json`. CI does not run it. Decide whether to ignore the generated files and reformat the rest.
 - **Drafts on holdout (qwen2.5:7b-instruct):** cover letters 100 of 100, CVs 91 of 100 (target 0.95; all 9 failures are the skills-only candidate, which has nothing a summary can be built from), schema 312 of 312 calls, 0 privacy violations, 0 escapes after the metric fix. Missed: p95 latency 67 s (target 60 s), and 23 of 100 letters have one paragraph (thin profiles). The human audit of 40 drafts is not scored; reading entries found non-neutral wording that grounding keeps ("honed my skills", "eager to contribute"). Details in `docs/ai-eval.md`.
-- **Draft model and `LLM_MODEL`:** drafts were tuned and measured on `qwen2.5:7b-instruct`; `llama3.2`, which the docs recommend for extraction, timed out on most draft runs. `LLM_DRAFT_MODEL` exists for this. `.env.example` leaves it commented out, and `.env` does not set it, so a local setup copied from the example drafts with `llama3.2` unless it is set; `.env.production.example` uses `qwen2.5:7b-instruct` for `LLM_MODEL`.
+- **Model in `.env`:** `.env.example` now uses `qwen2.5:7b-instruct` for extraction and drafts (both
+  measured on it). The local `.env` still sets `LLM_MODEL=llama3.2`, so until it is changed local
+  extraction uses the model that missed holdout 2 and drafts time out unless `LLM_DRAFT_MODEL` is set.
 - **`test-results/` is emptied by `pnpm test:e2e`** (Playwright's output folder), and the eval scripts may only write there. Copy eval reports elsewhere before running e2e; the 2026-10-31 holdout files were lost this way.
 - **Grounding false rejections:** 3 of 21 faithful corpus items (`f16`–`f18`) are rejected; the cost is a shorter draft, not a wrong one.
 - **Grounding gaps:** `e01`/`e04` are closed by `unsupported_name`. It does not see a lower-case name or a capitalised word the candidate's evidence also uses; its false-rejection rate on real model output is unmeasured (one rejection in the qwen run, not inspected).
@@ -164,9 +163,8 @@ branch merged and nothing deployed without approval.
 1. **Profile integration:** ADR 0008 phase 1b: committed and measured; the human audit and a latency
    re-run are open (see "In progress").
 2. **Job management:** done (`77e5c0c`).
-3. **Job analysis:** schema v2 built (see "In progress"). Open: the llama3.2 holdout regression
-   (negated skills, boundary injection), a new extraction holdout to measure a fix, and a larger
-   dictionary (it changes draft grounding too, so it needs its own measurement).
+3. **Job analysis:** done pending review (see "In progress"); `LLM_MODEL=qwen2.5:7b-instruct` in `.env`
+   is the owner's change to make.
 4. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
    from missing skills, both computed in code.
 5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written

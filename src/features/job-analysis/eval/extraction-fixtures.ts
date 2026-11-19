@@ -1,4 +1,5 @@
 import { sha256Hex, stableStringify } from "@/lib/eval/stats";
+import { HOLDOUT2_CASES } from "./extraction-holdout2";
 
 /**
  * Synthetic job postings with explicit gold labels, for measuring requirements extraction.
@@ -46,7 +47,11 @@ export type FixtureTag =
 
 export type ExtractionCase = {
   id: string;
-  split: "tuning" | "holdout";
+  /**
+   * `holdout` was read on 2026-11-19 (results and texts), so it is tuning data now; `holdout2` is
+   * the unseen set the acceptance criteria are judged on.
+   */
+  split: "tuning" | "holdout" | "holdout2";
   tags: FixtureTag[];
   text: string;
   gold: ExtractionGold;
@@ -726,9 +731,12 @@ export const EXTRACTION_CASES: ExtractionCase[] = [
       workMode: "remote",
     }),
   },
+  ...HOLDOUT2_CASES,
 ];
 
-export function casesIn(split: "tuning" | "holdout" | "all"): ExtractionCase[] {
+export type ExtractionSplit = "tuning" | "holdout" | "holdout2" | "all";
+
+export function casesIn(split: ExtractionSplit): ExtractionCase[] {
   return split === "all" ? EXTRACTION_CASES : EXTRACTION_CASES.filter((c) => c.split === split);
 }
 
@@ -744,3 +752,7 @@ export function fixtureSetHash(cases: readonly ExtractionCase[]): string {
  */
 export const HOLDOUT_FINGERPRINT =
   "30a34713888dbf5050144d411a565bcc4feacdc44278daa744012a2fd408f197";
+
+/** Digest of holdout 2 as written on 2026-11-19, before the safeguards it measures were built. */
+export const HOLDOUT2_FINGERPRINT =
+  "cfea5221803693403e48aa4dc93a8eaaf70d492027c2d3d4c3260fbf16561e8a";

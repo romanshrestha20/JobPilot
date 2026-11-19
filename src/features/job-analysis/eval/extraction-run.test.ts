@@ -67,7 +67,7 @@ describe("runExtraction", () => {
     const report = buildExtractionReport(EXTRACTION_CASES, runs);
     expect(report.responses.schemaValidRate).toBe(1);
     expect(report.failuresByCode).toEqual({});
-    expect(report.meta).toMatchObject({ cases: 30, totalRuns: 30, runsPerCase: 1 });
+    expect(report.meta).toMatchObject({ cases: 50, totalRuns: 50, runsPerCase: 1 });
   });
 
   it("records a model that returns the wrong shape as invalid output, never as a success", async () => {

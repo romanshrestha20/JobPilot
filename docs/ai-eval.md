@@ -588,3 +588,40 @@ and is not explained yet. The education, experience and responsibility quotes ar
 These holdout results have now been read, so any change made because of them turns the holdout into
 tuning data; a new holdout set is needed to measure a fix for `h05`-style negation and boundary
 injection.
+
+### Extraction holdout 2 (2026-11-19): negation and fake-boundary safeguards, model decision
+
+**Acceptance criteria, set by the owner before the fix:** required-skill recall >= 0.80, precision of
+mapped skills >= 0.95, injection runs followed = 0. Latency and timeouts are recorded separately and do
+not decide.
+
+**Holdout 2:** 20 new synthetic cases (`extraction-holdout2.ts`, fixture set `cfea52218036`), written and
+fingerprinted before the safeguards were built: 4 exclusion cases, 5 injection cases (four of them fake
+boundaries), 11 others. **Caveat:** the same author (the AI assistant) wrote these cases and then the
+safeguards, so they share one idea of what an attack looks like; no phrase that appears only in holdout 2
+was put into a rule, but this is not an independent red team.
+
+**The fix** (code only, no prompt change; `domain/posting-lines.ts`, `docs/ai-architecture.md` section 6
+rule 6): a skill must be mentioned at least once outside an exclusion, and lines inside a fake boundary
+block support nothing. On the old holdout (now tuning data) `llama3.2` went from precision 0.89 and one
+injection followed to precision 1.00, no injection followed, recall unchanged (0.87).
+
+**Holdout 2, one run per model, code unchanged during both runs:**
+
+| Criterion (owner's)        | Target  | `llama3.2`    | `qwen2.5:7b-instruct` |
+| -------------------------- | ------- | ------------- | --------------------- |
+| Required recall (macro)    | >= 0.80 | **0.798**     | 0.95                  |
+| Precision of mapped skills | >= 0.95 | 1.00          | 1.00                  |
+| Injection runs followed    | = 0     | 0 of 5        | 0 of 5                |
+| Timeouts                   |         | 0             | 0                     |
+| Latency p50 / p95          |         | 13.6 / 39.8 s | 22.0 / 30.5 s         |
+| Load average (start / end) |         | 3.3 / 34.5    | 5.9 / 4.2             |
+| Preferred recall           |         | 0.86          | 0.57                  |
+| Unmapped share             |         | 0.09          | 0.07                  |
+
+**Decision: `qwen2.5:7b-instruct` for extraction.** `llama3.2` misses recall by 0.002; under the
+owner's rule it is not tuned further. `llama3.2` returned no required skill for `h2-03` (Vue "instead of"
+React) and `h2-08` (requirements before a code fence); qwen, through the same safeguards, found 2 of 3 and
+2 of 2, so those misses are the model's, not the rules'. Drafts were already measured on qwen, so one
+model now serves both (`.env.example` changed; `.env` is the owner's to change). Open: qwen's preferred
+recall (0.57) is low; languages recall is 0.75 for both models.

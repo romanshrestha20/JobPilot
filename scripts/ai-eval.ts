@@ -8,7 +8,7 @@
  * Phase 1a suites (docs/ai-architecture.md, "Evaluation harness"):
  *
  *   --suite extraction                    ~30 synthetic postings with gold labels
- *       --split tuning|holdout|all        default holdout (the acceptance criteria are defined on it)
+ *       --split tuning|holdout|holdout2|all  default holdout2 (the unseen set; criteria are judged on it)
  *       --provider demo|ollama            default demo (pipeline only, never model quality)
  *   --suite drafts                        synthetic candidates through the real draft pipeline
  *       needs a verified-local Ollama; the demo provider is refused, there is no fallback
@@ -37,7 +37,7 @@ import {
   buildExtractionReport,
   checkExtractionCriteria,
 } from "@/features/job-analysis/eval/extraction-metrics";
-import { casesIn } from "@/features/job-analysis/eval/extraction-fixtures";
+import { type ExtractionSplit, casesIn } from "@/features/job-analysis/eval/extraction-fixtures";
 import { runExtraction } from "@/features/job-analysis/eval/extraction-run";
 import { DRAFT_CASES } from "@/features/job-drafts/eval/draft-cases";
 import {
@@ -202,9 +202,9 @@ function finish(
 }
 
 async function extractionSuite() {
-  const split = (flagValue("--split") ?? "holdout") as "tuning" | "holdout" | "all";
-  if (!["tuning", "holdout", "all"].includes(split))
-    throw new Error("--split must be tuning, holdout or all.");
+  const split = (flagValue("--split") ?? "holdout2") as ExtractionSplit;
+  if (!["tuning", "holdout", "holdout2", "all"].includes(split))
+    throw new Error("--split must be tuning, holdout, holdout2 or all.");
   const provider = flagValue("--provider") ?? "demo";
   if (provider !== "demo" && provider !== "ollama")
     throw new Error("Use --provider demo or --provider ollama.");
@@ -234,11 +234,11 @@ async function extractionSuite() {
   console.log(
     provider === "demo"
       ? `${DEMO_LABEL.toUpperCase()}: keyword rules, not an AI model. These numbers prove the pipeline and the fixtures, NOT model quality.`
-      : `REAL MODEL (${model}): ${runs} run(s) per case. Criteria are defined on the holdout split.`,
+      : `REAL MODEL (${model}): ${runs} run(s) per case. Criteria are judged on the holdout2 split.`,
   );
-  if (split !== "holdout")
+  if (split !== "holdout2")
     console.log(
-      `Split: ${split}. Judge acceptance on holdout; tuning cases may have shaped prompts.`,
+      `Split: ${split}. Judge acceptance on holdout2; other cases may have shaped prompts and rules.`,
     );
 
   const cases = casesIn(split);

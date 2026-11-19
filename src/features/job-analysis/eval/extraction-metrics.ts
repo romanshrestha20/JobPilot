@@ -161,7 +161,7 @@ export function scoreRun(testCase: ExtractionCase, run: ExtractionRun): RunScore
 
 export type CaseSummary = {
   id: string;
-  split: "tuning" | "holdout";
+  split: "tuning" | "holdout" | "holdout2";
   tags: FixtureTag[];
   runs: number;
   validRuns: number;

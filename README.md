@@ -27,8 +27,8 @@ pnpm worker              # second terminal: runs queued analysis and draft jobs
 ```
 
 Local AI: install [Ollama](https://ollama.com), pull the model named by `LLM_MODEL` in `.env`
-(`.env.example` uses `llama3.2`) and, for drafts, the one named by `LLM_DRAFT_MODEL` if you set it
-(measured with `qwen2.5:7b-instruct`), and keep `OLLAMA_URL` on `localhost`. CV and cover-letter drafts refuse to
+(`.env.example` uses `qwen2.5:7b-instruct`, measured for extraction and drafts) and, if you set it, the one
+named by `LLM_DRAFT_MODEL`, and keep `OLLAMA_URL` on `localhost`. CV and cover-letter drafts refuse to
 run against any other endpoint. Pages that do not call a model work without Ollama.
 
 ### Optional Google sign-in

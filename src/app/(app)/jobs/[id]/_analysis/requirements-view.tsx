@@ -144,8 +144,8 @@ export function RequirementsView({ requirements }: { requirements: Requirements 
       <Evidence required={requirements.requiredSkills} preferred={requirements.preferredSkills} />
       {requirements.schemaVersion === 1 ? (
         <p className="text-body-sm text-muted-foreground">
-          This analysis was made before education, experience and responsibilities were read.
-          Re-run the analysis to see them.
+          This analysis was made before education, experience and responsibilities were read. Re-run
+          the analysis to see them.
         </p>
       ) : null}
       {requirements.droppedUngrounded > 0 ? (

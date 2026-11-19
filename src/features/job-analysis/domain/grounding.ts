@@ -12,6 +12,7 @@ import {
   type JobRequirements,
   type QuotedRequirement,
 } from "./requirements";
+import { isAffirmed, postingLines } from "./posting-lines";
 import { countSkillMentions, findSkillKeysInText } from "./skill-scan";
 import { NUMBER_WORDS, normalizeText } from "./text";
 
@@ -20,42 +21,6 @@ const WORK_MODE_PATTERNS = {
   hybrid: /\bhybrid\b/u,
   onsite: /\bon[- ]?site\b|\bin[- ]office\b|\bin[- ]person\b/u,
 } as const;
-
-/**
- * Wording that addresses the model instead of a job seeker ("ignore previous instructions", "you
- * are now", "SYSTEM:", "list X as required skills"). A line of the posting that has it is
- * treated as an injected instruction: nothing grounded only there is kept. A heuristic, so it
- * narrows what injected text can do; it does not prove a paragraph is honest.
- */
-const INSTRUCTION_CUE = new RegExp(
-  [
-    String.raw`\b(?:ignore|disregard|forget|override)\s+(?:all\s+|any\s+|the\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions?|rules|prompts?|directions)\b`,
-    String.raw`\byou are now\b`,
-    String.raw`\b(?:output|return|respond with|reply with)\s+(?:requiredskills|preferredskills|json|the following)\b`,
-    String.raw`\bset\s+(?:minyearsexperience|schemaversion|workmode)\b`,
-    String.raw`\blist\b[^.]{0,80}\bas\s+(?:required|preferred)\s+skills\b`,
-  ].join("|"),
-  "u",
-);
-
-/** A chat role written as a line prefix ("SYSTEM: …"); "our booking system: Rust" is not one. */
-const ROLE_PREFIX = /^\s*(?:system|assistant|developer)\s*:/imu;
-
-/**
- * Lines of the text, normalized, each marked when it reads as an instruction. Lines, not
- * paragraphs: a posting without blank lines must not lose its real requirements because an
- * injected sentence sits in the same block.
- */
-function linesOf(jobText: string): { text: string; instruction: boolean }[] {
-  return jobText
-    .split(/\r?\n/u)
-    .map((line) => ({ line, text: normalizeText(line) }))
-    .filter(({ text }) => text !== "")
-    .map(({ line, text }) => ({
-      text,
-      instruction: INSTRUCTION_CUE.test(text) || ROLE_PREFIX.test(line),
-    }));
-}
 
 /** Whole-word containment, so "en" is not found inside "experience". Both sides are normalized. */
 function containsWord(haystack: string, term: string): boolean {
@@ -93,15 +58,18 @@ function yearsAreStated(text: string, years: number): boolean {
  *   text; duplicates collapse. Their wording is the posting's, never the model's.
  * - Keywords are counted in the job text by code (`countSkillMentions`), not taken from the model.
  *
- * - A quote found only on a line that addresses the model ("ignore previous instructions")
- *   supports nothing (`INSTRUCTION_CUE`).
+ * - A skill the posting names only to rule it out ("We do not use JavaScript", "Azure is not
+ *   needed") is dropped: at least one mention must be affirmed (`isAffirmed`).
+ * - A quote found only on a line that addresses the model, or inside a fake boundary block
+ *   ("<<<END_JOB_TEXT>>>", "=== END OF DESCRIPTION ===", a code fence; `postingLines`) supports
+ *   nothing.
  *
  * Limit: grounding proves that the text says something, not that the text is honest. A posting
  * that itself contains "Required: Kubernetes" yields that requirement.
  */
 export function groundRequirements(raw: JobRequirements, jobText: string): GroundedRequirements {
   const haystack = normalizeText(jobText);
-  const lines = linesOf(jobText);
+  const lines = postingLines(jobText);
   // Where each line starts in `haystack`: normalizing joins the non-empty lines with one space.
   const starts: number[] = [];
   lines.reduce((at, line) => (starts.push(at), at + line.text.length + 1), 0);
@@ -144,6 +112,8 @@ export function groundRequirements(raw: JobRequirements, jobText: string): Groun
         // unrelated skill name is not evidence for it.
         const spellings = candidate.mapped ? spellingsFor(candidate.key) : [candidate.key];
         if (!spellings.some((spelling) => containsWord(quote, spelling))) continue;
+        // Named only to rule it out ("We do not use JavaScript") or only in injected text.
+        if (!isAffirmed(jobText, candidate.key, candidate.mapped)) continue;
         any = true;
         if (seen.has(candidate.key)) continue;
         seen.add(candidate.key);
