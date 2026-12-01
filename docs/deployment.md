@@ -35,10 +35,14 @@ verified production deployment.
 3. Migrate (explicit, never at start):
    `docker compose -f docker-compose.prod.yml --env-file .env.production --profile ops run --rm migrate`.
    Migrations only add; read the new SQL in `drizzle/` before running it on a database with data.
-4. Start: `... up -d` (add `--profile ollama` for the local-model sidecar, then
+   Migration `0017` (ADR 0013) widens two `job_analysis` constraints and adds the nullable
+   `requested_provider` column; it is needed before code from that release runs.
+4. Optional, extraction on Gemini: set `LLM_PROVIDER=gemini`, `GEMINI_API_KEY` and `GEMINI_MODEL` in
+   `.env.production` (runtime secrets, never in the image). Drafts still need the local Ollama.
+5. Start: `... up -d` (add `--profile ollama` for the local-model sidecar, then
    `... exec ollama ollama pull <LLM_MODEL>`, and `<LLM_DRAFT_MODEL>` if set).
-5. Check: `... ps` shows `web` healthy; `curl -i http://127.0.0.1:${WEB_PORT:-3000}/api/health` returns 200.
-6. Point the reverse proxy at `127.0.0.1:${WEB_PORT}`. It must append to `X-Forwarded-For`, and the
+6. Check: `... ps` shows `web` healthy; `curl -i http://127.0.0.1:${WEB_PORT:-3000}/api/health` returns 200.
+7. Point the reverse proxy at `127.0.0.1:${WEB_PORT}`. It must append to `X-Forwarded-For`, and the
    address it connects from must be listed in `AUTH_TRUSTED_PROXIES` (see `docs/security.md`).
 
 ## Health, logs, errors
@@ -95,7 +99,9 @@ Restore was verified into a scratch database only, not over a live one.
 Rollback of the **application**: set `JOBPILOT_TAG` back to the previous tag and `up -d`. This works only if
 the previous code runs on the current schema. Migrations here are forward-only; there is no down
 migration, so a rollback past a schema change means restoring the pre-release backup (and losing data
-written since). Prefer additive migrations and ship the code that stops using a column before the migration
+written since). After `0017`, a rollback to code from before it also has to cope with rows whose
+`provider` or `failure_code` is `gemini`, `rate_limited` or `provider_changed`; the old constraints cannot
+be restored while such rows exist (ADR 0013). Prefer additive migrations and ship the code that stops using a column before the migration
 that drops it.
 
 ## Security notes

@@ -19,6 +19,8 @@ export function createConfiguredGateway(demoHandlers: DemoHandlers): AiGateway {
         model: env.LLM_MODEL,
         ollamaUrl: env.OLLAMA_URL,
         nodeEnv: env.NODE_ENV,
+        geminiApiKey: env.GEMINI_API_KEY,
+        geminiModel: env.GEMINI_MODEL,
       },
       demoHandlers,
     ),

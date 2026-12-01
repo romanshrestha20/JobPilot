@@ -103,7 +103,15 @@ export async function generateDraft(args: GenerateDraftInput): Promise<GenerateO
         ? await gateway.generateStructured({ ...request, schema: cvOutputSchema })
         : await gateway.generateStructured({ ...request, schema: coverOutputSchema });
     let made: DraftCall;
-    if (!result.ok) made = { purpose, ok: false, code: result.code };
+    // Only Gemini reports `rate_limited`, and drafts never use it (ADR 0012 is not accepted), so
+    // the draft failure codes stay as they are.
+    if (!result.ok) {
+      made = {
+        purpose,
+        ok: false,
+        code: result.code === "rate_limited" ? "provider_unavailable" : result.code,
+      };
+    }
     // Candidate data only ever goes to Ollama; any other answer is not accepted.
     else if (result.meta.provider !== "ollama" || !result.meta.model) {
       made = { purpose, ok: false, code: "local_only_required" };

@@ -65,7 +65,10 @@ async function newJob(userId: string) {
 }
 async function newRun(repository: ReturnType<typeof createAnalysisRepository>, userId: string) {
   const jobId = await newJob(userId);
-  const outcome = await repository.createPendingForUser(userId, jobId, { dailyLimit: 1000 });
+  const outcome = await repository.createPendingForUser(userId, jobId, {
+    dailyLimit: 1000,
+    requestedProvider: "ollama",
+  });
   if (outcome.kind !== "created") throw new Error("expected a new run");
   return outcome.record;
 }
@@ -83,6 +86,7 @@ function processorFor(
 ) {
   const poolDb = drizzle(pool);
   return createAnalysisProcessor({
+    provider: "ollama",
     repository: createAnalysisRepository(poolDb),
     jobs: createJobTextReader(poolDb),
     extract,
@@ -213,6 +217,7 @@ describe("processing against the database", () => {
     const bob = await newUser("bob-del");
     const extract = vi.fn(async () => OK);
     const processor = createAnalysisProcessor({
+      provider: "ollama",
       repository,
       jobs: { findJob: async () => null },
       extract,

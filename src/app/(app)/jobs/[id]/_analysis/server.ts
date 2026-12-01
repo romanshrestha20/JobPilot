@@ -3,6 +3,7 @@ import {
   createAnalysisQueue,
   createAnalysisRepository,
   createAnalysisService,
+  isExternalProvider,
 } from "@/features/job-analysis";
 import { createJobTextReader } from "@/features/job-intake/reader";
 import { db } from "@/lib/db";
@@ -32,6 +33,12 @@ export function getAnalysisService() {
         onError: () => log.error({ event: "queue.error", code: "queue_error" }),
       }),
     ),
+    provider: env.LLM_PROVIDER,
   });
   return cache.__jobpilotAnalysisService;
+}
+
+/** Whether analysing sends the job text to Google, so each request needs the user's approval. */
+export function analysisSendsJobTextExternally(): boolean {
+  return isExternalProvider(env.LLM_PROVIDER);
 }

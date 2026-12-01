@@ -8,6 +8,7 @@ export const AI_ERROR_CODES = [
   "timeout",
   "invalid_output",
   "too_long",
+  "rate_limited",
 ] as const;
 
 export type AiErrorCode = (typeof AI_ERROR_CODES)[number];
@@ -18,6 +19,7 @@ export const AI_ERROR_MESSAGES: Record<AiErrorCode, string> = {
   timeout: "The AI provider did not answer in time.",
   invalid_output: "The AI provider returned output that could not be used.",
   too_long: "The text is too long to analyse.",
+  rate_limited: "The AI provider's usage limit was reached. Try again later.",
 };
 
 /** Thrown by providers; the gateway turns it into a result. The message is always the fixed one. */

@@ -120,6 +120,13 @@
       "when": 1795015861601,
       "tag": "0016_job_deadline_category",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795957943702,
+      "tag": "0017_job_analysis_gemini_provider",
+      "breakpoints": true
     }
   ]
 }

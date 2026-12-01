@@ -27,6 +27,7 @@ function row(id: string, overrides: Partial<AnalysisRecord> = {}): AnalysisRecor
     droppedUngrounded: 0,
     failureCode: null,
     attempts: 0,
+    requestedProvider: "ollama",
     queuedAt: NOW,
     startedAt: null,
     completedAt: null,

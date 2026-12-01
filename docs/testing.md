@@ -47,6 +47,32 @@ On failure, traces and screenshots are written to `test-results/` (git-ignored);
 - `pnpm ai:eval --provider ollama` is a manual run against `OLLAMA_URL` and `LLM_MODEL`. It needs a pulled chat model and is not part of CI. It was run manually on 2026-10-17 with `llama3.2` and `qwen2.5:7b-instruct`; results are in `docs/ai-eval.md`.
 - CI and the Playwright server run with `LLM_PROVIDER=ollama` and a placeholder `LLM_MODEL`, because `demo` is rejected in production builds. Nothing there contacts a model. The background worker is the exception: `playwright.config.ts` also starts `pnpm worker` (not a production build) against the same guarded test database with `LLM_PROVIDER=demo` and `NODE_ENV=test` (the demo provider is refused without an explicit development or test `NODE_ENV`; `src/worker/preflight.test.ts` starts the real worker entry point to prove it), so `e2e/analysis.spec.ts` gets real results from the keyword-based demo extractor. The worker installs pg-boss's `pgboss` schema in the test database only.
 
+- The web side (`ollama` placeholder) and the worker (`demo`) name different providers on purpose. The worker therefore refuses a run only when its own provider is external and differs from the run's `requested_provider` (`process-analysis.test.ts`, "local providers need no approval"). A stricter "any difference fails" rule failed 17 of 22 e2e tests with `provider_changed`.
+
+## Gemini extraction (ADR 0009 to 0014)
+
+None of these tests reaches Google; every value is synthetic.
+
+- `src/lib/ai/gemini-provider.test.ts` runs the real AI SDK and Google provider code against a fake `fetch` that plays Google's API. It covers:
+  - the request: one call to Google's API host only, the key in `x-goog-api-key` and never in the URL, redirects refused, system and user prompts, the schema as structured output, temperature 0 or the caller's, the output cap, and no source text;
+  - each failure code: 429 `rate_limited` after exactly one request (no SDK retry); 5xx, 401 and 403 `provider_unavailable`; 404 `model_unavailable`; network error `provider_unavailable`; abort `timeout`;
+  - `invalid_output` for `MAX_TOKENS`, `SAFETY`, `RECITATION` and `OTHER` stops, non-JSON text, no candidate, an oversized answer, and an automatic `CONTINUATION` (refused, so one call stays one request);
+  - no provider text or key in any error;
+  - `maxRetries: 0` and telemetry off in the source;
+  - only this file imports `ai` or `@ai-sdk/*`, and never with a string model id (which would route through the hosted AI Gateway).
+- `factory.test.ts` and `env-schema.test.ts`: `gemini` needs `GEMINI_API_KEY` and `GEMINI_MODEL`, never uses `LLM_MODEL`, has no default model and never echoes the key.
+- `analysis-service.test.ts`: with `gemini`, a request without `confirmExternal: true` is `approval_required` and nothing is created or queued; an approved run records `requested_provider = gemini`; a foreign job is still `not_found`; local providers need no approval.
+- `process-analysis.test.ts`:
+  - an external provider runs only a run requested for it; a run requested for another provider, or with a null `requested_provider`, fails `provider_changed` before the job is read;
+  - `rate_limited` makes 3 attempts on the same provider and then fails as `rate_limited`.
+- `_analysis/actions.test.ts`, `request-form.test.ts`, `messages.test.ts`:
+  - only the exact value `yes` counts as approval;
+  - a refusal is a fixed message, with nothing revalidated;
+  - with `gemini` the form shows the Google notice and an unticked, required box; without it, neither.
+- `process-draft.test.ts`: a `rate_limited` reply in drafts is stored as `provider_unavailable`. Drafts never use Gemini, and the draft failure codes do not change until ADR 0012.
+- `repository.integration.test.ts`: the approved provider is stored, and the database refuses a provider not on the list (migration `0017`).
+- Not covered: a real Gemini call, a browser run with `LLM_PROVIDER=gemini`, and the synthetic model selection (ADR 0009). Each needs the owner's key and approval.
+
 ## Candidate skills E2E: timing races
 
 Two timing races in `e2e/skills.spec.ts` caused intermittent failures under load (investigated 2026-10-15) and are fixed in the test file; no application code changed.

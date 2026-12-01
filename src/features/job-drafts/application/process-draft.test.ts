@@ -250,6 +250,16 @@ describe("draft processor: what the profile and job allow", () => {
 });
 
 describe("draft processor: failures, retries and duplicates", () => {
+  it("a rate limit (only Gemini reports one; drafts never use it) is stored as provider_unavailable", async () => {
+    // The job_draft failure codes do not change until ADR 0012 is accepted.
+    const ctx = setup({ replies: [failure("rate_limited")] });
+    const payload = await pending(ctx);
+    expect(await ctx.processor.process(payload)).toEqual({
+      kind: "retry",
+      code: "provider_unavailable",
+    });
+  });
+
   it("hands a retryable failure back to the queue while attempts remain, then fails the run", async () => {
     const ctx = setup({ replies: [failure("provider_unavailable")] });
     const payload = await pending(ctx);

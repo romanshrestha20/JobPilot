@@ -82,6 +82,34 @@ describe("AI environment rules", () => {
     ).toBe("production");
   });
 
+  it("gemini needs GEMINI_API_KEY and GEMINI_MODEL, and has no default model", () => {
+    const gemini = { ...base, LLM_PROVIDER: "gemini" };
+    expect(() => parseEnv(gemini)).toThrow(/GEMINI_API_KEY/);
+    expect(() => parseEnv({ ...gemini, GEMINI_API_KEY: "k" })).toThrow(/GEMINI_MODEL/);
+    expect(() => parseEnv({ ...gemini, GEMINI_API_KEY: "  ", GEMINI_MODEL: "m" })).toThrow(
+      /GEMINI_API_KEY/,
+    );
+    const env = parseEnv({ ...gemini, GEMINI_API_KEY: "k", GEMINI_MODEL: "m" });
+    expect(env).toMatchObject({ LLM_PROVIDER: "gemini", GEMINI_MODEL: "m" });
+    // LLM_MODEL stays the local Ollama model drafts use; gemini does not need it.
+    expect(env.LLM_MODEL).toBeUndefined();
+  });
+
+  it("does not require the Gemini settings for ollama or demo", () => {
+    expect(parseEnv({ ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "q" }).GEMINI_API_KEY).toBe(
+      undefined,
+    );
+  });
+
+  it("never echoes the Gemini key in an error", () => {
+    try {
+      parseEnv({ ...base, LLM_PROVIDER: "gemini", GEMINI_API_KEY: "SECRET-KEY-VALUE" });
+      expect.unreachable();
+    } catch (error) {
+      expect(String(error)).not.toContain("SECRET-KEY-VALUE");
+    }
+  });
+
   it("validates LLM_TIMEOUT_MS: default 60000, bounded, integer", () => {
     const ok = { ...base, NODE_ENV: "test", LLM_PROVIDER: "demo" };
     expect(parseEnv(ok).LLM_TIMEOUT_MS).toBe(60_000);

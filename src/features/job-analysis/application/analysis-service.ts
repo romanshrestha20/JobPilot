@@ -5,6 +5,7 @@ import {
   type AnalysisProvider,
   type AnalysisStatus,
   type FailureCode,
+  isExternalProvider,
   userCanRetry,
 } from "../domain/analysis-state";
 import { hashDescription } from "../domain/description-hash";
@@ -47,7 +48,14 @@ export type RequestAnalysisResult =
   /** A missing job, a malformed id and someone else's job are all the same answer. */
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "quota_exceeded"; limit: number }
-  | { ok: false; reason: "enqueue_failed" };
+  | { ok: false; reason: "enqueue_failed" }
+  /** The provider sends job text to Google, and the user has not approved it for this run. */
+  | { ok: false; reason: "approval_required" };
+
+export type RequestAnalysisOptions = {
+  /** The user's explicit approval, for this run, to send the job text to an external provider. */
+  confirmExternal?: boolean;
+};
 
 export type JobAnalysisView = {
   /** The newest run of any status: pending, processing, completed or failed. */
@@ -70,6 +78,8 @@ export type AnalysisServiceDeps = {
   repository: AnalysisRepository;
   jobs: JobReader;
   queue: AnalysisQueue;
+  /** The configured extraction provider (`LLM_PROVIDER`). Required: it decides consent. */
+  provider: AnalysisProvider;
   dailyLimit?: number;
   logger?: Logger;
 };
@@ -81,7 +91,7 @@ export type AnalysisServiceDeps = {
  * id belonging to someone else behaves exactly like one that does not exist.
  */
 export function createAnalysisService(deps: AnalysisServiceDeps) {
-  const { repository, jobs, queue } = deps;
+  const { repository, jobs, queue, provider } = deps;
   const dailyLimit = deps.dailyLimit ?? ANALYSIS_DAILY_LIMIT;
   const logger = deps.logger ?? defaultLogger;
 
@@ -125,16 +135,29 @@ export function createAnalysisService(deps: AnalysisServiceDeps) {
      * Starts an analysis of one of the user's jobs, or returns the one already running.
      * Also the Retry path: a failed run is never reopened, a new one is created.
      */
-    async requestAnalysis(user: { id: string }, jobId: unknown): Promise<RequestAnalysisResult> {
+    async requestAnalysis(
+      user: { id: string },
+      jobId: unknown,
+      options: RequestAnalysisOptions = {},
+    ): Promise<RequestAnalysisResult> {
       const parsedId = idSchema.safeParse(jobId);
       if (!parsedId.success) return { ok: false, reason: "not_found" };
 
       const job = await jobs.findJob(user.id, parsedId.data);
       if (!job) return { ok: false, reason: "not_found" };
 
+      // AGENTS.md: anything external needs the user's explicit approval. Checked here, on the
+      // server, against the configuration; nothing is written or queued without it.
+      if (isExternalProvider(provider) && options.confirmExternal !== true) {
+        return { ok: false, reason: "approval_required" };
+      }
+
       let outcome;
       try {
-        outcome = await repository.createPendingForUser(user.id, parsedId.data, { dailyLimit });
+        outcome = await repository.createPendingForUser(user.id, parsedId.data, {
+          dailyLimit,
+          requestedProvider: provider,
+        });
       } catch (error) {
         // The job vanished between the read and the insert; the composite foreign key refused.
         if (constraintCode(error) === "23503") return { ok: false, reason: "not_found" };

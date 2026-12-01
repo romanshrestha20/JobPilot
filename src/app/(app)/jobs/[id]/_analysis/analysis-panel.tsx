@@ -8,7 +8,7 @@ import { AnalysisPoller } from "./analysis-poller";
 import { EDIT_THEN_RETRY, FAILURE_MESSAGES } from "./messages";
 import { RequestAnalysisForm } from "./request-form";
 import { RequirementsView } from "./requirements-view";
-import { getAnalysisService } from "./server";
+import { analysisSendsJobTextExternally, getAnalysisService } from "./server";
 
 const MAX_ATTEMPTS_LABEL = 3;
 
@@ -31,7 +31,15 @@ function Progress({ analysis }: { analysis: AnalysisDto }) {
   );
 }
 
-function Failure({ analysis, jobId }: { analysis: AnalysisDto; jobId: string }) {
+function Failure({
+  analysis,
+  jobId,
+  external,
+}: {
+  analysis: AnalysisDto;
+  jobId: string;
+  external: boolean;
+}) {
   const code = analysis.failureCode;
   const message = code ? FAILURE_MESSAGES[code] : "The analysis failed. Nothing was saved.";
   const editFirst = code !== null && EDIT_THEN_RETRY.includes(code);
@@ -41,13 +49,20 @@ function Failure({ analysis, jobId }: { analysis: AnalysisDto; jobId: string }) 
         <AlertTitle>Analysis failed</AlertTitle>
         <p>{message}</p>
       </Alert>
-      {analysis.canRetry ? <RequestAnalysisForm jobId={jobId} label="Retry analysis" /> : null}
+      {analysis.canRetry ? (
+        <RequestAnalysisForm jobId={jobId} external={external} label="Retry analysis" />
+      ) : null}
       {editFirst ? (
         <div className="flex flex-wrap items-start gap-3">
           <Link href={`/jobs/${jobId}/edit`} className={buttonVariants({ variant: "secondary" })}>
             Edit job
           </Link>
-          <RequestAnalysisForm jobId={jobId} label="Analyse again" variant="secondary" />
+          <RequestAnalysisForm
+            jobId={jobId}
+            external={external}
+            label="Analyse again"
+            variant="secondary"
+          />
         </div>
       ) : null}
     </div>
@@ -90,6 +105,8 @@ export async function AnalysisPanel({ userId, jobId }: { userId: string; jobId: 
   const view = await getAnalysisService().getMyAnalysisView({ id: userId }, jobId);
   if (!view) return null;
   const { latest, current, stale } = view;
+  // With an external provider every request, Retry included, needs the user's approval.
+  const external = analysisSendsJobTextExternally();
   const active = latest?.status === "pending" || latest?.status === "processing";
 
   return (
@@ -104,7 +121,7 @@ export async function AnalysisPanel({ userId, jobId }: { userId: string; jobId: 
             Analyse this description to list the skills and conditions it asks for. Only the job
             text is sent to the AI, never your profile.
           </p>
-          <RequestAnalysisForm jobId={jobId} label="Analyse job" />
+          <RequestAnalysisForm jobId={jobId} external={external} label="Analyse job" />
         </div>
       ) : null}
 
@@ -115,7 +132,9 @@ export async function AnalysisPanel({ userId, jobId }: { userId: string; jobId: 
         </>
       ) : null}
 
-      {latest?.status === "failed" ? <Failure analysis={latest} jobId={jobId} /> : null}
+      {latest?.status === "failed" ? (
+        <Failure analysis={latest} jobId={jobId} external={external} />
+      ) : null}
 
       {latest?.status === "completed" ? (
         <>
@@ -125,10 +144,20 @@ export async function AnalysisPanel({ userId, jobId }: { userId: string; jobId: 
               <Alert variant="warning">
                 The description changed after this analysis. Run it again to update it.
               </Alert>
-              <RequestAnalysisForm jobId={jobId} label="Re-run analysis" variant="secondary" />
+              <RequestAnalysisForm
+                jobId={jobId}
+                external={external}
+                label="Re-run analysis"
+                variant="secondary"
+              />
             </div>
           ) : (
-            <RequestAnalysisForm jobId={jobId} label="Re-run analysis" variant="secondary" />
+            <RequestAnalysisForm
+              jobId={jobId}
+              external={external}
+              label="Re-run analysis"
+              variant="secondary"
+            />
           )}
         </>
       ) : null}

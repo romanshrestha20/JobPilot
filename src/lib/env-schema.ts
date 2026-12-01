@@ -26,15 +26,20 @@ export const envSchema = z
     // means no forwarding header is trusted and authentication rate limits share one bucket.
     AUTH_TRUSTED_PROXIES: z.preprocess(blankToUndefined, z.string().optional()),
     OLLAMA_URL: z.url().default("http://localhost:11434"),
-    LLM_PROVIDER: z.enum(["ollama", "demo"]).default("ollama"),
-    // Required for `ollama` (checked below); the `demo` provider runs no model.
+    // The extraction provider (ADR 0009). Drafts ignore it: they always use the local Ollama.
+    LLM_PROVIDER: z.enum(["ollama", "gemini", "demo"]).default("ollama"),
+    // The Ollama model. Required for `ollama` (checked below); drafts also use it.
     LLM_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
-    // Optional model for job drafts only (CV text, cover letters). Unset: drafts use LLM_MODEL.
-    // Extraction always uses LLM_MODEL. Both run on the same local Ollama.
+    // Optional Ollama model for job drafts only (CV text, cover letters). Unset: drafts use
+    // LLM_MODEL. Drafts always run on the local Ollama (ADR 0004; ADR 0012 is not accepted).
     LLM_DRAFT_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     // Upper bound for one model call, in milliseconds.
     LLM_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(300_000).default(60_000),
     EMBED_MODEL: z.string().default("bge-m3"),
+    // Gemini (ADR 0013), required when LLM_PROVIDER=gemini. Server-only: never NEXT_PUBLIC_.
+    // The model has no default; it is chosen by the synthetic evaluation in ADR 0009.
+    GEMINI_API_KEY: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    GEMINI_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
   })
   .superRefine((value, ctx) => {
     if (Boolean(value.GOOGLE_CLIENT_ID) !== Boolean(value.GOOGLE_CLIENT_SECRET)) {
@@ -59,6 +64,17 @@ export const envSchema = z
         path: ["LLM_MODEL"],
         message: "LLM_MODEL is required when LLM_PROVIDER=ollama.",
       });
+    }
+    if (value.LLM_PROVIDER === "gemini") {
+      for (const name of ["GEMINI_API_KEY", "GEMINI_MODEL"] as const) {
+        if (!value[name]) {
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: `${name} is required when LLM_PROVIDER=gemini.`,
+          });
+        }
+      }
     }
     // Demo output is not model output. Allowed only for an explicit development or test
     // environment, with no override: unset, `production` and anything else are refused.

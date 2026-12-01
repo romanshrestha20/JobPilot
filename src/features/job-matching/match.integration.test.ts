@@ -110,9 +110,13 @@ async function analysedJob(userId: string, description = DESCRIPTION) {
     .values({ userId, title: "Engineer", company: "Acme", description })
     .returning({ id: jobPosting.id });
   const repository = createAnalysisRepository(db);
-  const outcome = await repository.createPendingForUser(userId, job.id, { dailyLimit: 1000 });
+  const outcome = await repository.createPendingForUser(userId, job.id, {
+    dailyLimit: 1000,
+    requestedProvider: "ollama",
+  });
   if (outcome.kind !== "created") throw new Error("expected a new run");
   const processor = createAnalysisProcessor({
+    provider: "ollama",
     repository,
     jobs: createJobTextReader(db),
     extract: (text) => extractRequirements(gateway(), text),
@@ -135,6 +139,7 @@ function matchService() {
   const { profile, skills } = profiles();
   return createMatchService({
     analyses: createAnalysisService({
+      provider: "ollama",
       repository: createAnalysisRepository(db),
       jobs: createJobTextReader(db),
       queue: { enqueue },

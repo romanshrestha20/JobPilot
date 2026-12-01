@@ -10,6 +10,7 @@ import {
 } from "@/features/job-analysis";
 import { createJobTextReader } from "@/features/job-intake/reader";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
 import { createMatchService } from "./application/match-service";
 import { explainMatch, suggestImprovements } from "./domain/explain-match";
 
@@ -23,6 +24,8 @@ const analyses = createAnalysisService({
       throw new Error("The match path is read-only and cannot enqueue.");
     },
   },
+  // Only reads are used here; requesting a run is impossible (the queue refuses).
+  provider: env.LLM_PROVIDER,
 });
 
 const service = createMatchService({

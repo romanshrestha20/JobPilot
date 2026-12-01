@@ -32,7 +32,8 @@ export type {
   JobReader,
   RequestAnalysisResult,
 } from "./application/analysis-service";
-export type { AnalysisStatus, FailureCode } from "./domain/analysis-state";
+export type { AnalysisProvider, AnalysisStatus, FailureCode } from "./domain/analysis-state";
+export { isExternalProvider } from "./domain/analysis-state";
 export {
   ANALYSIS_QUEUE_NAME,
   analysisPayloadSchema,

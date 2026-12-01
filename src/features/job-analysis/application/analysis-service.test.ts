@@ -38,6 +38,7 @@ function record(overrides: Partial<AnalysisRecord> = {}): AnalysisRecord {
     droppedUngrounded: 0,
     failureCode: null,
     attempts: 0,
+    requestedProvider: "ollama",
     queuedAt: now,
     startedAt: null,
     completedAt: null,
@@ -58,7 +59,12 @@ const completed = (overrides: Partial<AnalysisRecord> = {}) =>
     ...overrides,
   });
 
-function setup(overrides: { repository?: Partial<AnalysisRepository> } = {}) {
+function setup(
+  overrides: {
+    repository?: Partial<AnalysisRepository>;
+    provider?: "ollama" | "gemini" | "demo";
+  } = {},
+) {
   const lines: string[] = [];
   const repository: AnalysisRepository = {
     createPendingForUser: vi.fn(async () => ({ kind: "created" as const, record: record() })),
@@ -82,6 +88,7 @@ function setup(overrides: { repository?: Partial<AnalysisRepository> } = {}) {
     repository,
     jobs: { findJob },
     queue: { enqueue },
+    provider: overrides.provider ?? "ollama",
     dailyLimit: 20,
     logger,
   });
@@ -96,6 +103,7 @@ describe("requestAnalysis", () => {
     expect(result).toMatchObject({ ok: true, created: true, analysis: { status: "pending" } });
     expect(repository.createPendingForUser).toHaveBeenCalledWith(ALICE.id, JOB_ID, {
       dailyLimit: 20,
+      requestedProvider: "ollama",
     });
     expect(enqueue).toHaveBeenCalledTimes(1);
     expect(enqueue).toHaveBeenCalledWith({
@@ -337,5 +345,48 @@ describe("getMyAnalysisView", () => {
     expect(serialized).not.toContain(done.descriptionHash!);
     expect(serialized).not.toContain("qwen");
     expect(dto).toMatchObject({ provider: "ollama", demo: false });
+  });
+});
+
+describe("sending job text to an external provider needs the user's approval per run", () => {
+  it("gemini without approval: refused, nothing created and nothing queued", async () => {
+    const t = setup({ provider: "gemini" });
+    for (const options of [undefined, {}, { confirmExternal: false }]) {
+      expect(await t.service.requestAnalysis(ALICE, JOB_ID, options)).toEqual({
+        ok: false,
+        reason: "approval_required",
+      });
+    }
+    expect(t.repository.createPendingForUser).not.toHaveBeenCalled();
+    expect(t.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("gemini with approval: the run records gemini as the approved provider", async () => {
+    const t = setup({ provider: "gemini" });
+    const result = await t.service.requestAnalysis(ALICE, JOB_ID, { confirmExternal: true });
+    expect(result).toMatchObject({ ok: true, created: true });
+    expect(t.repository.createPendingForUser).toHaveBeenCalledWith(ALICE.id, JOB_ID, {
+      dailyLimit: 20,
+      requestedProvider: "gemini",
+    });
+  });
+
+  it("someone else's job is still a plain not_found, approval or not", async () => {
+    const t = setup({ provider: "gemini" });
+    expect(await t.service.requestAnalysis({ id: "user-bob" }, JOB_ID)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+  });
+
+  it("a local provider needs no approval and records itself", async () => {
+    for (const provider of ["ollama", "demo"] as const) {
+      const t = setup({ provider });
+      expect(await t.service.requestAnalysis(ALICE, JOB_ID)).toMatchObject({ ok: true });
+      expect(t.repository.createPendingForUser).toHaveBeenCalledWith(ALICE.id, JOB_ID, {
+        dailyLimit: 20,
+        requestedProvider: provider,
+      });
+    }
   });
 });

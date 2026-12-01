@@ -57,6 +57,8 @@ async function main() {
     repository,
     jobs: createJobTextReader(db),
     extract: extractJobRequirements,
+    // The same setting `extractJobRequirements` is built from, so the check matches the call.
+    provider: env.LLM_PROVIDER,
     llmTimeoutMs: env.LLM_TIMEOUT_MS,
   });
   const recovery = createStaleRecovery({

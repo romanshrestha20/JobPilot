@@ -1,5 +1,10 @@
 import { type Logger, log as defaultLogger } from "@/lib/log";
-import { type FailureCode, isRetryableFailure } from "../domain/analysis-state";
+import {
+  type AnalysisProvider,
+  type FailureCode,
+  isExternalProvider,
+  isRetryableFailure,
+} from "../domain/analysis-state";
 import { hashDescription } from "../domain/description-hash";
 import { ANALYSIS_MAX_ATTEMPTS, reclaimProcessingAfterSeconds } from "../domain/processing-policy";
 import { groundedRequirementsSchema } from "../domain/requirements";
@@ -24,6 +29,8 @@ export type ProcessorDeps = {
   repository: AnalysisRepository;
   jobs: JobReader;
   extract: ExtractPort;
+  /** The provider `extract` uses (`LLM_PROVIDER`). Required: a run is only sent to the one it was requested for. */
+  provider: AnalysisProvider;
   /** The configured model timeout; decides when an idle `processing` run may be claimed again. */
   llmTimeoutMs: number;
   maxAttempts?: number;
@@ -89,6 +96,13 @@ export function createAnalysisProcessor(deps: ProcessorDeps) {
 
       // Redelivery past the limit (the queue and the counter disagree): stop, do not call the model.
       if (attempt > maxAttempts) return failRun("retries_exhausted");
+
+      // The job text goes to an external provider only for a run the user approved for exactly
+      // that provider (ADR 0011). Local providers need no approval, so a run may move between
+      // them; nothing leaves the machine. A row from before migration 0017 has null here.
+      if (isExternalProvider(deps.provider) && claimed.requestedProvider !== deps.provider) {
+        return failRun("provider_changed");
+      }
 
       const job = await jobs.findJob(userId, claimed.jobId);
       if (!job) return failRun("job_missing");

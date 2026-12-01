@@ -1,13 +1,17 @@
 import { DEMO_PROVIDER_REFUSAL, isDemoProviderAllowed } from "./demo-policy";
 import { createDemoProvider, type DemoHandlers } from "./demo-provider";
+import { createGeminiProvider } from "./gemini-provider";
 import { createOllamaProvider } from "./ollama-provider";
 import type { LlmProvider, ProviderName } from "./types";
 
 export type ProviderConfig = {
   provider: ProviderName;
+  /** The Ollama model (`LLM_MODEL`); never used for Gemini. */
   model?: string;
   ollamaUrl: string;
   nodeEnv: string | undefined;
+  geminiApiKey?: string;
+  geminiModel?: string;
 };
 
 /**
@@ -31,6 +35,12 @@ export function createProviderFromConfig(
   if (config.provider === "demo") {
     if (!isDemoProviderAllowed(config.nodeEnv)) throw new Error(DEMO_PROVIDER_REFUSAL);
     return createDemoProvider(demoHandlers);
+  }
+  if (config.provider === "gemini") {
+    if (!config.geminiApiKey)
+      throw new Error("GEMINI_API_KEY is required for the gemini provider.");
+    if (!config.geminiModel) throw new Error("GEMINI_MODEL is required for the gemini provider.");
+    return createGeminiProvider({ apiKey: config.geminiApiKey, model: config.geminiModel });
   }
   if (!config.model) throw new Error("LLM_MODEL is required for the ollama provider.");
   return createOllamaProvider({ baseUrl: config.ollamaUrl, model: config.model });

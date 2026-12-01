@@ -82,6 +82,10 @@ computed criteria met, letter defect rate 0.02; latency missed because the machi
 (after a fix to `listDuplicateCandidates` that `repository-guard.test.ts` found); `pnpm test:integration`
 17 files, 253 passed; `drizzle-kit check` clean; full `pnpm test:e2e` 137 of 137 passed (two workers).
 
+**Migration `0017` (2026-11-29):** generated; applied to `jobpilot_test` by the test harness and, on
+2026-12-01, to the local `jobpilot` database (`pnpm db:migrate`, after a `pg_dump`; the 6 existing
+`job_analysis` rows kept). Production needs `0013` to `0017`.
+
 **Migration state, read from the databases on 2026-11-19:** the local development database `jobpilot`
 has `0000` to `0016` (applied with the owner's approval, 2026-11-18 and 19). The guarded `jobpilot_test`
 database has all of them (the test harness applies them). No other database exists. Production will need
@@ -163,6 +167,42 @@ Re-run on 2026-12-01 with step 4 alone (split from the uncommitted Gemini work):
   passed.
 
 Not run: the full e2e suite on an idle machine, and a mobile viewport.
+
+**Multi-provider AI: Gemini for extraction, committed on `feat/gemini-extraction` (2026-12-01).** ADRs
+0009, 0010, 0011, 0013 and 0014 are accepted, with revisions recorded in each. ADR 0012 (drafts on
+Gemini, superseding ADR 0004) stays **Proposed and blocked** pending privacy approval, so drafts still
+run only on the local Ollama.
+
+What is in place:
+
+- `ai` 7.0.173 and `@ai-sdk/google` 4.0.121, pinned.
+- `src/lib/ai/gemini-provider.ts`:
+  - one request per call, to Google's host only;
+  - no SDK retries and no telemetry;
+  - every failure becomes a code, including the new `rate_limited`.
+- `LLM_PROVIDER=gemini`, with `GEMINI_API_KEY` and `GEMINI_MODEL` (no default model). `ollama` stays
+  the default.
+- The user's explicit approval on every analysis request, checked on the server.
+- `requested_provider` and `provider_changed` (migration `0017`).
+- A Gemini option for the extraction eval.
+
+Runs on 2026-12-01:
+
+- `pnpm lint` and `pnpm typecheck`: clean. `drizzle-kit check`: clean.
+- `pnpm test`: 101 files, 1535 passed.
+- `pnpm test:integration`: 17 files, 256 passed.
+- `pnpm test:e2e e2e/match.spec.ts e2e/analysis.spec.ts e2e/drafts.spec.ts --workers=1`: 22 of 22
+  passed. (On 2026-11-29 a first run failed 17 of 22 with `provider_changed`: the rule was stricter
+  than needed, since the web side and the worker name different local providers in e2e. The rule was
+  fixed and ADRs 0011 and 0014 were revised.)
+- Ollama compatibility: `pnpm ai:eval --suite extraction --provider ollama --model
+qwen2.5:7b-instruct --split holdout2` through the changed gateway: 20 of 20 schema-valid, required
+  recall 0.95, precision 1.00, 0 of 5 injections followed, p95 20.3 s; 6 of 6 criteria met.
+
+Blocked (owner's decision; each needs a key and a budget for paid calls):
+
+- any real Gemini call, and the synthetic model selection (ADR 0009) that chooses `GEMINI_MODEL`;
+- a browser run with `LLM_PROVIDER=gemini`.
 
 **P0 step 3, Job analysis: done, waiting for the owner's review.** Schema v2 and prompt v2 were
 committed in `80644b5`. The holdout regression it showed on `llama3.2` (a negated skill returned, a

@@ -51,6 +51,7 @@ function row(overrides: Partial<AnalysisRecord> = {}): AnalysisRecord {
     droppedUngrounded: 0,
     failureCode: null,
     attempts: 0,
+    requestedProvider: "ollama",
     queuedAt: NOW,
     startedAt: null,
     completedAt: null,
@@ -66,6 +67,7 @@ function setup(
     rows?: AnalysisRecord[];
     extract?: (text: string) => Promise<ExtractionResult>;
     job?: { description: string } | null;
+    provider?: "ollama" | "gemini" | "demo";
   } = {},
 ) {
   const lines: string[] = [];
@@ -85,6 +87,7 @@ function setup(
     repository: memory.repository,
     jobs: { findJob },
     extract,
+    provider: options.provider ?? "ollama",
     llmTimeoutMs: 60_000,
     now: () => clock.now,
     logger,
@@ -147,6 +150,15 @@ describe("failures fail closed", () => {
     expect(stored.requirements).toBeNull();
     // The queue's late fourth delivery changes nothing.
     expect(await t.run()).toEqual({ kind: "skipped", reason: "not_claimable" });
+    expect(t.extract).toHaveBeenCalledTimes(3);
+  });
+
+  it("a rate limit is retried on the same provider, then the run fails as rate_limited", async () => {
+    const t = setup({ extract: async () => FAIL("rate_limited") });
+    expect(await t.run()).toEqual({ kind: "retry", code: "rate_limited" });
+    expect(await t.run()).toEqual({ kind: "retry", code: "rate_limited" });
+    expect(await t.run()).toEqual({ kind: "failed", code: "rate_limited" });
+    expect(t.rows.get(ANALYSIS_ID)).toMatchObject({ failureCode: "rate_limited", attempts: 3 });
     expect(t.extract).toHaveBeenCalledTimes(3);
   });
 
@@ -319,5 +331,42 @@ describe("ownership and payload", () => {
       kind: "skipped",
       reason: "not_found",
     });
+  });
+});
+
+describe("the run is processed only by the provider the user approved", () => {
+  it("gemini runs a run the user approved for gemini", async () => {
+    const t = setup({ provider: "gemini", rows: [row({ requestedProvider: "gemini" })] });
+    expect(await t.run()).toEqual({ kind: "completed" });
+    expect(t.extract).toHaveBeenCalledTimes(1);
+  });
+
+  it("a run not approved for gemini fails as provider_changed before the job is read", async () => {
+    for (const requestedProvider of [null, "ollama", "demo"]) {
+      const t = setup({ provider: "gemini", rows: [row({ requestedProvider })] });
+      expect(await t.run(), String(requestedProvider)).toEqual({
+        kind: "failed",
+        code: "provider_changed",
+      });
+      expect(t.findJob).not.toHaveBeenCalled();
+      expect(t.extract).not.toHaveBeenCalled();
+    }
+  });
+
+  it("local providers need no approval: a run requested on one runs on another, nothing leaves", async () => {
+    // e2e does this on purpose: the production-build web side names ollama, the worker runs demo.
+    for (const [requestedProvider, provider] of [
+      ["ollama", "demo"],
+      ["demo", "ollama"],
+      ["gemini", "ollama"],
+    ] as const) {
+      const t = setup({ provider, rows: [row({ requestedProvider })] });
+      expect(await t.run(), `${requestedProvider} -> ${provider}`).toEqual({ kind: "completed" });
+    }
+  });
+
+  it("a run from before requested_provider existed still runs on a local provider", async () => {
+    const t = setup({ provider: "ollama", rows: [row({ requestedProvider: null })] });
+    expect(await t.run()).toEqual({ kind: "completed" });
   });
 });

@@ -9,7 +9,10 @@
  *
  *   --suite extraction                    ~30 synthetic postings with gold labels
  *       --split tuning|holdout|holdout2|all  default holdout2 (the unseen set; criteria are judged on it)
- *       --provider demo|ollama            default demo (pipeline only, never model quality)
+ *       --provider demo|ollama|gemini     default demo (pipeline only, never model quality).
+ *                                         gemini sends the SYNTHETIC fixture texts to Google; it
+ *                                         needs GEMINI_API_KEY and GEMINI_MODEL (or --model) and
+ *                                         the owner's approval for each run (ADR 0009, gate G6)
  *   --suite drafts                        synthetic candidates through the real draft pipeline
  *       needs a verified-local Ollama; the demo provider is refused, there is no fallback
  *   --suite validator                     the labelled grounding corpus; no model at all
@@ -156,6 +159,20 @@ function ollamaSettings() {
   return { url: env.OLLAMA_URL, model: env.LLM_MODEL, nodeEnv: env.NODE_ENV };
 }
 
+/** Gemini for the extraction suite only (drafts never leave the local Ollama, ADR 0012). */
+function geminiSettings() {
+  const model = flagValue("--model") ?? process.env.GEMINI_MODEL;
+  const env = parseEnv({
+    ...process.env,
+    DATABASE_URL: process.env.DATABASE_URL ?? "postgresql://unused/unused",
+    BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? "http://localhost:3000",
+    BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "x".repeat(32),
+    LLM_PROVIDER: "gemini",
+    GEMINI_MODEL: model,
+  });
+  return { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, nodeEnv: env.NODE_ENV };
+}
+
 /** Reports and review files may only be written inside this git-ignored folder. */
 const OUTPUT_DIR = EVAL_OUTPUT_DIR;
 
@@ -206,31 +223,46 @@ async function extractionSuite() {
   if (!["tuning", "holdout", "holdout2", "all"].includes(split))
     throw new Error("--split must be tuning, holdout, holdout2 or all.");
   const provider = flagValue("--provider") ?? "demo";
-  if (provider !== "demo" && provider !== "ollama")
-    throw new Error("Use --provider demo or --provider ollama.");
+  if (provider !== "demo" && provider !== "ollama" && provider !== "gemini")
+    throw new Error("Use --provider demo, --provider ollama or --provider gemini.");
   const runs = requireInt("--runs", 1, 1, 20);
   const timeoutMs = timeoutFromEnv();
 
   let model: string | null = null;
   const llm =
-    provider === "ollama"
+    provider === "gemini"
       ? (() => {
-          const settings = ollamaSettings();
+          const settings = geminiSettings();
           model = settings.model ?? null;
           return createProviderFromConfig(
             {
-              provider: "ollama",
-              model: settings.model,
-              ollamaUrl: settings.url,
+              provider: "gemini",
+              ollamaUrl: "",
               nodeEnv: settings.nodeEnv,
+              geminiApiKey: settings.apiKey,
+              geminiModel: settings.model,
             },
             {},
           );
         })()
-      : createProviderFromConfig(
-          { provider: "demo", ollamaUrl: "", nodeEnv: process.env.NODE_ENV ?? "development" },
-          { extract_job_requirements: demoExtractRequirements },
-        );
+      : provider === "ollama"
+        ? (() => {
+            const settings = ollamaSettings();
+            model = settings.model ?? null;
+            return createProviderFromConfig(
+              {
+                provider: "ollama",
+                model: settings.model,
+                ollamaUrl: settings.url,
+                nodeEnv: settings.nodeEnv,
+              },
+              {},
+            );
+          })()
+        : createProviderFromConfig(
+            { provider: "demo", ollamaUrl: "", nodeEnv: process.env.NODE_ENV ?? "development" },
+            { extract_job_requirements: demoExtractRequirements },
+          );
   console.log(
     provider === "demo"
       ? `${DEMO_LABEL.toUpperCase()}: keyword rules, not an AI model. These numbers prove the pipeline and the fixtures, NOT model quality.`

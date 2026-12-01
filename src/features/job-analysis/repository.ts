@@ -44,7 +44,7 @@ export interface AnalysisRepository {
   createPendingForUser(
     userId: string,
     jobId: string,
-    options: { dailyLimit: number },
+    options: { dailyLimit: number; requestedProvider: AnalysisProvider },
   ): Promise<CreatePendingOutcome>;
   findForUser(userId: string, analysisId: string): Promise<AnalysisRecord | null>;
   /** The newest run and the newest completed run of one job (they may be the same row). */
@@ -106,7 +106,7 @@ const QUOTA_WINDOW = sql`interval '24 hours'`;
 export function createAnalysisRepository(db: PostgresJsDatabase): AnalysisRepository {
   // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
   return guardRepository({
-    async createPendingForUser(userId, jobId, { dailyLimit }) {
+    async createPendingForUser(userId, jobId, { dailyLimit, requestedProvider }) {
       return db.transaction(async (tx) => {
         // Serializes this user's requests for the rest of the transaction. One user owns the
         // job, so this also serializes requests for the same job. The partial unique index
@@ -141,7 +141,10 @@ export function createAnalysisRepository(db: PostgresJsDatabase): AnalysisReposi
           );
         if (used >= dailyLimit) return { kind: "quota_exceeded" };
 
-        const [record] = await tx.insert(jobAnalysis).values({ userId, jobId }).returning();
+        const [record] = await tx
+          .insert(jobAnalysis)
+          .values({ userId, jobId, requestedProvider })
+          .returning();
         return { kind: "created", record };
       });
     },

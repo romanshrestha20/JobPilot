@@ -58,6 +58,31 @@ describe("provider factory", () => {
     expect(draftModelName({})).toBeUndefined();
   });
 
+  it("builds gemini with its own model and key, never from LLM_MODEL", () => {
+    const provider = createProviderFromConfig(
+      {
+        provider: "gemini",
+        model: "ollama-model",
+        ollamaUrl: "http://x",
+        nodeEnv: "production",
+        geminiApiKey: "k",
+        geminiModel: "gemini-m",
+      },
+      handlers,
+    );
+    expect(provider).toMatchObject({ name: "gemini", model: "gemini-m" });
+  });
+
+  it("refuses gemini without a key or a model instead of choosing another provider", () => {
+    const config = { provider: "gemini" as const, ollamaUrl: "http://x", nodeEnv: "test" };
+    expect(() => createProviderFromConfig({ ...config, geminiModel: "m" }, handlers)).toThrow(
+      /GEMINI_API_KEY/,
+    );
+    expect(() => createProviderFromConfig({ ...config, geminiApiKey: "k" }, handlers)).toThrow(
+      /GEMINI_MODEL/,
+    );
+  });
+
   it("builds ollama with the configured model", () => {
     const provider = createProviderFromConfig(
       { provider: "ollama", model: "qwen-test", ollamaUrl: "http://x", nodeEnv: "production" },

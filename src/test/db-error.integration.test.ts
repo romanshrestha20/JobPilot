@@ -151,7 +151,10 @@ describe("database failures in the web request path", () => {
       .values({ ...BAD_JOB, title: "Engineer", userId: owner.id })
       .returning({ id: jobPosting.id });
     const repository = createAnalysisRepository(db);
-    const outcome = await repository.createPendingForUser(owner.id, job.id, { dailyLimit: 10 });
+    const outcome = await repository.createPendingForUser(owner.id, job.id, {
+      dailyLimit: 10,
+      requestedProvider: "ollama",
+    });
     if (outcome.kind !== "created") throw new Error("expected a new run");
     await repository.claim(owner.id, outcome.record.id, { reclaimBefore: new Date(0) });
 
@@ -190,7 +193,10 @@ describe("classification survives sanitizing", () => {
       .values({ ...BAD_JOB, title: "Engineer", userId: bob.id })
       .returning({ id: jobPosting.id });
     const error = await rejection(
-      createAnalysisRepository(db).createPendingForUser(alice.id, bobsJob.id, { dailyLimit: 10 }),
+      createAnalysisRepository(db).createPendingForUser(alice.id, bobsJob.id, {
+        dailyLimit: 10,
+        requestedProvider: "ollama",
+      }),
     );
     expect(error).toMatchObject({ code: "23503", constraint: "job_analysis_job_id_user_id_fk" });
   });

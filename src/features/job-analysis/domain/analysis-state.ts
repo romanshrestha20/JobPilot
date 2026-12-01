@@ -13,8 +13,10 @@ export const ACTIVE_STATUSES = [
 
 /**
  * Why a run ended in `failed`. Never carries provider text, only this code.
- * - `timeout`, `provider_unavailable`, `model_unavailable`, `invalid_output`: the cause of the
- *   last attempt, kept when retries run out.
+ * - `timeout`, `provider_unavailable`, `model_unavailable`, `invalid_output`, `rate_limited`:
+ *   the cause of the last attempt, kept when retries run out (ADR 0014).
+ * - `provider_changed`: the configured provider is not the one this run was requested (and, for
+ *   an external provider, approved) for. Nothing was sent (ADR 0011).
  * - `retries_exhausted`: every attempt was used without a result and no cause was recorded
  *   (the worker stopped answering, or the queue delivered past the limit).
  * - `enqueue_failed`: the queue never took, or never ran, the job.
@@ -31,11 +33,22 @@ export const FAILURE_CODES = [
   "job_missing",
   "empty_input",
   "retries_exhausted",
+  "rate_limited",
+  "provider_changed",
 ] as const;
 export type FailureCode = (typeof FAILURE_CODES)[number];
 
 /** Where the extraction came from; `demo` results are labelled as such in the UI. */
-export const ANALYSIS_PROVIDERS = ["ollama", "demo"] as const;
+export const ANALYSIS_PROVIDERS = ["ollama", "gemini", "demo"] as const;
+
+/** Providers that receive the job text outside this machine: each run needs the user's approval. */
+export const EXTERNAL_ANALYSIS_PROVIDERS = [
+  "gemini",
+] as const satisfies readonly AnalysisProvider[];
+
+export function isExternalProvider(provider: AnalysisProvider): boolean {
+  return (EXTERNAL_ANALYSIS_PROVIDERS as readonly string[]).includes(provider);
+}
 export type AnalysisProvider = (typeof ANALYSIS_PROVIDERS)[number];
 
 /** Failures a new attempt could fix. The others are permanent for this input. */
@@ -44,6 +57,7 @@ export const RETRYABLE_FAILURES = [
   "model_unavailable",
   "timeout",
   "invalid_output",
+  "rate_limited",
 ] as const satisfies readonly FailureCode[];
 
 export function isRetryableFailure(code: FailureCode): boolean {

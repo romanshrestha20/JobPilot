@@ -250,6 +250,7 @@ describe("producer adapter with a real pg-boss", () => {
     const broken = producer(missingSchema).queue;
     const service = (queue: ReturnType<typeof createProducerQueue>) =>
       createAnalysisService({
+        provider: "ollama",
         repository,
         jobs: createJobTextReader(db),
         queue: createAnalysisQueue(queue),
@@ -278,6 +279,7 @@ describe("producer adapter with a real pg-boss", () => {
     await installQueue(schema);
     const { queue } = producer(schema);
     const service = createAnalysisService({
+      provider: "ollama",
       repository: createAnalysisRepository(db),
       jobs: createJobTextReader(db),
       queue: createAnalysisQueue(queue),

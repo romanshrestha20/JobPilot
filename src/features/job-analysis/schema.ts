@@ -47,6 +47,10 @@ export const jobAnalysis = pgTable(
     promptVersion: text("prompt_version"),
     provider: text("provider"),
     model: text("model"),
+    // The provider configured when the user asked for this run. For an external provider it is
+    // written only after the user approved sending the job text (ADR 0011); the worker refuses
+    // to run the row with any other provider. Null on rows from before migration 0017.
+    requestedProvider: text("requested_provider"),
     requirements: jsonb("requirements"),
     droppedUngrounded: integer("dropped_ungrounded").notNull().default(0),
     failureCode: text("failure_code"),
@@ -85,6 +89,10 @@ export const jobAnalysis = pgTable(
     check(
       "job_analysis_provider_allowed",
       sql`${table.provider} IS NULL OR ${table.provider} IN (${literals(ANALYSIS_PROVIDERS)})`,
+    ),
+    check(
+      "job_analysis_requested_provider_allowed",
+      sql`${table.requestedProvider} IS NULL OR ${table.requestedProvider} IN (${literals(ANALYSIS_PROVIDERS)})`,
     ),
     // A failure code exists if and only if the run failed; requirements if and only if it completed.
     check(

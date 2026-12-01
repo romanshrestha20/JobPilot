@@ -72,7 +72,10 @@ async function newRun() {
     .values({ userId: created.id, title: "Engineer", company: "Acme", description: "We need Go." })
     .returning({ id: jobPosting.id });
   const repository = createAnalysisRepository(db);
-  const outcome = await repository.createPendingForUser(created.id, job.id, { dailyLimit: 1000 });
+  const outcome = await repository.createPendingForUser(created.id, job.id, {
+    dailyLimit: 1000,
+    requestedProvider: "ollama",
+  });
   if (outcome.kind !== "created") throw new Error("expected a new run");
   return { userId: created.id, analysisId: outcome.record.id };
 }
@@ -112,6 +115,7 @@ function startWorker(
     queueName: ANALYSIS_QUEUE_NAME,
     queueSettings: options.settings ?? FAST,
     processor: createAnalysisProcessor({
+      provider: "ollama",
       repository,
       jobs: createJobTextReader(poolDb),
       extract,

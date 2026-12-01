@@ -93,23 +93,35 @@ describe("createPendingForUser", () => {
   it("creates a pending run, then returns it while it is active", async () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id);
-    const first = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const first = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     expect(first.kind).toBe("created");
     if (first.kind !== "created") return;
     expect(first.record).toMatchObject({ status: "pending", attempts: 0, userId: alice.id });
 
-    const second = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const second = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     expect(second).toMatchObject({ kind: "already_active", record: { id: first.record.id } });
   });
 
   it("starts a new run after the previous one failed or completed; history is kept", async () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id);
-    const first = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const first = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     if (first.kind !== "created") throw new Error("expected created");
     await repository.fail(alice.id, first.record.id, "timeout");
 
-    const retry = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const retry = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     expect(retry.kind).toBe("created");
     if (retry.kind !== "created") return;
     expect(retry.record.id).not.toBe(first.record.id);
@@ -124,7 +136,10 @@ describe("createPendingForUser", () => {
     const bob = await newUser("bob");
     const bobsJob = await newJob(bob.id);
     await expect(
-      repository.createPendingForUser(alice.id, bobsJob, { dailyLimit: 20 }),
+      repository.createPendingForUser(alice.id, bobsJob, {
+        dailyLimit: 20,
+        requestedProvider: "ollama",
+      }),
     ).rejects.toMatchObject({ code: "23503" });
     expect(await db.select().from(jobAnalysis).where(eq(jobAnalysis.jobId, bobsJob))).toHaveLength(
       0,
@@ -164,11 +179,21 @@ describe("createPendingForUser", () => {
       });
     }
     const jobId = await newJob(alice.id);
-    expect((await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 4 })).kind).toBe(
-      "created",
-    );
+    expect(
+      (
+        await repository.createPendingForUser(alice.id, jobId, {
+          dailyLimit: 4,
+          requestedProvider: "ollama",
+        })
+      ).kind,
+    ).toBe("created");
     const other = await newJob(alice.id);
-    expect(await repository.createPendingForUser(alice.id, other, { dailyLimit: 4 })).toEqual({
+    expect(
+      await repository.createPendingForUser(alice.id, other, {
+        dailyLimit: 4,
+        requestedProvider: "ollama",
+      }),
+    ).toEqual({
       kind: "quota_exceeded",
     });
   });
@@ -177,11 +202,44 @@ describe("createPendingForUser", () => {
     const alice = await newUser("alice");
     const bob = await newUser("bob");
     const aliceJob = await newJob(alice.id);
-    await repository.createPendingForUser(alice.id, aliceJob, { dailyLimit: 1 });
+    await repository.createPendingForUser(alice.id, aliceJob, {
+      dailyLimit: 1,
+      requestedProvider: "ollama",
+    });
     const bobJob = await newJob(bob.id);
-    expect((await repository.createPendingForUser(bob.id, bobJob, { dailyLimit: 1 })).kind).toBe(
-      "created",
-    );
+    expect(
+      (
+        await repository.createPendingForUser(bob.id, bobJob, {
+          dailyLimit: 1,
+          requestedProvider: "ollama",
+        })
+      ).kind,
+    ).toBe("created");
+  });
+});
+
+describe("the provider a run was requested for (migration 0017)", () => {
+  it("stores the approved provider on the run", async () => {
+    const alice = await newUser("requested-alice");
+    const jobId = await newJob(alice.id);
+    const outcome = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "gemini",
+    });
+    expect(outcome.kind).toBe("created");
+    const [row] = await db
+      .select({ requestedProvider: jobAnalysis.requestedProvider })
+      .from(jobAnalysis)
+      .where(eq(jobAnalysis.jobId, jobId));
+    expect(row.requestedProvider).toBe("gemini");
+  });
+
+  it("the database refuses a provider that is not on the list", async () => {
+    const alice = await newUser("requested-bad");
+    const jobId = await newJob(alice.id);
+    await expect(
+      db.insert(jobAnalysis).values({ userId: alice.id, jobId, requestedProvider: "paid-cloud" }),
+    ).rejects.toThrow();
   });
 });
 
@@ -191,7 +249,10 @@ describe("concurrent requests", () => {
     const jobId = await newJob(alice.id);
     const outcomes = await Promise.all(
       Array.from({ length: 15 }, () =>
-        raceRepository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 }),
+        raceRepository.createPendingForUser(alice.id, jobId, {
+          dailyLimit: 20,
+          requestedProvider: "ollama",
+        }),
       ),
     );
     const created = outcomes.filter((o) => o.kind === "created");
@@ -205,7 +266,12 @@ describe("concurrent requests", () => {
     const alice = await newUser("alice");
     const jobs = await Promise.all(Array.from({ length: 30 }, () => newJob(alice.id)));
     const outcomes = await Promise.all(
-      jobs.map((jobId) => raceRepository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 })),
+      jobs.map((jobId) =>
+        raceRepository.createPendingForUser(alice.id, jobId, {
+          dailyLimit: 20,
+          requestedProvider: "ollama",
+        }),
+      ),
     );
     expect(outcomes.filter((o) => o.kind === "created")).toHaveLength(20);
     expect(outcomes.filter((o) => o.kind === "quota_exceeded")).toHaveLength(10);
@@ -218,7 +284,10 @@ describe("concurrent requests", () => {
 describe("state machine", () => {
   async function pendingRun(userId: string) {
     const jobId = await newJob(userId);
-    const outcome = await repository.createPendingForUser(userId, jobId, { dailyLimit: 20 });
+    const outcome = await repository.createPendingForUser(userId, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     if (outcome.kind !== "created") throw new Error("expected created");
     return { jobId, id: outcome.record.id };
   }
@@ -358,7 +427,10 @@ describe("ownership", () => {
     const alice = await newUser("alice");
     const bob = await newUser("bob");
     const jobId = await newJob(alice.id);
-    const outcome = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const outcome = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     if (outcome.kind !== "created") throw new Error("expected created");
     const { id } = outcome.record;
 
@@ -380,7 +452,10 @@ describe("ownership", () => {
   it("a forged payload cannot widen access: ids alone never select a row", async () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id);
-    const outcome = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const outcome = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     if (outcome.kind !== "created") throw new Error("expected created");
     for (const userId of ["", "%", "alice", "' OR '1'='1", alice.id.toUpperCase()]) {
       expect(await repository.findForUser(userId, outcome.record.id)).toBeNull();
@@ -391,12 +466,18 @@ describe("ownership", () => {
   it("latestForJob returns the newest run and the newest completed run", async () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id);
-    const first = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const first = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     if (first.kind !== "created") throw new Error("expected created");
     await repository.claim(alice.id, first.record.id, NO_RECLAIM);
     await repository.complete(alice.id, first.record.id, result("We need Go."));
 
-    const second = await repository.createPendingForUser(alice.id, jobId, { dailyLimit: 20 });
+    const second = await repository.createPendingForUser(alice.id, jobId, {
+      dailyLimit: 20,
+      requestedProvider: "ollama",
+    });
     if (second.kind !== "created") throw new Error("expected created");
     await repository.fail(alice.id, second.record.id, "timeout");
 
@@ -412,7 +493,12 @@ describe("analysis service with the real repository", () => {
     const bob = await newUser("bob");
     const jobId = await newJob(alice.id);
     const enqueue = vi.fn<AnalysisQueue["enqueue"]>(async () => {});
-    const service = createAnalysisService({ repository, jobs: jobReader, queue: { enqueue } });
+    const service = createAnalysisService({
+      provider: "ollama",
+      repository,
+      jobs: jobReader,
+      queue: { enqueue },
+    });
 
     expect(await service.requestAnalysis(bob, jobId)).toEqual({ ok: false, reason: "not_found" });
     expect(enqueue).not.toHaveBeenCalled();
@@ -431,6 +517,7 @@ describe("analysis service with the real repository", () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id);
     const service = createAnalysisService({
+      provider: "ollama",
       repository,
       jobs: jobReader,
       queue: {
@@ -451,6 +538,7 @@ describe("analysis service with the real repository", () => {
     });
     // The failed run does not block a retry once the queue is back.
     const healthy = createAnalysisService({
+      provider: "ollama",
       repository,
       jobs: jobReader,
       queue: { enqueue: async () => {} },
@@ -462,6 +550,7 @@ describe("analysis service with the real repository", () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id, "We need Go.");
     const service = createAnalysisService({
+      provider: "ollama",
       repository,
       jobs: jobReader,
       queue: { enqueue: async () => {} },
@@ -485,6 +574,7 @@ describe("analysis service with the real repository", () => {
     const alice = await newUser("alice");
     const jobId = await newJob(alice.id);
     const service = createAnalysisService({
+      provider: "ollama",
       repository,
       jobs: jobReader,
       queue: { enqueue: async () => {} },
