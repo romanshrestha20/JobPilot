@@ -11,6 +11,7 @@ import {
   DeleteJobForm,
   JobStatusBadge,
   JobStatusForm,
+  InterviewsSection,
   NotesSection,
   StatusHistory,
   TrackingDatesForm,
@@ -158,6 +159,12 @@ async function JobContent({ params, searchParams }: Props) {
                   appliedOn={job.appliedOn}
                   followUpOn={job.followUpOn}
                 />
+              </section>
+              <section aria-labelledby="interviews-heading" className="flex flex-col gap-3">
+                <h2 id="interviews-heading" className="text-h2">
+                  Interviews
+                </h2>
+                <InterviewsSection jobId={job.id} interviews={tracking.interviews} />
               </section>
               <section aria-labelledby="notes-heading" className="flex flex-col gap-3">
                 <h2 id="notes-heading" className="text-h2">

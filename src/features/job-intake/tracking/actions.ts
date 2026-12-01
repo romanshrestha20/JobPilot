@@ -3,9 +3,22 @@
 import { revalidatePath } from "next/cache";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/features/identity/server";
-import { addMyJobNote, deleteMyJobNote, updateMyJobDates } from "../index";
-import { readDatesForm, readNoteForm, toFieldErrors } from "./form";
-import type { DatesFormState, NoteFormState } from "./form";
+import {
+  addMyJobInterview,
+  addMyJobNote,
+  deleteMyJobInterview,
+  deleteMyJobNote,
+  updateMyJobDates,
+  updateMyJobInterviewOutcome,
+} from "../index";
+import {
+  readDatesForm,
+  readInterviewForm,
+  readNoteForm,
+  readOutcomeForm,
+  toFieldErrors,
+} from "./form";
+import type { DatesFormState, InterviewFormState, NoteFormState, OutcomeFormState } from "./form";
 import { TRACKING_LIMITS } from "./validation";
 
 const idOf = (formData: FormData, key: string) => {
@@ -76,4 +89,63 @@ export async function updateDatesAction(
   revalidatePath(`/jobs/${jobId}`);
   revalidatePath("/jobs");
   return { status: "success", message: "Dates saved." };
+}
+
+/**
+ * Records an interview on one of the signed-in user's jobs. Same rules as notes: the job id is an
+ * untrusted form field, only the named fields are read, and a job that is not the user's is a 404.
+ */
+export async function addInterviewAction(
+  _previous: InterviewFormState,
+  formData: FormData,
+): Promise<InterviewFormState> {
+  const user = await requireUser();
+  const jobId = idOf(formData, "jobId");
+  const values = readInterviewForm(formData);
+  const result = await addMyJobInterview(user, jobId, values);
+
+  if (!result.ok) {
+    if (result.reason === "not_found") notFound();
+    if (result.reason === "limit") {
+      return {
+        status: "error",
+        values,
+        fieldErrors: {},
+        message: `A job can have at most ${TRACKING_LIMITS.interviewsPerJob} interviews. Delete one to add another.`,
+      };
+    }
+    return { status: "error", values, fieldErrors: toFieldErrors(result.errors) };
+  }
+  revalidatePath(`/jobs/${jobId}`);
+  return { status: "success", message: "Interview added." };
+}
+
+/** Sets the result of one interview of the signed-in user. Not theirs, missing or malformed: 404. */
+export async function updateInterviewOutcomeAction(
+  _previous: OutcomeFormState,
+  formData: FormData,
+): Promise<OutcomeFormState> {
+  const user = await requireUser();
+  const jobId = idOf(formData, "jobId");
+  const result = await updateMyJobInterviewOutcome(
+    user,
+    jobId,
+    idOf(formData, "interviewId"),
+    readOutcomeForm(formData),
+  );
+  if (!result.ok) {
+    if (result.reason === "not_found") notFound();
+    return { status: "error", message: "Choose a result." };
+  }
+  revalidatePath(`/jobs/${jobId}`);
+  return { status: "success", message: "Result saved." };
+}
+
+/** Deletes one interview of the signed-in user. Not theirs, missing or malformed: 404. */
+export async function deleteInterviewAction(formData: FormData): Promise<void> {
+  const user = await requireUser();
+  const jobId = idOf(formData, "jobId");
+  const deleted = await deleteMyJobInterview(user, jobId, idOf(formData, "interviewId"));
+  if (!deleted) notFound();
+  revalidatePath(`/jobs/${jobId}`);
 }

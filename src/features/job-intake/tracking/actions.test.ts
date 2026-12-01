@@ -4,6 +4,9 @@ const requireUser = vi.fn();
 const addMyJobNote = vi.fn();
 const deleteMyJobNote = vi.fn();
 const updateMyJobDates = vi.fn();
+const addMyJobInterview = vi.fn();
+const updateMyJobInterviewOutcome = vi.fn();
+const deleteMyJobInterview = vi.fn();
 const revalidatePath = vi.fn();
 const notFound = vi.fn(() => {
   throw new Error("NEXT_NOT_FOUND");
@@ -13,12 +16,27 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ notFound }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/features/identity/server", () => ({ requireUser }));
-vi.mock("../index", () => ({ addMyJobNote, deleteMyJobNote, updateMyJobDates }));
+vi.mock("../index", () => ({
+  addMyJobNote,
+  deleteMyJobNote,
+  updateMyJobDates,
+  addMyJobInterview,
+  updateMyJobInterviewOutcome,
+  deleteMyJobInterview,
+}));
 
-const { addNoteAction, deleteNoteAction, updateDatesAction } = await import("./actions");
+const {
+  addNoteAction,
+  deleteNoteAction,
+  updateDatesAction,
+  addInterviewAction,
+  updateInterviewOutcomeAction,
+  deleteInterviewAction,
+} = await import("./actions");
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const NOTE = "22222222-2222-4222-8222-222222222222";
+const INTERVIEW = "33333333-3333-4333-8333-333333333333";
 const idle = { status: "idle" } as const;
 
 function form(entries: [string, string][]) {
@@ -33,6 +51,9 @@ beforeEach(() => {
     addMyJobNote,
     deleteMyJobNote,
     updateMyJobDates,
+    addMyJobInterview,
+    updateMyJobInterviewOutcome,
+    deleteMyJobInterview,
     revalidatePath,
   ]) {
     mock.mockReset();
@@ -179,5 +200,100 @@ describe("updateDatesAction", () => {
   it("is a plain 404 for a job that is not the user's", async () => {
     updateMyJobDates.mockResolvedValueOnce({ ok: false, reason: "not_found" });
     await expect(updateDatesAction(idle, form([["jobId", ID]]))).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("interview actions", () => {
+  const fields: [string, string][] = [
+    ["jobId", ID],
+    ["scheduledOn", "2026-03-02"],
+    ["kind", "technical"],
+    ["outcome", "pending"],
+    ["notes", "Live coding"],
+  ];
+
+  it("require a signed-in user before anything else", async () => {
+    requireUser.mockRejectedValue(new Error("NEXT_REDIRECT"));
+    await expect(addInterviewAction(idle, form(fields))).rejects.toThrow("NEXT_REDIRECT");
+    await expect(updateInterviewOutcomeAction(idle, form(fields))).rejects.toThrow("NEXT_REDIRECT");
+    await expect(deleteInterviewAction(form(fields))).rejects.toThrow("NEXT_REDIRECT");
+    expect(addMyJobInterview).not.toHaveBeenCalled();
+    expect(updateMyJobInterviewOutcome).not.toHaveBeenCalled();
+    expect(deleteMyJobInterview).not.toHaveBeenCalled();
+  });
+
+  it("pass only the session user, the job id and the named fields on", async () => {
+    addMyJobInterview.mockResolvedValueOnce({ ok: true, interview: {} });
+    const state = await addInterviewAction(idle, form([...fields, ["userId", "user-bob"]]));
+    expect(addMyJobInterview).toHaveBeenCalledWith({ id: "user-alice" }, ID, {
+      scheduledOn: "2026-03-02",
+      kind: "technical",
+      outcome: "pending",
+      notes: "Live coding",
+    });
+    expect(state).toEqual({ status: "success", message: "Interview added." });
+    expect(revalidatePath).toHaveBeenCalledWith(`/jobs/${ID}`);
+  });
+
+  it("echo the values and field errors when adding fails, and say when the list is full", async () => {
+    addMyJobInterview.mockResolvedValueOnce({
+      ok: false,
+      reason: "invalid",
+      errors: [{ path: ["scheduledOn"], message: "Interview date must be a real date." }],
+    });
+    const invalid = await addInterviewAction(idle, form(fields));
+    expect(invalid).toMatchObject({
+      status: "error",
+      values: { scheduledOn: "2026-03-02", notes: "Live coding" },
+      fieldErrors: { scheduledOn: "Interview date must be a real date." },
+    });
+    addMyJobInterview.mockResolvedValueOnce({ ok: false, reason: "limit" });
+    expect(await addInterviewAction(idle, form(fields))).toMatchObject({
+      status: "error",
+      message: expect.stringMatching(/at most 30 interviews/),
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("are a plain 404 for a job or interview that is not the user's", async () => {
+    addMyJobInterview.mockResolvedValueOnce({ ok: false, reason: "not_found" });
+    await expect(addInterviewAction(idle, form(fields))).rejects.toThrow("NEXT_NOT_FOUND");
+    updateMyJobInterviewOutcome.mockResolvedValueOnce({ ok: false, reason: "not_found" });
+    await expect(
+      updateInterviewOutcomeAction(idle, form([...fields, ["interviewId", INTERVIEW]])),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+    deleteMyJobInterview.mockResolvedValueOnce(false);
+    await expect(
+      deleteInterviewAction(form([...fields, ["interviewId", INTERVIEW]])),
+    ).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("save a result with the session user and only the outcome field", async () => {
+    updateMyJobInterviewOutcome.mockResolvedValueOnce({ ok: true });
+    const state = await updateInterviewOutcomeAction(
+      idle,
+      form([
+        ["jobId", ID],
+        ["interviewId", INTERVIEW],
+        ["outcome", "passed"],
+        ["userId", "user-bob"],
+      ]),
+    );
+    expect(updateMyJobInterviewOutcome).toHaveBeenCalledWith({ id: "user-alice" }, ID, INTERVIEW, {
+      outcome: "passed",
+    });
+    expect(state).toEqual({ status: "success", message: "Result saved." });
+  });
+
+  it("delete with the session user", async () => {
+    deleteMyJobInterview.mockResolvedValueOnce(true);
+    await deleteInterviewAction(
+      form([
+        ["jobId", ID],
+        ["interviewId", INTERVIEW],
+      ]),
+    );
+    expect(deleteMyJobInterview).toHaveBeenCalledWith({ id: "user-alice" }, ID, INTERVIEW);
+    expect(revalidatePath).toHaveBeenCalledWith(`/jobs/${ID}`);
   });
 });

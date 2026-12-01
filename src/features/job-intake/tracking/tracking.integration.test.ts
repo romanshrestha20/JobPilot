@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertSafeTestDatabaseUrl } from "@/test/database-guard";
 import { type TestDatabase, connectTestDatabase, createTestUser } from "@/test/integration-db";
 import { createJobRepository } from "../repository";
-import { applicationEvent, applicationNote, jobPosting } from "../schema";
+import { applicationEvent, applicationInterview, applicationNote, jobPosting } from "../schema";
 import { createJobService } from "../service";
 import { createTrackingRepository } from "./repository";
 import { createTrackingService } from "./service";
@@ -88,7 +88,11 @@ describe("status history (real PostgreSQL)", () => {
   it("is invisible to other users", async () => {
     const job = await createJob(alice);
     await setStatus(alice, job.id, "applied");
-    expect(await tracking.getTracking(bob, job.id)).toEqual({ notes: [], history: [] });
+    expect(await tracking.getTracking(bob, job.id)).toEqual({
+      notes: [],
+      history: [],
+      interviews: [],
+    });
   });
 
   it("writes nothing when the status is invalid or the job is not the user's", async () => {
@@ -282,6 +286,133 @@ describe("notes (real PostgreSQL)", () => {
         db.insert(applicationNote).values({ jobId: job.id, userId: alice.id, body }),
       ).rejects.toMatchObject({ cause: { code: "23514" } });
     }
+  });
+});
+
+describe("interviews (real PostgreSQL)", () => {
+  const round = { scheduledOn: "2026-03-02", kind: "technical" };
+
+  it("adds and lists interviews by date, for their owner only", async () => {
+    const job = await createJob(alice);
+    const later = await tracking.addInterview(alice, job.id, {
+      ...round,
+      scheduledOn: "2026-03-09",
+    });
+    const earlier = await tracking.addInterview(alice, job.id, {
+      ...round,
+      kind: "screening",
+      outcome: "passed",
+      notes: "<b>Recruiter</b> call",
+    });
+    expect(later.ok && earlier.ok).toBe(true);
+
+    const { interviews } = await tracking.getTracking(alice, job.id);
+    expect(interviews.map((i) => [i.scheduledOn, i.kind, i.outcome])).toEqual([
+      ["2026-03-02", "screening", "passed"],
+      ["2026-03-09", "technical", "pending"],
+    ]);
+    // Markup is stored as plain text.
+    expect(interviews[0].notes).toBe("<b>Recruiter</b> call");
+    expect((await tracking.getTracking(bob, job.id)).interviews).toEqual([]);
+  });
+
+  it("refuses interviews on another user's job and stores nothing", async () => {
+    const job = await createJob(alice);
+    expect(await tracking.addInterview(bob, job.id, round)).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(
+      await db.select().from(applicationInterview).where(eq(applicationInterview.jobId, job.id)),
+    ).toEqual([]);
+  });
+
+  it("lets only the owner change the result or delete, and only through the right job", async () => {
+    const job = await createJob(alice);
+    const other = await createJob(alice);
+    const added = await tracking.addInterview(alice, job.id, round);
+    if (!added.ok) throw new Error("setup failed");
+    const id = added.interview.id;
+
+    expect(await tracking.updateInterviewOutcome(bob, job.id, id, { outcome: "passed" })).toEqual({
+      ok: false,
+      reason: "not_found",
+    });
+    expect(
+      await tracking.updateInterviewOutcome(alice, other.id, id, { outcome: "passed" }),
+    ).toEqual({ ok: false, reason: "not_found" });
+    expect(await tracking.deleteInterview(bob, job.id, id)).toBe(false);
+    expect(await tracking.deleteInterview(alice, other.id, id)).toBe(false);
+    expect((await tracking.getTracking(alice, job.id)).interviews[0].outcome).toBe("pending");
+
+    expect(
+      await tracking.updateInterviewOutcome(alice, job.id, id, { outcome: "not_passed" }),
+    ).toEqual({ ok: true });
+    expect((await tracking.getTracking(alice, job.id)).interviews[0].outcome).toBe("not_passed");
+    expect(await tracking.deleteInterview(alice, job.id, id)).toBe(true);
+    expect((await tracking.getTracking(alice, job.id)).interviews).toEqual([]);
+  });
+
+  it("leaves the job status alone", async () => {
+    const job = await createJob(alice);
+    await setStatus(alice, job.id, "interviewing");
+    await tracking.addInterview(alice, job.id, { ...round, outcome: "passed" });
+    expect((await storedJob(job.id)).status).toBe("interviewing");
+  });
+
+  it("stops at the cap, also when requests arrive at the same moment", async () => {
+    const url = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, [
+      process.env.DATABASE_URL,
+    ]);
+    const client = postgres(url, { max: 8, onnotice: () => {} });
+    try {
+      const busy = createTrackingRepository(drizzle(client));
+      const job = await createJob(alice);
+      const input = {
+        scheduledOn: "2026-03-02",
+        kind: "final",
+        outcome: "pending",
+        notes: null,
+      } as const;
+      const results = await Promise.all(
+        Array.from({ length: 12 }, () => busy.addInterview(alice.id, job.id, input, 3)),
+      );
+      expect(results.filter((result) => result === "limit")).toHaveLength(9);
+      expect(
+        (await db.select().from(applicationInterview).where(eq(applicationInterview.jobId, job.id)))
+          .length,
+      ).toBe(3);
+    } finally {
+      await client.end();
+    }
+  });
+
+  it("enforces the rules in SQL as well", async () => {
+    const job = await createJob(alice);
+    const base = { jobId: job.id, userId: alice.id, scheduledOn: "2026-03-02", kind: "final" };
+    for (const values of [
+      { ...base, kind: "coffee" },
+      { ...base, outcome: "hired" },
+      { ...base, scheduledOn: "1999-12-31" },
+      { ...base, notes: "   " },
+      { ...base, notes: "x".repeat(2001) },
+    ]) {
+      await expect(db.insert(applicationInterview).values(values)).rejects.toMatchObject({
+        cause: { code: "23514" },
+      });
+    }
+    await expect(
+      db.insert(applicationInterview).values({ ...base, userId: bob.id }),
+    ).rejects.toMatchObject({ cause: { code: "23503" } });
+  });
+
+  it("is deleted with the job", async () => {
+    const job = await createJob(alice);
+    await tracking.addInterview(alice, job.id, round);
+    expect(await jobs.deleteMyJob(alice, job.id)).toBeTruthy();
+    expect(
+      await db.select().from(applicationInterview).where(eq(applicationInterview.jobId, job.id)),
+    ).toEqual([]);
   });
 });
 

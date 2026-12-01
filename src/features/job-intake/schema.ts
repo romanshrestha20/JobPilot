@@ -12,7 +12,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { user } from "@/lib/schema";
 import { DATE_RANGE } from "./dates";
-import { TRACKING_LIMITS } from "./tracking/validation";
+import { INTERVIEW_KINDS, INTERVIEW_OUTCOMES, TRACKING_LIMITS } from "./tracking/validation";
 import { JOB_LIMITS, JOB_STATUSES } from "./validation";
 
 // Keep in sync with JOB_LIMITS in validation.ts (the CHECK constraints are the last line of defence).
@@ -168,5 +168,57 @@ export const applicationEvent = pgTable(
       sql`${table.fromStatus} IN (${statusList}) AND ${table.toStatus} IN (${statusList})`,
     ),
     check("application_event_status_changed", sql`${table.fromStatus} <> ${table.toStatus}`),
+  ],
+);
+
+const literalList = (values: readonly string[]) =>
+  sql.join(
+    values.map((value) => sql.raw(`'${value}'`)),
+    sql.raw(", "),
+  );
+
+/**
+ * One interview round of an application, with that round's result. A record alongside the job
+ * status, which stays one of the six statuses. Same ownership rule as notes: the composite
+ * foreign key ties it to a posting of the same user and deletes it with the job or the user.
+ */
+export const applicationInterview = pgTable(
+  "application_interview",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    scheduledOn: date("scheduled_on", { mode: "string" }).notNull(),
+    kind: text("kind").notNull(),
+    outcome: text("outcome").notNull().default("pending"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({
+      name: "application_interview_job_id_user_id_fk",
+      columns: [table.jobId, table.userId],
+      foreignColumns: [jobPosting.id, jobPosting.userId],
+    }).onDelete("cascade"),
+    index("application_interview_job_id_scheduled_on_idx").on(table.jobId, table.scheduledOn),
+    check(
+      "application_interview_scheduled_on_range",
+      sql`${table.scheduledOn} BETWEEN ${sql.raw(`'${DATE_RANGE.min}'`)} AND ${sql.raw(`'${DATE_RANGE.max}'`)}`,
+    ),
+    check(
+      "application_interview_kind_allowed",
+      sql`${table.kind} IN (${literalList(INTERVIEW_KINDS)})`,
+    ),
+    check(
+      "application_interview_outcome_allowed",
+      sql`${table.outcome} IN (${literalList(INTERVIEW_OUTCOMES)})`,
+    ),
+    check(
+      "application_interview_notes_length",
+      sql`${table.notes} IS NULL OR (${table.notes} ~ '[^[:space:]]' AND char_length(${table.notes}) <= ${sql.raw(String(TRACKING_LIMITS.interviewNotes))})`,
+    ),
   ],
 );

@@ -90,8 +90,11 @@ and measured on holdout 5, not complete; `docs/progress.md`). Wanted: better dra
 
 Status, applied and follow-up dates, notes, status history. Statuses today: Saved, Applied,
 Interviewing, Offered, Rejected, Withdrawn. The plan suggests Interested, Preparing, Applied, Interview,
-Assessment, Offer, Rejected, Withdrawn; changing the list is a migration and needs a decision. Wanted:
-interviews and outcomes as their own records.
+Assessment, Offer, Rejected, Withdrawn; changing the list is a migration and needs a decision (the
+owner chose to keep the six statuses). Interviews are their own records (2026-12-01, migration `0018`):
+date, kind (screening, technical, behavioural, assessment, final, other), that round's result and
+private notes. The application's final outcome is the status (Offered, Rejected, Withdrawn) and its
+history.
 
 ### 7. Career development (P2)
 

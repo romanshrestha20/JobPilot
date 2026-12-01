@@ -1,7 +1,7 @@
 # Progress
 
 Derived from the code, migrations and test runs, last reconciled **2026-12-01** (branch
-`feat/match-explanation` from `9f44a09`, with the step 4 work). Update
+`feat/mvp-completion`, the autonomous MVP completion run). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
@@ -13,7 +13,7 @@ actually run. If this file and the code disagree, the code is right. Architectur
 | Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                 | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                         |
 | Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md)) | `src/features/candidate-profile`, `0002`, `0006`, `0014`, `0015` (see below) |
 | Job intake           | Create, list (pagination, status, follow-up-due, closing-soon, text, company, location and category filters with counts), detail, edit, delete; six statuses; application deadline and category; duplicate warning with "Save anyway"          | `src/features/job-intake`, `0003` to `0005`, `0007`, `0016`                  |
-| Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                         | `src/features/job-intake/tracking`, `0011`                                   |
+| Application tracking | Applied and follow-up dates, notes (max 100 per job), interview records with results (max 30 per job), status history written in the status transaction                                                                                        | `src/features/job-intake/tracking`, `0011`, `0018`                           |
 | AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                                 |
 | Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`                    |
 | Match                | `match-v1` score computed on read, breakdown and skill states, code-written explanation and suggestions with estimates in the job page; never stored, never reaches a model                                                                    | `src/features/job-matching`, `src/features/job-analysis`                     |
@@ -86,12 +86,52 @@ computed criteria met, letter defect rate 0.02; latency missed because the machi
 2026-12-01, to the local `jobpilot` database (`pnpm db:migrate`, after a `pg_dump`; the 6 existing
 `job_analysis` rows kept). Production needs `0013` to `0017`.
 
+**Migration `0018` (2026-12-01):** the new `application_interview` table (additive). Applied to
+`jobpilot_test` by the test harness and to the local `jobpilot` database. Read from the databases on
+2026-12-01: `jobpilot` has `0000` to `0018` (19 entries), `jobpilot_test` the same. Production needs
+`0013` to `0018`.
+
 **Migration state, read from the databases on 2026-11-19:** the local development database `jobpilot`
 has `0000` to `0016` (applied with the owner's approval, 2026-11-18 and 19). The guarded `jobpilot_test`
 database has all of them (the test harness applies them). No other database exists. Production will need
 `0013` to `0016` as an explicit deploy step (`docs/deployment.md`).
 
 ## In progress
+
+**MVP completion run (2026-12-01).** The owner authorised committing each verified milestone, without
+pushing, deploying or paid API calls. The uncommitted work was saved first on
+`backup/match-explanation-wip-2026-12-01` (`b9a4cfa`). The local port change (`package.json`,
+`.env.example`, see Known issues) and `.vscode/` stay uncommitted on purpose.
+
+| Milestone                          | Status                            | Tests run                                                     | Result                                     | Commit               | Remaining                                                    |
+| ---------------------------------- | --------------------------------- | ------------------------------------------------------------- | ------------------------------------------ | -------------------- | ------------------------------------------------------------ |
+| 1. Separate mixed work             | done                              | n/a                                                           | step 4 and Gemini split into two commits   | `50b0ed5`, `7463fd5` | none                                                         |
+| 2. Match explanation (P0 step 4)   | done, on `feat/match-explanation` | lint, typecheck, unit, integration, e2e match/analysis/drafts | 1499 unit, 254 integration, 22/22 e2e      | `50b0ed5`            | owner's review                                               |
+| 3. Gemini extraction               | done, on `feat/gemini-extraction` | same, plus `ai:eval` extraction holdout 2 on the local Ollama | 1535 unit, 256 integration, 22/22 e2e; 6/6 | `7463fd5`            | blocked: real Gemini calls and model selection (key, budget) |
+| 4. Job intake and extraction       | already done (steps 2 and 3)      | `ai:eval` holdout 2 (qwen2.5:7b-instruct)                     | 6 of 6 criteria met                        | none needed          | `.env` still names `llama3.2` (owner's file)                 |
+| 5. Matching and analysis workflows | done with milestone 2             | see milestone 2                                               | pass                                       | `50b0ed5`            | none                                                         |
+| 7. Tracking: interview records     | done, on `feat/mvp-completion`    | lint, typecheck, unit, integration, `e2e/tracking.spec.ts`    | 1556 unit, 263 integration, 13/13 e2e      | see git log          | none                                                         |
+
+Blocked (needs the owner):
+
+- Real Gemini calls, the ADR 0009 model selection and a browser run with `LLM_PROVIDER=gemini`: a key
+  and a budget for paid calls.
+- ADR 0012 (drafts on Gemini): privacy approval; drafts stay on the local Ollama.
+- `.env`: `LLM_MODEL=llama3.2` should become `qwen2.5:7b-instruct` (measured); agents do not edit `.env`.
+- Deployment (step 8): a real reverse proxy with HTTPS, the production database and the owner's hands.
+- The 40-draft human audit (step 1).
+
+**P0 step 6, Tracking: interview records, committed on `feat/mvp-completion` (2026-12-01).** The owner's
+decision (2026-11-19) was to keep the six statuses and add records alongside them. Each job has interview
+rounds (migration `0018`, `application_interview`): a date, a kind (screening, technical, behavioural,
+assessment, final, other), that round's result (awaiting result, passed, not passed, cancelled) and
+private notes (plain text, at most 2,000 characters). At most 30 per job, counted under a row lock.
+Owner-scoped like notes: composite foreign key, owner in every `WHERE`, a foreign or malformed id is a
+404, and every rule is repeated as a CHECK constraint. Adding a round or changing its result never
+changes the job status; the application's final outcome stays the status (Offered, Rejected, Withdrawn)
+and its history. Runs: `pnpm lint`, `pnpm typecheck` and `drizzle-kit check` clean; `pnpm test` 101 files,
+1556 passed; `pnpm test:integration` 17 files, 263 passed; `pnpm test:e2e e2e/tracking.spec.ts
+--workers=1` 13 of 13 passed (including keyboard-only entry and long notes at 375px).
 
 **P0 step 1, Profile integration (ADR 0008 phase 1b): committed (`5af07cb`), measured on holdout 6;
 waiting for the owner.** The letter defect rate (0.16 on holdout 5) is 0.02 on holdout 6; the uncited
@@ -117,8 +157,8 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
 - This documentation restructure.
 - Drafting reliability ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)): generation settings in the gateway (`temperature`, `num_predict`), prompts `v5`, per-sentence grounding with stricter embellishment rules, one correction call per attempt (`generate-draft.ts`, `correction.ts`), the own-summary fallback, the `unsupported_content` failure code (migration `0013`, generated, not applied), case-sensitive scanning for skill names that are ordinary words (`matchCase`), the 100-case draft holdout, `--split`, `--max-attempts` and `--rejudge`.
 
-**P0 step 4, Matching: implemented on `feat/match-explanation`, uncommitted, waiting for the
-owner's review (2026-11-25).** The job page now has "Why this result", up to four sentences that code
+**P0 step 4, Matching: committed on `feat/match-explanation` (`50b0ed5`, 2026-12-01), waiting for the
+owner's review.** The job page now has "Why this result", up to four sentences that code
 writes from the `match-v1` breakdown, each listing what it rests on. It also has "What could raise this
 match":
 
@@ -256,11 +296,10 @@ branch merged and nothing deployed without approval.
 2. **Job management:** done (`77e5c0c`).
 3. **Job analysis:** done pending review (see "In progress"); `LLM_MODEL=qwen2.5:7b-instruct` in `.env`
    is the owner's change to make.
-4. **Matching:** implemented, waiting for review (see "In progress").
+4. **Matching:** committed (`50b0ed5`), waiting for review.
 5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written
    paragraph reads like a form on holdout 6) and the open grounding issues in Known issues.
-6. **Tracking:** interview and outcome records; whether to change the status list (a migration and a
-   decision).
+6. **Tracking:** interview records done (see "In progress"); the six statuses are kept.
 7. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky
    e2e and `format:check` issues above.
 8. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the

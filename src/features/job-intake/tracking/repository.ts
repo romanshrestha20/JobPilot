@@ -1,8 +1,8 @@
-import { and, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { guardRepository } from "@/lib/db-error";
-import { applicationEvent, applicationNote, jobPosting } from "../schema";
-import type { DatesInput } from "./validation";
+import { applicationEvent, applicationInterview, applicationNote, jobPosting } from "../schema";
+import type { DatesInput, InterviewInput, InterviewOutcome } from "./validation";
 
 export type NoteRecord = Pick<typeof applicationNote.$inferSelect, "id" | "body" | "createdAt">;
 export type EventRecord = Pick<
@@ -10,6 +10,10 @@ export type EventRecord = Pick<
   "id" | "fromStatus" | "toStatus" | "createdAt"
 >;
 export type DatesRecord = { appliedOn: string | null; followUpOn: string | null };
+export type InterviewRecord = Pick<
+  typeof applicationInterview.$inferSelect,
+  "id" | "scheduledOn" | "kind" | "outcome" | "notes" | "createdAt"
+>;
 
 /**
  * Persistence port for notes, status history and application dates. Like the job repository,
@@ -32,7 +36,34 @@ export interface TrackingRepository {
   deleteNote(userId: string, jobId: string, noteId: string): Promise<boolean>;
   /** Replaces both dates of a job owned by `userId`; null when no such row exists. */
   updateDates(userId: string, jobId: string, dates: DatesInput): Promise<DatesRecord | null>;
+  /** By date, then by creation, at most `limit`. Empty for a job the user does not own. */
+  listInterviews(userId: string, jobId: string, limit: number): Promise<InterviewRecord[]>;
+  /** The new record; "limit" when the job already has `max`; null for a job not owned. */
+  addInterview(
+    userId: string,
+    jobId: string,
+    input: InterviewInput,
+    max: number,
+  ): Promise<InterviewRecord | "limit" | null>;
+  /** True when an interview of this user, on this job, was updated. */
+  updateInterviewOutcome(
+    userId: string,
+    jobId: string,
+    interviewId: string,
+    outcome: InterviewOutcome,
+  ): Promise<boolean>;
+  /** True when an interview of this user, on this job, was deleted. */
+  deleteInterview(userId: string, jobId: string, interviewId: string): Promise<boolean>;
 }
+
+const interviewColumns = {
+  id: applicationInterview.id,
+  scheduledOn: applicationInterview.scheduledOn,
+  kind: applicationInterview.kind,
+  outcome: applicationInterview.outcome,
+  notes: applicationInterview.notes,
+  createdAt: applicationInterview.createdAt,
+};
 
 export function createTrackingRepository(db: PostgresJsDatabase): TrackingRepository {
   // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
@@ -116,6 +147,81 @@ export function createTrackingRepository(db: PostgresJsDatabase): TrackingReposi
         .where(and(eq(jobPosting.id, jobId), eq(jobPosting.userId, userId)))
         .returning({ appliedOn: jobPosting.appliedOn, followUpOn: jobPosting.followUpOn });
       return row ?? null;
+    },
+
+    async listInterviews(userId, jobId, limit) {
+      return db
+        .select(interviewColumns)
+        .from(applicationInterview)
+        .where(and(eq(applicationInterview.jobId, jobId), eq(applicationInterview.userId, userId)))
+        .orderBy(
+          asc(applicationInterview.scheduledOn),
+          asc(applicationInterview.createdAt),
+          asc(applicationInterview.id),
+        )
+        .limit(limit);
+    },
+
+    async addInterview(userId, jobId, input, max) {
+      // Same pattern as notes: the job row is locked while the records are counted.
+      return db.transaction(async (tx) => {
+        const [job] = await tx
+          .select({ id: jobPosting.id })
+          .from(jobPosting)
+          .where(and(eq(jobPosting.id, jobId), eq(jobPosting.userId, userId)))
+          .for("update");
+        if (!job) return null;
+
+        const [{ total }] = await tx
+          .select({ total: count() })
+          .from(applicationInterview)
+          .where(
+            and(eq(applicationInterview.jobId, jobId), eq(applicationInterview.userId, userId)),
+          );
+        if (total >= max) return "limit" as const;
+
+        const [record] = await tx
+          .insert(applicationInterview)
+          .values({
+            jobId,
+            userId,
+            scheduledOn: input.scheduledOn,
+            kind: input.kind,
+            outcome: input.outcome,
+            notes: input.notes,
+          })
+          .returning(interviewColumns);
+        return record;
+      });
+    },
+
+    async updateInterviewOutcome(userId, jobId, interviewId, outcome) {
+      const updated = await db
+        .update(applicationInterview)
+        .set({ outcome, updatedAt: sql`now()` })
+        .where(
+          and(
+            eq(applicationInterview.id, interviewId),
+            eq(applicationInterview.jobId, jobId),
+            eq(applicationInterview.userId, userId),
+          ),
+        )
+        .returning({ id: applicationInterview.id });
+      return updated.length > 0;
+    },
+
+    async deleteInterview(userId, jobId, interviewId) {
+      const deleted = await db
+        .delete(applicationInterview)
+        .where(
+          and(
+            eq(applicationInterview.id, interviewId),
+            eq(applicationInterview.jobId, jobId),
+            eq(applicationInterview.userId, userId),
+          ),
+        )
+        .returning({ id: applicationInterview.id });
+      return deleted.length > 0;
     },
   });
 }

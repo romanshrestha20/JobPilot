@@ -240,3 +240,91 @@ test.describe("application tracking", () => {
     });
   }
 });
+
+const interviewsSection = (page: Page) => page.getByRole("region", { name: "Interviews" });
+
+test.describe("interview records", () => {
+  test("records interviews by date with their results, apart from the job status", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    await signInViaApi(page, registeredUser, origin);
+    await addJob(page, "Interviewed engineer");
+    const section = interviewsSection(page);
+    await expect(section.getByText("No interviews recorded yet.")).toBeVisible();
+
+    // A first round, with notes.
+    await section.getByLabel("Interview date").fill("2026-03-09");
+    await section.getByLabel("Kind").selectOption({ label: "Technical" });
+    await section.getByLabel("Interview notes (optional)").fill("Live coding <i>pairing</i>");
+    await section.getByRole("button", { name: "Add interview" }).click();
+    await expect(page.getByText("Interview added.")).toBeVisible();
+
+    // A second, earlier round with its result already known; it is listed first.
+    await section.getByLabel("Interview date").fill("2026-03-02");
+    await section.getByLabel("Kind").selectOption({ label: "Screening" });
+    await section.getByLabel("Result", { exact: true }).selectOption({ label: "Passed" });
+    await section.getByRole("button", { name: "Add interview" }).click();
+    await expect(section.getByRole("listitem")).toHaveCount(2);
+    await expect(section.getByRole("listitem").nth(0)).toContainText("Screening · Mar 2, 2026");
+    await expect(section.getByRole("listitem").nth(0)).toContainText("Passed");
+    await expect(section.getByRole("listitem").nth(1)).toContainText("Technical · Mar 9, 2026");
+    await expect(section.getByRole("listitem").nth(1)).toContainText("Awaiting result");
+    // Notes are plain text.
+    await expect(section.getByText("Live coding <i>pairing</i>")).toBeVisible();
+    await expect(section.locator("i")).toHaveCount(0);
+
+    // The result of one round changes; the job status does not.
+    const technical = "Technical interview on Mar 9, 2026";
+    await section.getByLabel(`Result of ${technical}`).selectOption({ label: "Not passed" });
+    await section.getByRole("button", { name: `Save result of ${technical}` }).click();
+    await expect(section.getByText("Result saved.")).toBeVisible();
+    await page.reload();
+    await expect(interviewsSection(page).getByRole("listitem").nth(1)).toContainText("Not passed");
+    await expect(page.getByLabel("Change status")).toHaveValue("saved");
+
+    // Delete one round.
+    await interviewsSection(page)
+      .getByRole("button", { name: `Delete interview (${technical})` })
+      .click();
+    await expect(interviewsSection(page).getByRole("listitem")).toHaveCount(1);
+  });
+
+  test("an interview with long unbroken notes does not overflow at 375px", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await signInViaApi(page, registeredUser, origin);
+    await addJob(page, "Narrow interview");
+    const section = interviewsSection(page);
+    await section.getByLabel("Interview date").fill("2026-05-04");
+    await section.getByLabel("Kind").selectOption({ label: "Behavioural" });
+    await section.getByLabel("Interview notes (optional)").fill("y".repeat(600));
+    await section.getByRole("button", { name: "Add interview" }).click();
+    await expect(section.getByRole("listitem")).toHaveCount(1);
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
+  test("an interview is added by keyboard alone", async ({ page, registeredUser, origin }) => {
+    await signInViaApi(page, registeredUser, origin);
+    await addJob(page, "Keyboard interview");
+    const section = interviewsSection(page);
+    // Date fields take keys in the browser locale's order and Tab moves between their parts, so
+    // the date is filled; everything after it is reached and submitted with the keyboard.
+    await section.getByLabel("Interview date").fill("2026-04-01");
+    await section.getByLabel("Kind").focus();
+    await page.keyboard.press("Tab"); // Result
+    await page.keyboard.press("Tab"); // Notes
+    await page.keyboard.type("Panel");
+    await page.keyboard.press("Tab"); // Add interview
+    await page.keyboard.press("Enter");
+    await expect(section.getByRole("listitem")).toHaveCount(1);
+    await expect(section.getByRole("listitem").nth(0)).toContainText("Screening · Apr 1, 2026");
+  });
+});

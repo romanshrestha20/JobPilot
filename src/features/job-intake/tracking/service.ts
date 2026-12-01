@@ -1,11 +1,24 @@
 import type { ZodError } from "zod";
 import { jobIdSchema, type JobStatus } from "../validation";
-import type { TrackingRepository } from "./repository";
+import type { InterviewRecord, TrackingRepository } from "./repository";
+
+/** The CHECK constraints guarantee these values; the cast only narrows the stored text. */
+const toInterviewDto = (record: InterviewRecord): InterviewDto => ({
+  ...record,
+  kind: record.kind as InterviewKind,
+  outcome: record.outcome as InterviewOutcome,
+});
 import {
+  type InterviewDto,
+  type InterviewKind,
+  type InterviewOutcome,
   type NoteDto,
   type TrackingDto,
   TRACKING_LIMITS,
   datesInputSchema,
+  interviewIdSchema,
+  interviewInputSchema,
+  interviewOutcomeInputSchema,
   noteIdSchema,
   noteInputSchema,
 } from "./validation";
@@ -15,6 +28,17 @@ export type AddNoteResult =
   | { ok: true; note: NoteDto }
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "limit" }
+  | { ok: false; reason: "invalid"; errors: ZodError["issues"] };
+
+export type AddInterviewResult =
+  | { ok: true; interview: InterviewDto }
+  | { ok: false; reason: "not_found" }
+  | { ok: false; reason: "limit" }
+  | { ok: false; reason: "invalid"; errors: ZodError["issues"] };
+
+export type UpdateInterviewOutcomeResult =
+  | { ok: true }
+  | { ok: false; reason: "not_found" }
   | { ok: false; reason: "invalid"; errors: ZodError["issues"] };
 
 export type UpdateDatesResult =
@@ -34,13 +58,15 @@ export function createTrackingService(
 ) {
   return {
     async getTracking(user: { id: string }, jobId: string): Promise<TrackingDto> {
-      if (!jobIdSchema.safeParse(jobId).success) return { notes: [], history: [] };
-      const [notes, history] = await Promise.all([
+      if (!jobIdSchema.safeParse(jobId).success) return { notes: [], history: [], interviews: [] };
+      const [notes, history, interviews] = await Promise.all([
         repository.listNotes(user.id, jobId, TRACKING_LIMITS.notesPerJob),
         repository.listHistory(user.id, jobId, TRACKING_LIMITS.historyShown),
+        repository.listInterviews(user.id, jobId, TRACKING_LIMITS.interviewsPerJob),
       ]);
       return {
         notes,
+        interviews: interviews.map(toInterviewDto),
         history: history.map((event) => ({
           ...event,
           fromStatus: event.fromStatus as JobStatus,
@@ -75,6 +101,70 @@ export function createTrackingService(
         return false;
       }
       return repository.deleteNote(user.id, jobId, noteId);
+    },
+
+    async addInterview(
+      user: { id: string },
+      jobId: string,
+      input: unknown,
+    ): Promise<AddInterviewResult> {
+      if (!jobIdSchema.safeParse(jobId).success) return { ok: false, reason: "not_found" };
+
+      const parsed = interviewInputSchema.safeParse(input);
+      if (!parsed.success) {
+        if (!(await ownsJob(user.id, jobId))) return { ok: false, reason: "not_found" };
+        return { ok: false, reason: "invalid", errors: parsed.error.issues };
+      }
+
+      const result = await repository.addInterview(
+        user.id,
+        jobId,
+        parsed.data,
+        TRACKING_LIMITS.interviewsPerJob,
+      );
+      if (result === null) return { ok: false, reason: "not_found" };
+      if (result === "limit") return { ok: false, reason: "limit" };
+      return { ok: true, interview: toInterviewDto(result) };
+    },
+
+    async updateInterviewOutcome(
+      user: { id: string },
+      jobId: string,
+      interviewId: string,
+      input: unknown,
+    ): Promise<UpdateInterviewOutcomeResult> {
+      if (
+        !jobIdSchema.safeParse(jobId).success ||
+        !interviewIdSchema.safeParse(interviewId).success
+      ) {
+        return { ok: false, reason: "not_found" };
+      }
+      const parsed = interviewOutcomeInputSchema.safeParse(input);
+      if (!parsed.success) {
+        if (!(await ownsJob(user.id, jobId))) return { ok: false, reason: "not_found" };
+        return { ok: false, reason: "invalid", errors: parsed.error.issues };
+      }
+      const updated = await repository.updateInterviewOutcome(
+        user.id,
+        jobId,
+        interviewId,
+        parsed.data.outcome,
+      );
+      return updated ? { ok: true } : { ok: false, reason: "not_found" };
+    },
+
+    async deleteInterview(
+      user: { id: string },
+      jobId: string,
+      interviewId: string,
+    ): Promise<boolean> {
+      if (
+        !jobIdSchema.safeParse(jobId).success ||
+        !interviewIdSchema.safeParse(interviewId).success
+      ) {
+        return false;
+      }
+      return repository.deleteInterview(user.id, jobId, interviewId);
     },
 
     async updateDates(
