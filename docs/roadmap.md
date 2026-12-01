@@ -67,7 +67,9 @@ Whether a built feature is finished, measured or waiting for a migration is in `
 
 ### 3. Job analysis (exists)
 
-Requirement extraction with grounding, `skills-v1` dictionary, queue, quota. Required and preferred
+Requirement extraction with grounding, `skills-v1` dictionary, queue, quota. Gemini is the primary
+extraction provider (ADR 0015, 2026-12-01), with the user's confirmation per request; Ollama remains an
+option. Required and preferred
 skills, minimum years, languages, work mode and locations; since schema v2 (2026-11-19) also education,
 experience and responsibilities as the posting's own sentences, keyword counts computed in code, and an
 "In short" explanation written by code from the grounded result. Wanted: a larger skill dictionary

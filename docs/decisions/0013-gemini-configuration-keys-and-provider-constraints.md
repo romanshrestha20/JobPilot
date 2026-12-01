@@ -23,8 +23,8 @@
 
 | Variable                                     | Rule                                                                                           |
 | -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `LLM_PROVIDER`                               | `ollama \| gemini \| demo`, default `ollama` (extraction)                                      |
-| `LLM_DRAFT_PROVIDER`                         | `ollama \| gemini`, default `ollama`; `gemini` rejected until ADR 0012 is accepted             |
+| `LLM_PROVIDER`                               | `gemini \| ollama \| demo`, default `gemini` since 2026-12-01 (ADR 0015; was `ollama`)         |
+| `LLM_DRAFT_PROVIDER`                         | not implemented; drafts are Ollama-only until ADR 0012 is accepted                             |
 | `LLM_MODEL`, `LLM_DRAFT_MODEL`, `OLLAMA_URL` | unchanged: the Ollama models and endpoint                                                      |
 | `GEMINI_API_KEY`                             | required when either purpose uses `gemini`, otherwise not read; server-only                    |
 | `GEMINI_MODEL`                               | required when either purpose uses `gemini`; no default (chosen by ADR 0009's model selection)  |

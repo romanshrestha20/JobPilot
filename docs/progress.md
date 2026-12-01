@@ -115,6 +115,27 @@ pushing, deploying or paid API calls. The uncommitted work was saved first on
 | 9./10. QA and full verification    | done                              | lint, `format:check`, typecheck, unit, integration, `pnpm build`, full e2e | 1556 unit, 263 integration, 142/142 e2e    | `3218eaf`            | no real-browser mobile device or screen-reader pass          |
 | 6. Drafts for thin profiles        | not done: model-quality work      | none this run                                                              | skills-only CVs fail with a clear message  | none                 | needs evaluation runs and the human audit                    |
 
+**Gemini as the primary provider (ADR 0015, owner's decision 2026-12-01).** `LLM_PROVIDER` defaults to
+`gemini` in `env-schema.ts`, `.env.example` and `.env.production.example`; without `GEMINI_API_KEY` and
+`GEMINI_MODEL` the app refuses to start rather than fall back. The gateway is unchanged
+(`createConfiguredGateway` already builds the configured provider); `ollama` and `demo` stay valid.
+Drafts stay on the local Ollama and Gemini drafting stays disabled (ADR 0004, ADR 0012). The per-request
+approval and the worker's `provider_changed` check are unchanged. ADRs 0004, 0009, 0011, 0012 and 0013
+carry a revision note; ADR 0014 already matched (no paid fallback). Conflicts with the earlier ADRs,
+recorded in ADR 0015: the default changed before ADR 0009's model-selection run (gate G6), so no Gemini
+model has been measured against the extraction gates; `LLM_DRAFT_PROVIDER` (ADRs 0009, 0012, 0013) is not
+implemented and is not needed while Gemini drafting is disabled.
+
+Release checklist (Gemini primary):
+
+1. Owner: budget for Gemini calls, then ADR 0009's selection run (`pnpm ai:eval --suite extraction
+--provider gemini`, synthetic fixtures only) to choose `GEMINI_MODEL`.
+2. Owner: `GEMINI_API_KEY` and `GEMINI_MODEL` in `.env` (local currently sets `LLM_PROVIDER=ollama`, and
+   has a key but no model) and in `.env.production`.
+3. One analysis in a browser with `LLM_PROVIDER=gemini`: the Google notice, the required box, the result.
+4. Production deployment steps in `docs/deployment.md` (migrations `0013` to `0018`, Ollama sidecar for
+   drafts).
+
 Blocked (needs the owner):
 
 - Real Gemini calls, the ADR 0009 model selection and a browser run with `LLM_PROVIDER=gemini`: a key
@@ -233,8 +254,8 @@ What is in place:
   - one request per call, to Google's host only;
   - no SDK retries and no telemetry;
   - every failure becomes a code, including the new `rate_limited`.
-- `LLM_PROVIDER=gemini`, with `GEMINI_API_KEY` and `GEMINI_MODEL` (no default model). `ollama` stays
-  the default.
+- `LLM_PROVIDER=gemini`, with `GEMINI_API_KEY` and `GEMINI_MODEL` (no default model). `ollama` was the
+  default until ADR 0015 made `gemini` the default (2026-12-01).
 - The user's explicit approval on every analysis request, checked on the server.
 - `requested_provider` and `provider_changed` (migration `0017`).
 - A Gemini option for the extraction eval.

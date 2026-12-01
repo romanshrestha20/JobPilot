@@ -26,8 +26,10 @@ export const envSchema = z
     // means no forwarding header is trusted and authentication rate limits share one bucket.
     AUTH_TRUSTED_PROXIES: z.preprocess(blankToUndefined, z.string().optional()),
     OLLAMA_URL: z.url().default("http://localhost:11434"),
-    // The extraction provider (ADR 0009). Drafts ignore it: they always use the local Ollama.
-    LLM_PROVIDER: z.enum(["ollama", "gemini", "demo"]).default("ollama"),
+    // The extraction provider. Gemini is the primary provider (ADR 0015), so it is the default and
+    // then needs GEMINI_API_KEY and GEMINI_MODEL: an unset key stops the app instead of falling
+    // back to another provider. Drafts ignore it: they always use the local Ollama (ADR 0004).
+    LLM_PROVIDER: z.enum(["ollama", "gemini", "demo"]).default("gemini"),
     // The Ollama model. Required for `ollama` (checked below); drafts also use it.
     LLM_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     // Optional Ollama model for job drafts only (CV text, cover letters). Unset: drafts use

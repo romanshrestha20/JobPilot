@@ -25,7 +25,8 @@ action (`_analysis/actions.ts`) sends job text only to a local model.
 2. The stored `provider` becomes `gemini` and `model` the configured Gemini model (migration `0017`,
    ADR 0013).
 3. Gemini becomes the extraction default only after the model-selection criteria below are met and the
-   owner approves (gate G8, ADR 0009).
+   owner approves (gate G8, ADR 0009). **Revised 2026-12-01 (ADR 0015):** the owner made Gemini the
+   default without waiting for the selection run; the criteria below still decide which model is used.
 
 ## Explicit user approval before job text is sent to Google
 
@@ -94,4 +95,5 @@ When the extraction provider is `gemini`:
   - The stricter "any difference fails" rule failed 17 of 22 e2e tests.
 - `pnpm ai:eval --suite extraction --provider gemini` exists. It runs only the synthetic fixtures,
   and needs the key and the owner's approval for each run. Holdout 3 is not written yet.
-- Decision 3 is not done: no model is selected, and the default stays `ollama`.
+- Decision 3: the default is `gemini` since 2026-12-01 (ADR 0015). No model is selected yet; the owner
+  sets `GEMINI_MODEL`.

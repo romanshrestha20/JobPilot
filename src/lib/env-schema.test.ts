@@ -15,10 +15,6 @@ describe("AI environment rules", () => {
     );
   });
 
-  it("defaults to ollama, so a missing model is an error by default", () => {
-    expect(() => parseEnv(base)).toThrow(/LLM_MODEL/);
-  });
-
   it("accepts ollama with a model", () => {
     const env = parseEnv({ ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "qwen2.5:7b-instruct" });
     expect(env.LLM_MODEL).toBe("qwen2.5:7b-instruct");
@@ -92,6 +88,15 @@ describe("AI environment rules", () => {
     const env = parseEnv({ ...gemini, GEMINI_API_KEY: "k", GEMINI_MODEL: "m" });
     expect(env).toMatchObject({ LLM_PROVIDER: "gemini", GEMINI_MODEL: "m" });
     // LLM_MODEL stays the local Ollama model drafts use; gemini does not need it.
+    expect(env.LLM_MODEL).toBeUndefined();
+  });
+
+  it("defaults to gemini, the primary provider, and then needs its key and model (ADR 0015)", () => {
+    expect(() => parseEnv(base)).toThrow(/GEMINI_API_KEY/);
+    expect(() => parseEnv({ ...base, GEMINI_API_KEY: "k" })).toThrow(/GEMINI_MODEL/);
+    const env = parseEnv({ ...base, GEMINI_API_KEY: "k", GEMINI_MODEL: "m" });
+    expect(env.LLM_PROVIDER).toBe("gemini");
+    // No silent switch to Ollama: LLM_MODEL stays the local draft model only.
     expect(env.LLM_MODEL).toBeUndefined();
   });
 

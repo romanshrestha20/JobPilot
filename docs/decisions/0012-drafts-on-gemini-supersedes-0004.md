@@ -3,6 +3,8 @@
 - **Status:** Proposed 2026-11-29. **Blocked: Gemini drafting with real candidate data is not
   allowed** until the owner gives a separate privacy approval against the criteria below (gate G7,
   ADR 0009). Until then ADR 0004 stays in force and drafts use only a verified-local Ollama.
+  Reaffirmed 2026-12-01 by ADR 0015: Gemini is the primary provider, but Gemini drafting stays
+  disabled until a privacy review and the owner's explicit approval.
 - **Related:** ADR 0004, ADR 0005, ADR 0007, ADR 0011, `src/features/candidate-profile/reader.ts`,
   `src/features/job-drafts/domain/model-input.ts`, `application/generate-draft.ts`,
   `application/process-draft.ts`, `src/lib/ai/local-gateway.ts`,

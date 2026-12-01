@@ -25,7 +25,9 @@ There are two paths to a model:
 1. **Intended providers.** Gemini is the intended provider for **both** extraction and drafting.
    Ollama stays supported for both.
    - **Extraction** may switch to Gemini once ADR 0011's model-selection criteria are met and the
-     owner approves the default change (gate G8).
+     owner approves the default change (gate G8). **Revised 2026-12-01 (ADR 0015):** the owner made
+     Gemini the primary provider and the extraction default before the selection run; G8 is given
+     for extraction, the selection run (G6) is still open and needs a budget.
    - **Drafting** stays on Ollama, as the **temporary default**, until ADR 0012 passes its privacy
      approval (gate G7). Only then may the drafting default change to Gemini (gate G8).
 2. Add `gemini` to `ProviderName`. A Gemini provider implements the existing `LlmProvider` unchanged;

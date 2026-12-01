@@ -21,8 +21,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Stack and commands
 
 Next.js 16 App Router (Cache Components), React 19, strict TypeScript, Tailwind v4, PostgreSQL 17 +
-pgvector (extension only, no vector columns), Drizzle, Better Auth, Zod 4, pg-boss, Ollama, Gemini
-through the Vercel AI SDK (extraction only, ADR 0011), Vitest, Playwright, pnpm, Node >= 22.12.
+pgvector (extension only, no vector columns), Drizzle, Better Auth, Zod 4, pg-boss, Gemini through the
+Vercel AI SDK (the primary provider, extraction only; ADR 0011, 0015), Ollama (drafts, and extraction
+when chosen), Vitest, Playwright, pnpm, Node >= 22.12.
 
 | Task                                | Command                                                       |
 | ----------------------------------- | ------------------------------------------------------------- |

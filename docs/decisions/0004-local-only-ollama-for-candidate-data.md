@@ -1,6 +1,8 @@
 # ADR 0004: Candidate data goes only to a verified-local Ollama
 
 - **Status:** Accepted. Decision recorded 2026-10-18 in `docs/ai-architecture.md` (section 13, item 4).
+  Still in force for candidate data after ADR 0015 (2026-12-01) made Gemini the primary provider for
+  job extraction.
 - **Related:** `docs/security.md` ("Job drafts"), `src/lib/ai/local-endpoint.ts`, `local-fetch.ts`,
   `local-gateway.ts`, `src/features/job-drafts/domain/model-input.ts`.
 

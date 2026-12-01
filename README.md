@@ -1,11 +1,12 @@
 # JobPilot
 
-An AI-assisted job-search tool. Keep a candidate profile, save job postings, have a local model extract
-their requirements, see a deterministic match score with matched skills and gaps, generate CV text and
+An AI-assisted job-search tool. Keep a candidate profile, save job postings, have Gemini extract their
+requirements (after you confirm each request), see a deterministic match score with matched skills and gaps, generate CV text and
 cover-letter drafts for review, and track applications.
 
-It is a modular monolith in one Next.js package, built to run its AI on a local Ollama so candidate data
-stays on the machine. Nothing is applied for or sent on a user's behalf.
+It is a modular monolith in one Next.js package. Gemini is the primary AI provider and sees job
+descriptions only; CV and cover-letter drafts, which use profile data, run on a local Ollama so candidate
+data stays on the machine. Nothing is applied for or sent on a user's behalf.
 
 ## Status
 
@@ -14,8 +15,8 @@ Under active development. What works today, what is in progress and what is plan
 
 ## Getting started
 
-Prerequisites: Node.js >= 22.12 (see `.nvmrc`), pnpm (version in `packageManager`), Docker, and Ollama
-for anything that calls a model.
+Prerequisites: Node.js >= 22.12 (see `.nvmrc`), pnpm (version in `packageManager`), Docker, a Gemini API
+key for job analysis, and Ollama for drafts.
 
 ```bash
 pnpm install
@@ -26,10 +27,15 @@ pnpm dev                 # http://localhost:3001
 pnpm worker              # second terminal: runs queued analysis and draft jobs
 ```
 
-Local AI: install [Ollama](https://ollama.com), pull the model named by `LLM_MODEL` in `.env`
-(`.env.example` uses `qwen2.5:7b-instruct`, measured for extraction and drafts) and, if you set it, the one
-named by `LLM_DRAFT_MODEL`, and keep `OLLAMA_URL` on `localhost`. CV and cover-letter drafts refuse to
-run against any other endpoint. Pages that do not call a model work without Ollama.
+AI providers (ADR 0015):
+
+- **Job analysis: Gemini, the default.** Set `GEMINI_API_KEY` and `GEMINI_MODEL` in `.env`; the app does
+  not start without them while `LLM_PROVIDER=gemini`. Each analysis asks you to confirm before the job
+  description is sent to Google. To keep analysis local instead, set `LLM_PROVIDER=ollama`.
+- **Drafts: local Ollama only** (Gemini drafting is disabled until a privacy review). Install
+  [Ollama](https://ollama.com), pull the model named by `LLM_MODEL` (`.env.example` uses
+  `qwen2.5:7b-instruct`) and, if you set it, `LLM_DRAFT_MODEL`, and keep `OLLAMA_URL` on `localhost`.
+  Drafts refuse to run against any other endpoint. Pages that do not call a model work without either.
 
 ### Optional Google sign-in
 
