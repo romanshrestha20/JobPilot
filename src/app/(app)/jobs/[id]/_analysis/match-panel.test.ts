@@ -6,7 +6,10 @@ import { scoreMatch } from "@/features/job-analysis/domain/score-match";
 
 // The public indexes are server-only and need the environment; only pure constants are used.
 vi.mock("server-only", () => ({}));
-vi.mock("@/features/job-matching", () => ({ getMyMatch: vi.fn() }));
+vi.mock("@/features/job-matching", async () => ({
+  getMyMatch: vi.fn(),
+  ESTIMATE_NOTE: (await import("@/features/job-matching/domain/explain-match")).ESTIMATE_NOTE,
+}));
 vi.mock("@/features/job-analysis", async () => ({
   ...(await import("@/features/job-analysis/domain/match-v1")),
   SKILL_STATE_REASONS: (await import("@/features/job-analysis/domain/skill-state"))
@@ -14,6 +17,16 @@ vi.mock("@/features/job-analysis", async () => ({
 }));
 
 const { MatchBody } = await import("./match-panel");
+const { STALE_SUGGESTIONS_NOTE } = await import("./match-explanation");
+const { explainMatch, suggestImprovements } =
+  await import("@/features/job-matching/domain/explain-match");
+const { COMPONENT_LABELS, MIN_COVERAGE, NOT_ASSESSABLE_TEXT } =
+  await import("@/features/job-analysis/domain/match-v1");
+const TEXTS = {
+  componentLabels: COMPONENT_LABELS,
+  notAssessable: NOT_ASSESSABLE_TEXT,
+  minCoverage: MIN_COVERAGE,
+};
 
 const skill = (name: string, mapped = true) => ({
   key: name.toLowerCase(),
@@ -43,18 +56,27 @@ const profile = {
   workModes: [],
   location: null,
 };
-const html = (reqs: GroundedRequirements, stale = false, p = profile) =>
-  renderToStaticMarkup(
+const html = (reqs: GroundedRequirements, stale = false, p = profile) => {
+  const breakdown = scoreMatch(reqs, p);
+  return renderToStaticMarkup(
     createElement(MatchBody, {
       result: {
         ok: true,
         state: "ready",
         analysisId: "a",
         stale,
-        breakdown: scoreMatch(reqs, p),
+        breakdown,
+        explanation: explainMatch(breakdown, TEXTS),
+        suggestions: suggestImprovements({
+          requirements: reqs,
+          profile: p,
+          breakdown,
+          score: scoreMatch,
+        }),
       },
     }),
   );
+};
 
 describe("stale analysis", () => {
   it("marks the score itself, the label row and the banner, and says the score describes older text", () => {
@@ -138,6 +160,89 @@ describe("unmapped and skill states in the markup", () => {
     expect(markup).toContain("Scoring match-v1, skill list skills-v1");
     expect(markup).toMatch(/\d+% of the scoring weight could be assessed/);
     expect(markup.split("not a prediction").length - 1).toBe(1);
+  });
+});
+
+describe("explanation and suggestions", () => {
+  // TypeScript matched, PostgreSQL listed, Docker absent: score 58 over 65 assessable weight.
+  const markup = html(requirements());
+
+  it("shows the code-written explanation under its own heading", () => {
+    expect(markup).toContain(">Why this result</h3>");
+    // 50 of the 65 assessed weight: nominal weight and effective share are told apart.
+    expect(markup).toContain(
+      "Required skills contributed most (75% met; nominal weight 50%, 77% of the assessed weight).",
+    );
+  });
+
+  it("lists conditional suggestions with the job's quote and a labelled estimate", () => {
+    expect(markup).toContain(">What could raise this match</h3>");
+    expect(markup).toContain(
+      "PostgreSQL is in your profile but has no level, years or evidence yet.",
+    );
+    expect(markup).toContain("If you have Docker, add it to your profile");
+    expect(markup).toContain("Preferred by the job: “Need Docker.”");
+    expect(markup).toMatch(/Estimated score if applied: \d+ \(now 58\)/);
+    expect(markup).toContain("not your chances of being hired");
+    expect(markup).toContain("Only add what is true for you");
+    expect(markup).toContain('href="/profile"');
+  });
+
+  it("does not repeat the headline, label or state texts the page already shows", () => {
+    // These strings are asserted elsewhere as unique on the page.
+    expect(markup.split("out of 100").length - 1).toBe(1);
+    expect(markup.split("could be assessed").length - 1).toBe(1);
+    expect(markup).not.toMatch(/without level or evidence[\s\S]*without level or evidence/);
+  });
+
+  it("out of date: says the suggestions and estimates use the analysis shown", () => {
+    const stale = html(requirements(), true);
+    expect(stale).toContain(STALE_SUGGESTIONS_NOTE);
+    expect(STALE_SUGGESTIONS_NOTE).toMatch(/suggestions and estimates use the analysis shown/);
+    // Only once, inside the suggestions section.
+    expect(stale.split(STALE_SUGGESTIONS_NOTE).length - 1).toBe(1);
+    expect(stale.indexOf(STALE_SUGGESTIONS_NOTE)).toBeGreaterThan(
+      stale.indexOf("What could raise this match"),
+    );
+  });
+
+  it("current analysis: no out-of-date note on the suggestions", () => {
+    expect(markup).not.toContain(STALE_SUGGESTIONS_NOTE);
+  });
+
+  it("an empty profile gets no suggestion list (the add-skills prompt covers it)", () => {
+    const empty = html(requirements(), false, { ...profile, skills: [] });
+    expect(empty).not.toContain("What could raise this match");
+    expect(empty).not.toContain("Estimated score");
+  });
+
+  it("no score: suggestions without estimates, and the explanation says why", () => {
+    const unscored = html(
+      requirements({
+        requiredSkills: [],
+        preferredSkills: [skill("Docker")],
+        minYearsExperience: 2,
+      }),
+      false,
+      {
+        ...profile,
+        skills: [{ name: "Git", level: null, yearsOfExperience: null, evidence: null }],
+      },
+    );
+    expect(unscored).toContain("There is no score:");
+    expect(unscored).toContain("If you have Docker");
+    expect(unscored).not.toContain("Estimated score");
+  });
+
+  it("job text in a quote is escaped, never markup", () => {
+    const hostile = html(
+      requirements({
+        requiredSkills: [],
+        preferredSkills: [{ ...skill("Docker"), quote: "<img src=x onerror=alert(1)>" }],
+      }),
+    );
+    expect(hostile).not.toContain("<img");
+    expect(hostile).toContain("&lt;img");
   });
 });
 

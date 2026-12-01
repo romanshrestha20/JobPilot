@@ -2,6 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import type { GroundedRequirements } from "@/features/job-analysis";
 import { scoreMatch } from "@/features/job-analysis/domain/score-match";
 import { type AnalysisSource, type ProfileSource, createMatchService } from "./match-service";
+import {
+  COMPONENT_LABELS,
+  MIN_COVERAGE,
+  NOT_ASSESSABLE_TEXT,
+} from "@/features/job-analysis/domain/match-v1";
+import { explainMatch, suggestImprovements } from "../domain/explain-match";
+
+const TEXTS = {
+  componentLabels: COMPONENT_LABELS,
+  notAssessable: NOT_ASSESSABLE_TEXT,
+  minCoverage: MIN_COVERAGE,
+};
 
 const ALICE = { id: "user-alice" };
 const JOB = "11111111-1111-4111-8111-111111111111";
@@ -51,12 +63,18 @@ function setup(opts: {
   );
   const listMySkills = vi.fn(async () => opts.skills ?? SKILLS);
   const score = vi.fn(scoreMatch);
+  const explain = vi.fn((breakdown: ReturnType<typeof scoreMatch>) =>
+    explainMatch(breakdown, TEXTS),
+  );
+  const suggest = vi.fn(suggestImprovements);
   const service = createMatchService({
     analyses: { getMyAnalysisView },
     profiles: { getMyProfile, listMySkills },
     score,
+    explain,
+    suggest,
   });
-  return { service, getMyAnalysisView, getMyProfile, listMySkills, score };
+  return { service, getMyAnalysisView, getMyProfile, listMySkills, score, explain, suggest };
 }
 
 describe("getMyMatch ownership and availability", () => {

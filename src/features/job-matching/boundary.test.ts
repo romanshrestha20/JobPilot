@@ -17,6 +17,7 @@ const matching = sourceFiles("src/features/job-matching");
 const matchPath = [
   ...matching,
   "src/app/(app)/jobs/[id]/_analysis/match-panel.tsx",
+  "src/app/(app)/jobs/[id]/_analysis/match-explanation.tsx",
   "src/app/(app)/jobs/[id]/_analysis/match-presentation.ts",
 ];
 
@@ -35,9 +36,13 @@ describe("match path boundaries (candidate data stays local)", () => {
     }
   });
 
-  it("the match service file is pure: types only, no runtime imports", () => {
-    const source = read("src/features/job-matching/application/match-service.ts");
-    expect(source).not.toMatch(/^import (?!type)/m);
+  it("the match service and explanation files are pure: types only, no runtime imports", () => {
+    for (const file of [
+      "src/features/job-matching/application/match-service.ts",
+      "src/features/job-matching/domain/explain-match.ts",
+    ]) {
+      expect(read(file), file).not.toMatch(/^import (?!type)/m);
+    }
   });
 
   it("the composition root refuses to enqueue", () => {

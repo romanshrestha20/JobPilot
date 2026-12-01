@@ -7,6 +7,11 @@ import { createSkillService } from "@/features/candidate-profile/skills/service"
 import { createAnalysisService } from "@/features/job-analysis/application/analysis-service";
 import { extractRequirements } from "@/features/job-analysis/application/extract";
 import { createAnalysisProcessor } from "@/features/job-analysis/application/process-analysis";
+import {
+  COMPONENT_LABELS,
+  MIN_COVERAGE,
+  NOT_ASSESSABLE_TEXT,
+} from "@/features/job-analysis/domain/match-v1";
 import { scoreMatch } from "@/features/job-analysis/domain/score-match";
 import { createAnalysisRepository } from "@/features/job-analysis/repository";
 import { jobAnalysis } from "@/features/job-analysis/schema";
@@ -17,6 +22,7 @@ import { createOllamaProvider } from "@/lib/ai/ollama-provider";
 import { user } from "@/lib/schema";
 import { type TestDatabase, connectTestDatabase, createTestUser } from "@/test/integration-db";
 import { createMatchService } from "./application/match-service";
+import { explainMatch, suggestImprovements } from "./domain/explain-match";
 
 // Real repositories, real job reader, real extraction use case and Ollama provider; only the
 // network `fetch` is a fake that records the exact request. Guarded `*_test` database only.
@@ -136,6 +142,13 @@ function matchService() {
     }),
     profiles: { getMyProfile: profile.getMyProfile, listMySkills: skills.listMySkills },
     score: scoreMatch,
+    explain: (breakdown) =>
+      explainMatch(breakdown, {
+        componentLabels: COMPONENT_LABELS,
+        notAssessable: NOT_ASSESSABLE_TEXT,
+        minCoverage: MIN_COVERAGE,
+      }),
+    suggest: suggestImprovements,
   });
 }
 
@@ -274,6 +287,35 @@ describe("the match uses only the signed-in user's own data", () => {
     if (!result.ok || result.state !== "ready") throw new Error("expected ready");
     expect(result.breakdown).toMatchObject({ status: "insufficient_information", score: null });
     expect(result.breakdown.missingProfileData).toContain("skills");
+  });
+
+  it("an estimate is the score the user really gets after adding the skill; reading changes nothing", async () => {
+    const alice = await newUser("estimate-alice");
+    const aliceJob = await analysedJob(alice.id);
+    await giveRichProfile(alice.id);
+    const { skills } = profiles();
+    const service = matchService();
+
+    const storedBefore = await skills.listMySkills(alice);
+    const before = await service.getMyMatch(alice, aliceJob);
+    if (!before.ok || before.state !== "ready") throw new Error("expected a ready match");
+    expect(before.explanation.sentences.length).toBeGreaterThan(0);
+    const postgres = before.suggestions.items.find((s) => s.key === "postgresql");
+    expect(postgres).toMatchObject({ kind: "add_skill", list: "required" });
+    expect(postgres?.estimate?.current).toBe(before.breakdown.score);
+    // Asking for suggestions re-scored copies only: the stored skills are exactly as they were.
+    expect(await skills.listMySkills(alice)).toEqual(storedBefore);
+
+    const added = await skills.addMySkill(alice, {
+      name: "PostgreSQL",
+      level: "intermediate",
+      yearsOfExperience: 2,
+      evidence: null,
+    });
+    expect(added.ok).toBe(true);
+    const after = await service.getMyMatch(alice, aliceJob);
+    if (!after.ok || after.state !== "ready") throw new Error("expected a ready match");
+    expect(after.breakdown.score).toBe(postgres?.estimate?.estimated);
   });
 
   it("is computed on read: it stores nothing and enqueues nothing", async () => {

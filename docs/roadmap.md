@@ -75,8 +75,10 @@ experience and responsibilities as the posting's own sentences, keyword counts c
 
 ### 4. Matching (exists)
 
-Deterministic `match-v1` with breakdown, matched, partial and missing skills. Wanted: an explanation of
-the match grounded in the breakdown, and improvement suggestions built from missing skills.
+Deterministic `match-v1` with breakdown, matched, partial and missing skills. It also has a code-written
+explanation built from the breakdown, and improvement suggestions built from missing and undescribed
+skills. Each suggestion has an estimated score if applied, computed by re-scoring a copy of the profile
+(2026-11-25, `docs/ai-architecture.md` section 7.9).
 
 ### 5. Application assistant (foundation exists)
 

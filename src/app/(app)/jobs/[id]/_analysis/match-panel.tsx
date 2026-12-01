@@ -3,6 +3,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { linkClass } from "@/components/ui/link";
 import { getMyMatch } from "@/features/job-matching";
+import { ExplanationSection, SuggestionsSection } from "./match-explanation";
 import { type MatchView, type SkillGroup, presentMatch } from "./match-presentation";
 
 const CHIP_TONES: Record<SkillGroup["state"], NonNullable<BadgeProps["tone"]>> = {
@@ -147,6 +148,8 @@ export function MatchBody({
         </p>
       </div>
 
+      <ExplanationSection explanation={result.explanation} />
+
       {view.status === "no_requirements" ? (
         <p className="text-body text-muted-foreground">
           The analysis found no skills, experience, languages, work mode or locations to compare.
@@ -184,6 +187,8 @@ export function MatchBody({
           The job {view.jobNotStated.map(withoutSubject).join("; ")}.
         </p>
       ) : null}
+
+      <SuggestionsSection suggestions={result.suggestions} stale={result.stale} />
 
       {view.status !== "no_requirements" ? (
         <>

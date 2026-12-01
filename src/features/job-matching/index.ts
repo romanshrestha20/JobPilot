@@ -1,6 +1,9 @@
 import "server-only";
 import { getMyProfile, listMySkills } from "@/features/candidate-profile";
 import {
+  COMPONENT_LABELS,
+  MIN_COVERAGE,
+  NOT_ASSESSABLE_TEXT,
   createAnalysisRepository,
   createAnalysisService,
   scoreMatch,
@@ -8,6 +11,7 @@ import {
 import { createJobTextReader } from "@/features/job-intake/reader";
 import { db } from "@/lib/db";
 import { createMatchService } from "./application/match-service";
+import { explainMatch, suggestImprovements } from "./domain/explain-match";
 
 // Composition root. The analysis service is bound to a queue that refuses to send, so the match
 // path cannot enqueue work even by mistake; it only reads.
@@ -25,7 +29,22 @@ const service = createMatchService({
   analyses,
   profiles: { getMyProfile, listMySkills },
   score: scoreMatch,
+  explain: (breakdown) =>
+    explainMatch(breakdown, {
+      componentLabels: COMPONENT_LABELS,
+      notAssessable: NOT_ASSESSABLE_TEXT,
+      minCoverage: MIN_COVERAGE,
+    }),
+  suggest: suggestImprovements,
 });
 
 export const getMyMatch = service.getMyMatch;
 export type { MatchResult } from "./application/match-service";
+export { ESTIMATE_NOTE, MAX_SUGGESTIONS } from "./domain/explain-match";
+export type {
+  ExplanationSentence,
+  ExplanationTexts,
+  MatchExplanation,
+  MatchSuggestion,
+  MatchSuggestions,
+} from "./domain/explain-match";

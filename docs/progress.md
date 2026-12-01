@@ -1,7 +1,7 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-11-19** (HEAD `80644b5` plus the
-uncommitted step 3 fix). Update
+Derived from the code, migrations and test runs, last reconciled **2026-12-01** (branch
+`feat/match-explanation` from `9f44a09`, with the step 4 work). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
@@ -16,7 +16,7 @@ actually run. If this file and the code disagree, the code is right. Architectur
 | Application tracking | Applied and follow-up dates, notes (max 100 per job), status history written in the status transaction                                                                                                                                         | `src/features/job-intake/tracking`, `0011`                                   |
 | AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                                 |
 | Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`                    |
-| Match                | `match-v1` score computed on read, breakdown and skill states in the job page; never stored, never reaches a model                                                                                                                             | `src/features/job-matching`, `src/features/job-analysis`                     |
+| Match                | `match-v1` score computed on read, breakdown and skill states, code-written explanation and suggestions with estimates in the job page; never stored, never reaches a model                                                                    | `src/features/job-matching`, `src/features/job-analysis`                     |
 | Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                        | `src/features/job-drafts`, `0012`, `0013`                                    |
 | Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                         | `scripts/`, `src/lib/eval`, `src/features/*/eval`                            |
 | UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                             | `src/components`, `docs/DESIGN.md`                                           |
@@ -113,6 +113,57 @@ Committed on `feat/drafting-auth-deploy` (draft PR #2, CI green), not merged to 
 - This documentation restructure.
 - Drafting reliability ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)): generation settings in the gateway (`temperature`, `num_predict`), prompts `v5`, per-sentence grounding with stricter embellishment rules, one correction call per attempt (`generate-draft.ts`, `correction.ts`), the own-summary fallback, the `unsupported_content` failure code (migration `0013`, generated, not applied), case-sensitive scanning for skill names that are ordinary words (`matchCase`), the 100-case draft holdout, `--split`, `--max-attempts` and `--rejudge`.
 
+**P0 step 4, Matching: implemented on `feat/match-explanation`, uncommitted, waiting for the
+owner's review (2026-11-25).** The job page now has "Why this result", up to four sentences that code
+writes from the `match-v1` breakdown, each listing what it rests on. It also has "What could raise this
+match":
+
+- one conditional suggestion per absent or listed job skill, quoting the job's sentence;
+- an estimated score if applied, from running `scoreMatch` on a copy of the profile;
+- biggest gain first, at most 8.
+
+The work is in `job-matching/domain/explain-match.ts` (types only, with the texts injected),
+`getMyMatch`'s `ready` result and `_analysis/match-explanation.tsx`. `match-v1`, `job-analysis`, the
+schema and the dependencies are unchanged; there is no migration. Details in `docs/ai-architecture.md`
+section 7.9. Runs on this tree:
+
+- `pnpm lint` and `pnpm typecheck`: clean.
+- `pnpm test`: 99 files, 1494 tests passed.
+- `pnpm test:integration`: 17 files, 254 tests passed, including the new estimate-equals-real-score test.
+- `pnpm test:e2e e2e/match.spec.ts e2e/analysis.spec.ts`: 11 of 11 passed.
+
+Review fixes (2026-11-29, still uncommitted, waiting for approval):
+
+- The explanation gives the nominal weight and the effective share of the assessed weight when parts
+  were left out ("75% met; nominal weight 50%, 77% of the assessed weight"). At full coverage it
+  still says "weight 50%".
+- When one part is both the top contributor and the largest shortfall, one sentence says so.
+- When the analysis is out of date, the suggestions section says the suggestions and estimates use
+  the analysis shown.
+- Suggestions still cover skills only; experience, language and work-mode suggestions stay out of
+  step 4.
+
+Runs on this tree (2026-11-29):
+
+- `pnpm lint` and `pnpm typecheck`: clean.
+- `pnpm test`: 99 files, 1499 passed.
+- `pnpm test:integration`: 17 files, 254 passed.
+- `pnpm test:e2e -- e2e/match.spec.ts e2e/analysis.spec.ts`: the `--` is passed on to Playwright,
+  which then ignored the file filter and ran the full suite: 131 of 138 passed. All 7 failures are
+  timeouts in `analysis.spec.ts` (4) and `drafts.spec.ts` (3), with load averages up to 52 (see
+  Known issues).
+- `pnpm test:e2e e2e/match.spec.ts e2e/analysis.spec.ts --workers=1`: 11 of 11 passed.
+
+Re-run on 2026-12-01 with step 4 alone (split from the uncommitted Gemini work):
+
+- `pnpm lint`, `pnpm typecheck` and Prettier on the changed files: clean.
+- `pnpm test`: 99 files, 1499 passed.
+- `pnpm test:integration`: 17 files, 254 passed.
+- `pnpm test:e2e e2e/match.spec.ts e2e/analysis.spec.ts e2e/drafts.spec.ts --workers=1`: 22 of 22
+  passed.
+
+Not run: the full e2e suite on an idle machine, and a mobile viewport.
+
 **P0 step 3, Job analysis: done, waiting for the owner's review.** Schema v2 and prompt v2 were
 committed in `80644b5`. The holdout regression it showed on `llama3.2` (a negated skill returned, a
 fake-boundary injection followed) is fixed in code, uncommitted: negation and fake-boundary rules in
@@ -165,8 +216,7 @@ branch merged and nothing deployed without approval.
 2. **Job management:** done (`77e5c0c`).
 3. **Job analysis:** done pending review (see "In progress"); `LLM_MODEL=qwen2.5:7b-instruct` in `.env`
    is the owner's change to make.
-4. **Matching:** an explanation built from the `match-v1` breakdown and improvement suggestions built
-   from missing skills, both computed in code.
+4. **Matching:** implemented, waiting for review (see "In progress").
 5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written
    paragraph reads like a form on holdout 6) and the open grounding issues in Known issues.
 6. **Tracking:** interview and outcome records; whether to change the status list (a migration and a

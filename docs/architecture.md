@@ -32,7 +32,7 @@ scripts/            ai-eval.ts, ai-eval-drafts.ts, migrate.ts
 | `candidate-profile` | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project`, `candidate_experience_skill`, `candidate_project_skill` |
 | `job-intake`        | flat, plus `tracking/` (notes, dates, history)                                                                                                                                               | `job_posting`, `application_note`, `application_event`                                                                                                              |
 | `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                                                                                      |
-| `job-matching`      | `application/` (pure) and a composition root                                                                                                                                                 | none: the score is computed on read                                                                                                                                 |
+| `job-matching`      | `application/` and `domain/` (pure) and a composition root                                                                                                                                   | none: the score is computed on read                                                                                                                                 |
 | `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                                                                         |
 
 Each module's `index.ts` is its public surface and its composition root (it imports `server-only` and
@@ -76,7 +76,9 @@ validation, grounding in code) -> `job_analysis` row `completed` or `failed` wit
 polls. Retry and stale recovery: `docs/ai-architecture.md` section 10.
 
 **Match.** The job page calls `job-matching` `getMyMatch`: confirms ownership and a completed analysis,
-reads the profile and skills in-process, and runs `scoreMatch` (`match-v1`). Nothing is stored or sent.
+reads the profile and skills in-process, and runs `scoreMatch` (`match-v1`). The code-written explanation
+and the suggestions (`domain/explain-match.ts`) are computed from that result, and each suggestion's
+estimate comes from re-running `scoreMatch` on a copy of the profile. Nothing is stored or sent.
 
 **Drafts.** Action -> `job-drafts` service (owner check, completed analysis, usable profile, local endpoint
 check, one active run per job and kind, daily limit) -> queue `job-drafts.generate` with

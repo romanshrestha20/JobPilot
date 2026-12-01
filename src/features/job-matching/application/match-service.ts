@@ -1,4 +1,5 @@
 import type { GroundedRequirements, MatchBreakdown, MatchProfile } from "@/features/job-analysis";
+import type { MatchExplanation, MatchSuggestions, SuggestInput } from "../domain/explain-match";
 
 /**
  * Read-only view of the user's analyses, owner-scoped by the implementation. Returns null for a
@@ -43,6 +44,10 @@ export type MatchResult =
       /** The description changed after this analysis was made; the score is of the older text. */
       stale: boolean;
       breakdown: MatchBreakdown;
+      /** Why the result is what it is, written by code from `breakdown` alone. */
+      explanation: MatchExplanation;
+      /** Missing or undescribed skills, each with an estimate from re-scoring a copied profile. */
+      suggestions: MatchSuggestions;
     };
 
 export type MatchServiceDeps = {
@@ -50,6 +55,9 @@ export type MatchServiceDeps = {
   profiles: ProfileSource;
   /** The `match-v1` scorer (`scoreMatch`); passed in so this file imports no runtime code. */
   score: (requirements: GroundedRequirements, profile: MatchProfile) => MatchBreakdown;
+  /** `explainMatch` and `suggestImprovements` (`domain/explain-match.ts`), passed in likewise. */
+  explain: (breakdown: MatchBreakdown) => MatchExplanation;
+  suggest: (input: SuggestInput) => MatchSuggestions;
 };
 
 /**
@@ -59,7 +67,7 @@ export type MatchServiceDeps = {
  * to the AI gateway or the queue: the profile it reads is compared locally by `score`.
  */
 export function createMatchService(deps: MatchServiceDeps) {
-  const { analyses, profiles, score } = deps;
+  const { analyses, profiles, score, explain, suggest } = deps;
 
   return {
     async getMyMatch(user: { id: string }, jobId: unknown): Promise<MatchResult> {
@@ -90,12 +98,21 @@ export function createMatchService(deps: MatchServiceDeps) {
         location: profile?.location ?? null,
       };
 
+      const breakdown = score(current.requirements, matchProfile);
       return {
         ok: true,
         state: "ready",
         analysisId: current.id,
         stale: view.stale,
-        breakdown: score(current.requirements, matchProfile),
+        breakdown,
+        explanation: explain(breakdown),
+        // The estimates re-run the same scorer on copies; `matchProfile` itself is never changed.
+        suggestions: suggest({
+          requirements: current.requirements,
+          profile: matchProfile,
+          breakdown,
+          score,
+        }),
       };
     },
   };

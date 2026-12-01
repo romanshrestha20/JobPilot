@@ -239,9 +239,47 @@ overlap". If the job states no minimum and no required language, assessable weig
 and the skill dictionary version. Changing any needs a new version string and updated tests. Because the
 score is computed on read, a bump changes what users see for existing analyses; that is intended.
 
-**7.9 Explanation.** An AI-written explanation of the match is **not built**. If added, it must be grounded in the breakdown,
-cannot change the score, must be labelled AI-generated, and needs its own privacy review (it would send
-profile data to a model).
+**7.9 Explanation and suggestions (code-written; `job-matching/domain/explain-match.ts`).** Both are
+pure functions with type-only imports. The composition root passes in the `match-v1` texts they reuse
+(`COMPONENT_LABELS`, `NOT_ASSESSABLE_TEXT`, `MIN_COVERAGE`), so the wording cannot drift from the
+scorer's. Neither one changes the score. Nothing is stored, and nothing reaches a model.
+
+- `explainMatch(breakdown, texts)` writes at most four sentences from the breakdown alone:
+  - When scored: the part that contributed most (largest `weight × score`) and the largest shortfall
+    (largest `weight × (1 − score)`), each with its percent met and weight. Ties go to the first part in
+    component order. When one part is both, one sentence says so (with the `match-v1` weights only
+    required skills can be).
+  - The weight shown is the nominal `match-v1` weight. When parts were left out of the score, it is
+    labelled "nominal" and followed by the part's effective share: its weight over the total assessed
+    weight, rounded ("nominal weight 50%, 77% of the assessed weight"). At full coverage the two are
+    equal and only the weight is given.
+  - When information is insufficient: that there is no score, with the real coverage and threshold.
+  - Then the required and preferred skill counts by state (none when the profile has no skills), and the
+    parts left out of the score with the scorer's own reason.
+  - Every sentence lists its `basis` (`component:<id>`, `skill:<list>:<key>`, `coverage`). Every number
+    in it is a number the breakdown contains or the effective share derived from its weights (tested).
+  - No requirements gives no sentences, because the page states that case itself.
+- `suggestImprovements({ requirements, profile, breakdown, score })` makes one suggestion per job skill
+  in the `absent` or `listed` state. Unmapped skills and an empty profile get none; the empty profile
+  gets the existing "Add skills to your profile" prompt instead.
+  - The wording is conditional ("If you have X, add it ...", "If you can back it up, add them ...") and
+    quotes the job sentence the skill came from.
+  - The **estimated score if applied** runs the injected `match-v1` scorer on a _copy_ of the profile
+    with that one skill added with placeholder detail. Only the presence of that detail counts.
+  - An estimate is shown only when the current and the re-scored results are both scored and the skill
+    really became `matched`.
+  - Order: biggest estimated gain first, then required before preferred, then key. At most 8 are shown,
+    with a count of the rest.
+  - When the analysis is out of date, the section says the suggestions and estimates use the analysis
+    shown, made from the older description (`STALE_SUGGESTIONS_NOTE`).
+  - The page labels every estimate as an estimate of overlap with the stated requirements, "not your
+    chances of being hired". It also asks the user to add only what is true. The integration test checks
+    that an estimate equals the real score after the skill is actually added, and that reading changes
+    no stored skill.
+
+An **AI-written** explanation is still **not built**. If one is added, it must be grounded in the
+breakdown, cannot change the score, must be labelled AI-generated, and needs its own privacy review,
+because it would send profile data to a model.
 
 ## 8. Persistence (`job_analysis`, migrations `0008`, `0009`)
 
@@ -329,7 +367,8 @@ insufficient information (what to add); completed with no requirements; out of d
 
 `getMyMatch(user, jobId)` in `job-matching` reads the owner-scoped analysis, then (only if a completed
 analysis exists) the user's profile and skills, and calls `scoreMatch`; results are `not_found`,
-`no_completed_analysis` or `ready`. The newest completed analysis is scored even when out of date. Colour
+`no_completed_analysis` or `ready` (with `breakdown`, `explanation` and `suggestions`, section 7.9; the
+page shows them as "Why this result" and "What could raise this match"). The newest completed analysis is scored even when out of date. Colour
 never carries meaning alone, and all job or model text is rendered as plain text.
 
 ## 12. Testing strategy

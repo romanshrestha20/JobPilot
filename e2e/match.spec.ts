@@ -95,6 +95,30 @@ test.describe("match with your profile", () => {
     await expect(match.getByText("Not in your profile", { exact: true })).toHaveCount(1);
     await expect(match.getByText("Docker", { exact: true })).toBeVisible();
     await expect(match.locator("[title]")).toHaveCount(0);
+
+    // Why this result: code-written from the breakdown (required (1 + 0.5) / 2 = 75%; 50 of the
+    // 65 assessed weight, so the nominal weight and the effective share are both given).
+    const why = match.getByRole("region", { name: "Why this result" });
+    await expect(
+      why.getByText(
+        "Required skills contributed most (75% met; nominal weight 50%, 77% of the assessed weight).",
+      ),
+    ).toBeVisible();
+
+    // What could raise it: conditional wording, the job's own sentence, a labelled estimate.
+    // Describing PostgreSQL: required 1.0 -> (50 + 0) / 65 = 77; adding Docker: (37.5 + 15) / 65 = 81.
+    const raise = match.getByRole("region", { name: "What could raise this match" });
+    const items = raise.getByRole("listitem");
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText("If you have Docker, add it to your profile");
+    await expect(items.nth(0)).toContainText("Estimated score if applied: 81 (now 58)");
+    await expect(items.nth(1)).toContainText("PostgreSQL is in your profile but has no level");
+    await expect(items.nth(1)).toContainText("Estimated score if applied: 77 (now 58)");
+    await expect(raise.getByText(/not your chances of being hired/)).toBeVisible();
+    await expect(raise.getByRole("link", { name: "Update your profile" })).toHaveAttribute(
+      "href",
+      "/profile",
+    );
   });
 
   test("without skills: not enough information, no number, and a link to the profile", async ({
@@ -114,6 +138,9 @@ test.describe("match with your profile", () => {
       "/profile",
     );
     await expect(match.getByText(/not a prediction/)).toBeVisible();
+    // No per-skill suggestions or estimates without profile skills.
+    await expect(match.getByRole("region", { name: "What could raise this match" })).toHaveCount(0);
+    await expect(match.getByText(/Estimated score/)).toHaveCount(0);
   });
 
   test("before any analysis it invites the user to analyse, and shows no score", async ({
