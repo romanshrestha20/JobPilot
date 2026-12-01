@@ -103,14 +103,17 @@ pushing, deploying or paid API calls. The uncommitted work was saved first on
 `backup/match-explanation-wip-2026-12-01` (`b9a4cfa`). The local port change (`package.json`,
 `.env.example`, see Known issues) and `.vscode/` stay uncommitted on purpose.
 
-| Milestone                          | Status                            | Tests run                                                     | Result                                     | Commit               | Remaining                                                    |
-| ---------------------------------- | --------------------------------- | ------------------------------------------------------------- | ------------------------------------------ | -------------------- | ------------------------------------------------------------ |
-| 1. Separate mixed work             | done                              | n/a                                                           | step 4 and Gemini split into two commits   | `50b0ed5`, `7463fd5` | none                                                         |
-| 2. Match explanation (P0 step 4)   | done, on `feat/match-explanation` | lint, typecheck, unit, integration, e2e match/analysis/drafts | 1499 unit, 254 integration, 22/22 e2e      | `50b0ed5`            | owner's review                                               |
-| 3. Gemini extraction               | done, on `feat/gemini-extraction` | same, plus `ai:eval` extraction holdout 2 on the local Ollama | 1535 unit, 256 integration, 22/22 e2e; 6/6 | `7463fd5`            | blocked: real Gemini calls and model selection (key, budget) |
-| 4. Job intake and extraction       | already done (steps 2 and 3)      | `ai:eval` holdout 2 (qwen2.5:7b-instruct)                     | 6 of 6 criteria met                        | none needed          | `.env` still names `llama3.2` (owner's file)                 |
-| 5. Matching and analysis workflows | done with milestone 2             | see milestone 2                                               | pass                                       | `50b0ed5`            | none                                                         |
-| 7. Tracking: interview records     | done, on `feat/mvp-completion`    | lint, typecheck, unit, integration, `e2e/tracking.spec.ts`    | 1556 unit, 263 integration, 13/13 e2e      | see git log          | none                                                         |
+| Milestone                          | Status                            | Tests run                                                                  | Result                                     | Commit               | Remaining                                                    |
+| ---------------------------------- | --------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------ | -------------------- | ------------------------------------------------------------ |
+| 1. Separate mixed work             | done                              | n/a                                                                        | step 4 and Gemini split into two commits   | `50b0ed5`, `7463fd5` | none                                                         |
+| 2. Match explanation (P0 step 4)   | done, on `feat/match-explanation` | lint, typecheck, unit, integration, e2e match/analysis/drafts              | 1499 unit, 254 integration, 22/22 e2e      | `50b0ed5`            | owner's review                                               |
+| 3. Gemini extraction               | done, on `feat/gemini-extraction` | same, plus `ai:eval` extraction holdout 2 on the local Ollama              | 1535 unit, 256 integration, 22/22 e2e; 6/6 | `7463fd5`            | blocked: real Gemini calls and model selection (key, budget) |
+| 4. Job intake and extraction       | already done (steps 2 and 3)      | `ai:eval` holdout 2 (qwen2.5:7b-instruct)                                  | 6 of 6 criteria met                        | none needed          | `.env` still names `llama3.2` (owner's file)                 |
+| 5. Matching and analysis workflows | done with milestone 2             | see milestone 2                                                            | pass                                       | `50b0ed5`            | none                                                         |
+| 7. Tracking: interview records     | done, on `feat/mvp-completion`    | lint, typecheck, unit, integration, `e2e/tracking.spec.ts`                 | 1556 unit, 263 integration, 13/13 e2e      | `172a518`            | none                                                         |
+| 8. Security audit                  | done                              | session checks, raw SQL and HTML, logging, `pnpm audit --prod`             | zod raised to 4.6.7 (high advisory fixed)  | see git log          | esbuild advisory (moderate) via `drizzle-kit`, accepted      |
+| 9./10. QA and full verification    | done                              | lint, `format:check`, typecheck, unit, integration, `pnpm build`, full e2e | 1556 unit, 263 integration, 142/142 e2e    | see git log          | no real-browser mobile device or screen-reader pass          |
+| 6. Drafts for thin profiles        | not done: model-quality work      | none this run                                                              | skills-only CVs fail with a clear message  | none                 | needs evaluation runs and the human audit                    |
 
 Blocked (needs the owner):
 
@@ -120,6 +123,16 @@ Blocked (needs the owner):
 - `.env`: `LLM_MODEL=llama3.2` should become `qwen2.5:7b-instruct` (measured); agents do not edit `.env`.
 - Deployment (step 8): a real reverse proxy with HTTPS, the production database and the owner's hands.
 - The 40-draft human audit (step 1).
+
+**QA and security (2026-12-01).** `pnpm format:check` passes and CI now runs it: the generated
+`drizzle/meta/` and the local `.vscode/` are in `.prettierignore`, and `AGENTS.md`, `pnpm-workspace.yaml`
+and `tsconfig.json` were reformatted. Audit: every Server Action (27 in 9 files) calls `requireUser()`
+first; the only route handlers are Better Auth's and the detail-free health check; no
+`dangerouslySetInnerHTML` except the constant theme script; no `sql.raw` outside schema constants; the
+new code logs nothing. A 375px check for the match explanation and suggestions was added. Runs after the
+zod upgrade: lint, `format:check`, typecheck clean; `pnpm test` 101 files, 1556 passed;
+`pnpm test:integration` 17 files, 263 passed; `pnpm build` passed; `pnpm test:e2e --workers=2` 142 of
+142 passed (on an idle machine; the load-sensitive and flaky tests in Known issues did not fail).
 
 **P0 step 6, Tracking: interview records, committed on `feat/mvp-completion` (2026-12-01).** The owner's
 decision (2026-11-19) was to keep the six statuses and add records alongside them. Each job has interview
@@ -274,7 +287,7 @@ being worked on: qwen's preferred recall 0.57, languages recall 0.75, and the sa
 - **Flaky e2e:** `e2e/jobs.spec.ts:660` "application status works by keyboard alone" failed once in a full run and passed 3 of 3 alone. Cause not found.
 - **Load-sensitive unit tests:** `src/worker/preflight.test.ts` (and once `src/test/repository-guard.test.ts`) time out at 5 s when the machine is busy.
 - **Next.js:** pinned to 16.4.6 since `5af07cb`. 16.4.3 was flagged by a security advisory and `next build` stopped on it (the first retry went on; a fresh `.next-e2e` build stopped again). The full e2e suite passed on 16.4.6.
-- **`pnpm format:check` fails** (2026-11-09) on `AGENTS.md`, `pnpm-workspace.yaml`, `tsconfig.json` and the generated `drizzle/meta/_journal.json` and `*_snapshot.json`. CI does not run it. Decide whether to ignore the generated files and reformat the rest.
+- **Dependency advisory (2026-12-01):** `pnpm audit --prod` reports one moderate advisory, esbuild 0.18.20 (GHSA-67mh-4wv8-2f99: any website can read responses from esbuild's development server). It comes only through `drizzle-kit`'s loader; JobPilot never runs esbuild's server. Accepted until `drizzle-kit` moves on. The high zod advisory (GHSA-mrhx-c7xc-m3w5) is fixed: zod 4.6.7, deduplicated.
 - **Drafts on holdout (qwen2.5:7b-instruct):** cover letters 100 of 100, CVs 91 of 100 (target 0.95; all 9 failures are the skills-only candidate, which has nothing a summary can be built from), schema 312 of 312 calls, 0 privacy violations, 0 escapes after the metric fix. Missed: p95 latency 67 s (target 60 s), and 23 of 100 letters have one paragraph (thin profiles). The human audit of 40 drafts is not scored; reading entries found non-neutral wording that grounding keeps ("honed my skills", "eager to contribute"). Details in `docs/ai-eval.md`.
 - **Model in `.env`:** `.env.example` now uses `qwen2.5:7b-instruct` for extraction and drafts (both
   measured on it). The local `.env` still sets `LLM_MODEL=llama3.2`, so until it is changed local
@@ -300,8 +313,8 @@ branch merged and nothing deployed without approval.
 5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written
    paragraph reads like a form on holdout 6) and the open grounding issues in Known issues.
 6. **Tracking:** interview records done (see "In progress"); the six statuses are kept.
-7. **Quality assurance:** accessibility, security, integration and e2e on desktop and mobile; the flaky
-   e2e and `format:check` issues above.
+7. **Quality assurance:** done for this run (see "In progress"): `format:check` in CI, dependency audit,
+   full e2e 142 of 142. Open: a real mobile device and a screen-reader pass.
 8. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the
    `ollama` sidecar and a job through the containerised worker; worker recovery after a database
    outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter

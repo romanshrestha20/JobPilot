@@ -40,7 +40,7 @@ through the Vercel AI SDK (extraction only, ADR 0011), Vitest, Playwright, pnpm,
 - Never commit, push, deploy, edit `.env`, or apply migrations without explicit approval. That includes
   keeping `db:generate` output. Never add `Co-Authored-By` or other attribution trailers to commits.
 - Never overwrite or revert uncommitted work you did not make. One writer per working tree: check `git
-  status` first and stop if the tree changes under you.
+status` first and stop if the tree changes under you.
 - Read the relevant code before planning. If a doc and the code disagree, follow the code and say so.
 - Smallest sensible change in the affected module. Reuse existing utilities, schemas and testkits first.
   No new dependency without a stated reason. Do not reorganise folders or add placeholder modules.
@@ -75,18 +75,18 @@ through the Vercel AI SDK (extraction only, ADR 0011), Vitest, Playwright, pnpm,
 
 ## Module map
 
-| Path                             | Owns                                                       | Other modules import only                       |
-| -------------------------------- | ---------------------------------------------------------- | ----------------------------------------------- |
-| `src/features/identity`          | `requireUser()`, the server-side session guard             | `server.ts`                                     |
-| `src/features/candidate-profile` | profile, skills, experience, education, projects           | `index.ts`, `reader.ts` (read port)             |
-| `src/features/job-intake`        | job postings, status, notes, dates, status history         | `index.ts`, `reader.ts`, `schema.ts` (FKs only) |
-| `src/features/job-analysis`      | requirement extraction, grounding, `match-v1`, `job_analysis` | `index.ts`, `schema.ts` (FKs only)           |
-| `src/features/job-matching`      | read-side match for the job page; cannot enqueue or call a model | `index.ts`                               |
-| `src/features/job-drafts`        | CV and cover-letter drafts, grounding, evaluation (`eval/`) | `index.ts`                                     |
-| `src/worker`                     | the pg-boss worker process (analysis and draft queues)     | nothing imports it                              |
-| `src/lib`                        | shared infra: db, auth, env, log, db-error, queue, `ai/`   | anyone; it imports no feature                   |
-| `src/app`, `src/components`      | routes and Server Actions; shared UI                       | feature entry points                            |
-| `src/test`, `e2e`, `scripts`     | test database guard; Playwright; eval CLIs, migrate        | n/a                                             |
+| Path                             | Owns                                                             | Other modules import only                       |
+| -------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------- |
+| `src/features/identity`          | `requireUser()`, the server-side session guard                   | `server.ts`                                     |
+| `src/features/candidate-profile` | profile, skills, experience, education, projects                 | `index.ts`, `reader.ts` (read port)             |
+| `src/features/job-intake`        | job postings, status, notes, interviews, dates, status history   | `index.ts`, `reader.ts`, `schema.ts` (FKs only) |
+| `src/features/job-analysis`      | requirement extraction, grounding, `match-v1`, `job_analysis`    | `index.ts`, `schema.ts` (FKs only)              |
+| `src/features/job-matching`      | read-side match for the job page; cannot enqueue or call a model | `index.ts`                                      |
+| `src/features/job-drafts`        | CV and cover-letter drafts, grounding, evaluation (`eval/`)      | `index.ts`                                      |
+| `src/worker`                     | the pg-boss worker process (analysis and draft queues)           | nothing imports it                              |
+| `src/lib`                        | shared infra: db, auth, env, log, db-error, queue, `ai/`         | anyone; it imports no feature                   |
+| `src/app`, `src/components`      | routes and Server Actions; shared UI                             | feature entry points                            |
+| `src/test`, `e2e`, `scripts`     | test database guard; Playwright; eval CLIs, migrate              | n/a                                             |
 
 Import graph, exceptions and data model: `docs/architecture.md`.
 

@@ -121,6 +121,26 @@ test.describe("match with your profile", () => {
     );
   });
 
+  test("the explanation and suggestions fit a 375px screen without sideways scrolling", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 800 });
+    await signInViaApi(page, registeredUser, origin);
+    await page.goto("/profile");
+    await addSkill(page, { name: "PostgreSQL" });
+    await analyseNewJob(page, "Narrow match");
+
+    const match = page.getByRole("region", { name: "Match with your profile" });
+    await expect(match.getByRole("region", { name: "Why this result" })).toBeVisible();
+    await expect(match.getByRole("region", { name: "What could raise this match" })).toBeVisible();
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
   test("without skills: not enough information, no number, and a link to the profile", async ({
     page,
     registeredUser,
