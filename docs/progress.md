@@ -98,6 +98,14 @@ database has all of them (the test harness applies them). No other database exis
 
 ## In progress
 
+**P1 foundation (owner, 2026-12-13).** Portfolio import has a GitHub provider, review UI, provenance
+storage and user-edit-safe re-import code (`d94fb00`). The normalized job-discovery provider layer
+and an Arbeitnow adapter are implemented with tests. Dashboard metrics, saved searches, tags, bulk
+status/delete actions and CSV export are implemented (`1c5a91f`, `6ea9ec5`). Migrations `0020` and
+`0021` are generated but still need to be applied when the local PostgreSQL container is available.
+The remaining P1 work is provider persistence/import into saved jobs, richer dashboard insights and
+full browser coverage.
+
 **Expanded P0 (owner, 2026-12-03; ADRs 0016 to 0020).** Implemented and committed as `45c09c6`
 after owner approval. Migration `0019` is applied to the local development database `jobpilot` and
 the `*_test` database.

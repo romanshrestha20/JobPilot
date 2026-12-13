@@ -50,6 +50,11 @@ Status of the expanded P0 (2026-12-03; details in `docs/progress.md`):
   professional-history import (ADR 0019); every job source other than Greenhouse and Lever.
 - **Original P0 work still open** is unchanged by this: the "Next" list in `docs/progress.md`.
 
+**P1 implementation scope (owner, 2026-12-13).** P1 is being delivered as four workstreams:
+portfolio import (GitHub first, review before profile writes, provenance and safe re-import),
+additional job integrations (a normalized provider layer with Finland-first sources), dashboard and
+insights, and search/organization tools (saved searches, tags, bulk actions, export and freshness).
+
 ## Phases
 
 | Phase | Features                                                                                                                                                              |
