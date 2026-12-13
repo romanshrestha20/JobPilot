@@ -152,7 +152,7 @@ export type JobDto = {
   followUpOn: string | null;
   deadlineOn: string | null;
   /** Where the job was imported from (ADR 0018), or null for a job entered by hand. */
-  importSource: "greenhouse" | "lever" | null;
+  importSource: "greenhouse" | "lever" | "arbeitnow" | null;
   importedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

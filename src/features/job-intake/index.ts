@@ -68,6 +68,47 @@ export const updateMyJobStatus = service.updateMyJobStatus;
 export const deleteMyJob = service.deleteMyJob;
 export const listMyJobFacets = service.listMyJobFacets;
 
+/** Saves a reviewed discovery result with its provider provenance. */
+export async function createMyDiscoveredJob(
+  user: { id: string },
+  input: {
+    title: string;
+    company: string;
+    location: string | null;
+    sourceUrl: string;
+    description: string;
+    provider: "arbeitnow";
+  },
+) {
+  const result = await service.createMyJob(
+    user,
+    {
+      title: input.title,
+      company: input.company || "Unknown company",
+      location: input.location,
+      sourceUrl: input.sourceUrl,
+      category: null,
+      deadlineOn: null,
+      description: input.description || `${input.title} at ${input.company || "Unknown company"}`,
+    },
+    {
+      allowDuplicate: false,
+      verifyImport: () => ({ source: input.provider, importedAt: new Date() }),
+    },
+  );
+  if (result.ok && result.job.importSource) {
+    try {
+      await audit.record(user.id, "job.imported", {
+        provider: result.job.importSource,
+        subjectId: result.job.id,
+      });
+    } catch {
+      log.error({ event: "audit.write_failed", code: "job.imported", userId: user.id });
+    }
+  }
+  return result;
+}
+
 export const getMyJobTracking = tracking.getTracking;
 export const addMyJobNote = tracking.addNote;
 export const deleteMyJobNote = tracking.deleteNote;

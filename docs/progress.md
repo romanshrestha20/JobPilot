@@ -103,8 +103,11 @@ storage and user-edit-safe re-import code (`d94fb00`). The normalized job-discov
 and an Arbeitnow adapter are implemented with tests. Dashboard metrics, saved searches, tags, bulk
 status/delete actions and CSV export are implemented (`1c5a91f`, `6ea9ec5`). Migrations `0020` and
 `0021` are generated but still need to be applied when the local PostgreSQL container is available.
-The remaining P1 work is provider persistence/import into saved jobs, richer dashboard insights and
-full browser coverage.
+The Arbeitnow discovery UI is now opt-in via `JOB_DISCOVERY_PROVIDERS`, validates provider URLs, saves
+through the normal duplicate/provenance path and records an import audit event. Migration `0022` updates
+the job provenance check for this provider. Remaining P1 work is applying migrations `0020`–`0022` when
+the local PostgreSQL container is available, adding any further approved public providers, richer trend
+and skill insights, and full browser coverage.
 
 **Expanded P0 (owner, 2026-12-03; ADRs 0016 to 0020).** Implemented and committed as `45c09c6`
 after owner approval. Migration `0019` is applied to the local development database `jobpilot` and

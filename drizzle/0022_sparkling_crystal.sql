@@ -1,0 +1,2 @@
+ALTER TABLE "job_posting" DROP CONSTRAINT "job_posting_import_provenance";--> statement-breakpoint
+ALTER TABLE "job_posting" ADD CONSTRAINT "job_posting_import_provenance" CHECK (("job_posting"."import_source" IS NULL) = ("job_posting"."imported_at" IS NULL) AND ("job_posting"."import_source" IS NULL OR "job_posting"."import_source" IN ('greenhouse', 'lever', 'arbeitnow')));

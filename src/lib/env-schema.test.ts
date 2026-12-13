@@ -50,6 +50,28 @@ describe("AI environment rules", () => {
     expect(parseEnv({ ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" }).NODE_ENV).toBeUndefined();
   });
 
+  it("keeps public discovery providers disabled unless explicitly enabled", () => {
+    expect(
+      parseEnv({ ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" }).JOB_DISCOVERY_PROVIDERS,
+    ).toEqual([]);
+    expect(
+      parseEnv({
+        ...base,
+        LLM_PROVIDER: "ollama",
+        LLM_MODEL: "m",
+        JOB_DISCOVERY_PROVIDERS: " arbeitnow,arbeitnow ",
+      }).JOB_DISCOVERY_PROVIDERS,
+    ).toEqual(["arbeitnow"]);
+    expect(() =>
+      parseEnv({
+        ...base,
+        LLM_PROVIDER: "ollama",
+        LLM_MODEL: "m",
+        JOB_DISCOVERY_PROVIDERS: "linkedin",
+      }),
+    ).toThrow(/JOB_DISCOVERY_PROVIDERS/);
+  });
+
   it("rejects the demo provider in production, with or without a model", () => {
     expect(() => parseEnv({ ...base, NODE_ENV: "production", LLM_PROVIDER: "demo" })).toThrow(
       /only allowed when NODE_ENV/,

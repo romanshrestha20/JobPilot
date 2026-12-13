@@ -62,7 +62,7 @@ insights, and search/organization tools (saved searches, tags, bulk actions, exp
 | P0    | Candidate profile, job collection, job analysis, matching, application drafts, tracking; Google and LinkedIn sign-in, CV import, job URL import (expanded 2026-12-03) |
 | P1    | Portfolio import, more job sources, dashboard                                                                                                                         |
 | P2    | Career development, interview preparation, notifications                                                                                                              |
-| P3    | Automated job discovery, advanced recommendations, application analytics                                                                                              |
+| P3    | Advanced recommendations, application analytics                                                                                                                       |
 
 ## Features
 
@@ -83,7 +83,7 @@ Whether a built feature is finished, measured or waiting for a migration is in `
   own. LinkedIn is sign-in only ([ADR 0019](decisions/0019-linkedin-integration-boundaries.md)).
 - **P1:** portfolio import.
 
-### 2. Job collection (P0, including URL import since 2026-12-03; discovery P3)
+### 2. Job collection (P0, including URL import since 2026-12-03; discovery P1)
 
 - **Exists:** manual add, edit, delete; list with pagination, status, follow-up-due, closing-soon and
   text filters; application deadlines; a category per job; filters by company, location and category
@@ -93,6 +93,9 @@ Whether a built feature is finished, measured or waiting for a migration is in `
   Greenhouse or Lever link through their public job APIs, each source off until the owner confirms its
   terms. The pasted link itself is never fetched; other sites get "not supported yet". More sources
   are P1, each needing a public API whose terms permit it (`AGENTS.md`: no scraping).
+- **P1:** the approved public discovery provider layer currently includes an opt-in Arbeitnow adapter;
+  results are reviewed before saving and retain source provenance. Additional providers must pass the
+  same public-API and terms review.
 
 ### 3. Job analysis (exists)
 
@@ -151,7 +154,7 @@ Reminders run as pg-boss jobs. Nothing is sent outside the app without explicit 
 - **Profile data and models.** Today only `job-drafts` may send profile fields to a model. Any P2 feature
   that needs them (career development, interview practice, answer feedback) needs an ADR extending the
   allowlist (`docs/security.md`), a verified-local model, and an evaluation before shipping.
-- **Automated discovery (P3)** uses public APIs only, runs as queued work, and never applies or sends
+- **Automated discovery (P1/P3)** uses public APIs only, runs as queued work when automated, and never applies or sends
   anything on the user's behalf.
 - **Explanations** come from computed facts (score breakdown, extracted requirements, profile evidence),
   never from a model's unsupported judgement.

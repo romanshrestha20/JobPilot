@@ -79,6 +79,9 @@ export default function JobsPage({ searchParams }: { searchParams: SearchParams 
         actions={
           <div className="flex flex-wrap gap-2">
             <ExportJobsButton />
+            <Link href="/jobs/discover" className={buttonVariants({ variant: "secondary" })}>
+              Discover jobs
+            </Link>
             <Link href="/jobs/new" className={buttonVariants()}>
               Add job
             </Link>

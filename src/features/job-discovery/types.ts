@@ -23,6 +23,22 @@ export type DiscoveredJob = {
   publishedAt: Date | null;
 };
 
+export const discoveredJobSchema = z.object({
+  provider: z.literal("arbeitnow"),
+  providerId: z.string().min(1).max(300),
+  title: z.string().min(1).max(200),
+  company: z.string().max(200),
+  location: z.string().max(200),
+  description: z.string().max(20_000),
+  sourceUrl: z.url().refine((value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "www.arbeitnow.com";
+  }, "The discovery source URL is not approved."),
+  remote: z.boolean(),
+  tags: z.array(z.string().max(100)).max(50),
+  publishedAt: z.coerce.date().nullable(),
+});
+
 export type JobDiscoveryResult = {
   provider: DiscoveryProvider;
   jobs: DiscoveredJob[];

@@ -87,6 +87,20 @@ export const envSchema = z
         )
         .transform((values) => [...new Set(values)]),
     ),
+    // Public job discovery providers. Empty by default so an owner explicitly enables each source.
+    JOB_DISCOVERY_PROVIDERS: z.preprocess(
+      (value) => (typeof value === "string" ? value : ""),
+      z
+        .string()
+        .transform((value) =>
+          value
+            .split(",")
+            .map((entry) => entry.trim().toLowerCase())
+            .filter(Boolean),
+        )
+        .pipe(z.array(z.enum(["arbeitnow"], "JOB_DISCOVERY_PROVIDERS may list arbeitnow only.")))
+        .transform((values) => [...new Set(values)]),
+    ),
   })
   .superRefine((value, ctx) => {
     if (Boolean(value.GOOGLE_CLIENT_ID) !== Boolean(value.GOOGLE_CLIENT_SECRET)) {

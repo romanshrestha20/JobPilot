@@ -6,3 +6,4 @@ export type {
   JobDiscoveryQuery,
   JobDiscoveryResult,
 } from "./types";
+export { discoveredJobSchema } from "./types";

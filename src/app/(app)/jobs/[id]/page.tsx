@@ -126,7 +126,11 @@ async function JobContent({ params, searchParams }: Props) {
                   <>
                     <dt className="text-muted-foreground">Imported</dt>
                     <dd>
-                      From {JOB_SOURCE_LABELS[job.importSource]} on{" "}
+                      From{" "}
+                      {job.importSource === "arbeitnow"
+                        ? "Arbeitnow"
+                        : JOB_SOURCE_LABELS[job.importSource]}{" "}
+                      on{" "}
                       {job.importedAt.toLocaleDateString("en", {
                         dateStyle: "medium",
                         timeZone: "UTC",
