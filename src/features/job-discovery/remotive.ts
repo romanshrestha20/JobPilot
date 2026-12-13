@@ -8,6 +8,9 @@ import {
   type JobDiscoveryResult,
 } from "./types";
 
+const FEED_CACHE_MS = 6 * 60 * 60 * 1000;
+let feedCache: { expiresAt: number; value: unknown } | null = null;
+
 const clean = (value: string) =>
   decodeEntities(value)
     .replace(/[\u0000-\u001f\u007f]/g, " ")
@@ -17,14 +20,26 @@ const clean = (value: string) =>
 export function createRemotiveProvider(
   options: { getJson?: (url: URL) => Promise<unknown> } = {},
 ): JobDiscoveryProvider {
-  const getJson = options.getJson ?? createPublicJsonFetch({ allowedHosts: ["remotive.com"] });
+  const injectedGetJson = options.getJson;
+  const getJson = injectedGetJson ?? createPublicJsonFetch({ allowedHosts: ["remotive.com"] });
   return {
     name: "remotive",
     async search(query: JobDiscoveryQuery): Promise<JobDiscoveryResult> {
       const url = new URL("https://remotive.com/api/remote-jobs");
       url.searchParams.set("limit", "100");
-      if (query.query?.trim()) url.searchParams.set("search", query.query.trim());
-      const parsed = remotiveResponseSchema.parse(await getJson(url));
+      if (query.remote === false)
+        return { provider: "remotive", jobs: [], page: 1, hasMore: false };
+      let raw: unknown;
+      if (injectedGetJson) {
+        raw = await getJson(url);
+      } else if (feedCache && feedCache.expiresAt > Date.now()) {
+        raw = feedCache.value;
+      } else {
+        raw = await getJson(url);
+        feedCache = { expiresAt: Date.now() + FEED_CACHE_MS, value: raw };
+      }
+      const parsed = remotiveResponseSchema.parse(raw);
+      const needle = query.query?.trim().toLowerCase();
       const location = query.location?.trim().toLowerCase();
       const jobs: DiscoveredJob[] = parsed.jobs
         .map((job) => {
@@ -45,6 +60,13 @@ export function createRemotiveProvider(
                 : null,
           };
         })
+        .filter(
+          (job) =>
+            !needle ||
+            `${job.title} ${job.company} ${job.description} ${job.tags.join(" ")}`
+              .toLowerCase()
+              .includes(needle),
+        )
         .filter((job) => !location || job.location.toLowerCase().includes(location));
       return { provider: "remotive", jobs, page: 1, hasMore: false };
     },
