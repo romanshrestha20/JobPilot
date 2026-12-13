@@ -39,7 +39,13 @@ export const discoveredJobSchema = z
   .superRefine((value, ctx) => {
     const url = new URL(value.sourceUrl);
     const expectedHost = value.provider === "arbeitnow" ? "www.arbeitnow.com" : "remotive.com";
-    if (url.protocol !== "https:" || url.hostname !== expectedHost) {
+    if (
+      url.protocol !== "https:" ||
+      url.hostname !== expectedHost ||
+      url.username ||
+      url.password ||
+      url.port
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["sourceUrl"],

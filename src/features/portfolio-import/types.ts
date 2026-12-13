@@ -23,7 +23,13 @@ export const portfolioSuggestionSchema = z.object({
   sourceUrl: z.url().refine((value) => {
     try {
       const url = new URL(value);
-      return url.protocol === "https:" && url.hostname.toLowerCase() === "github.com";
+      return (
+        url.protocol === "https:" &&
+        url.hostname.toLowerCase() === "github.com" &&
+        !url.username &&
+        !url.password &&
+        !url.port
+      );
     } catch {
       return false;
     }

@@ -59,4 +59,21 @@ describe("Remotive provider", () => {
       }),
     ).toThrow(/does not match its provider/);
   });
+
+  it("rejects provider URLs with credentials", () => {
+    expect(() =>
+      discoveredJobSchema.parse({
+        provider: "remotive",
+        providerId: "42",
+        title: "Engineer",
+        company: "Example",
+        location: "Worldwide",
+        description: "Description",
+        sourceUrl: "https://user:secret@remotive.com/remote-jobs/42",
+        remote: true,
+        tags: [],
+        publishedAt: null,
+      }),
+    ).toThrow(/does not match its provider/);
+  });
 });
