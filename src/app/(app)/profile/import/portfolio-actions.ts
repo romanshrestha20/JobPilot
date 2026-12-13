@@ -13,11 +13,13 @@ import {
   portfolioSuggestionSchema,
   type PortfolioSuggestion,
 } from "@/features/portfolio-import";
+import { createPortfolioProof, verifyPortfolioProof } from "@/features/portfolio-import/proof";
+import { env } from "@/lib/env";
 
 export type PortfolioLoadState =
   | { status: "idle" }
   | { status: "error"; message: string }
-  | { status: "ready"; suggestions: PortfolioSuggestion[] };
+  | { status: "ready"; suggestions: Array<PortfolioSuggestion & { proof: string }> };
 
 export type PortfolioAcceptState =
   | { status: "idle" }
@@ -51,11 +53,16 @@ export async function loadGithubPortfolioAction(
     );
     return {
       status: "ready",
-      suggestions: suggestions.filter(
-        (suggestion) =>
-          existingSourceIds.has(`${suggestion.source}:${suggestion.sourceId}`) ||
-          excludeExistingProjects([suggestion], existing).length > 0,
-      ),
+      suggestions: suggestions
+        .filter(
+          (suggestion) =>
+            existingSourceIds.has(`${suggestion.source}:${suggestion.sourceId}`) ||
+            excludeExistingProjects([suggestion], existing).length > 0,
+        )
+        .map((suggestion) => ({
+          ...suggestion,
+          proof: createPortfolioProof(suggestion, env.BETTER_AUTH_SECRET),
+        })),
     };
   } catch {
     return {
@@ -79,7 +86,8 @@ export async function acceptGithubPortfolioAction(
       message: "The import suggestions are no longer valid. Search GitHub again.",
     };
   }
-  const parsed = z.array(portfolioSuggestionSchema).max(30).safeParse(raw);
+  const signedSchema = portfolioSuggestionSchema.extend({ proof: z.string().length(43) });
+  const parsed = z.array(signedSchema).max(30).safeParse(raw);
   if (!parsed.success)
     return {
       status: "error",
@@ -94,6 +102,12 @@ export async function acceptGithubPortfolioAction(
   let skipped = 0;
   for (const [index, suggestion] of parsed.data.entries()) {
     if (!selected.has(String(index))) continue;
+    if (!verifyPortfolioProof(suggestion, suggestion.proof, env.BETTER_AUTH_SECRET)) {
+      return {
+        status: "error",
+        message: "The import suggestions were changed. Search GitHub again.",
+      };
+    }
     const result = await repository.accept(user.id, suggestion);
     if (result.ok) {
       added += 1;
