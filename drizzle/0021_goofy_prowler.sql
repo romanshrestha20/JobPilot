@@ -1,5 +1,4 @@
 CREATE TABLE "job_tag" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"job_id" uuid NOT NULL,
 	"user_id" text NOT NULL,
 	"label" text NOT NULL,

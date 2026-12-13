@@ -159,7 +159,6 @@ export const savedJobSearch = pgTable(
 export const jobTag = pgTable(
   "job_tag",
   {
-    id: uuid("id").primaryKey().defaultRandom(),
     jobId: uuid("job_id").notNull(),
     userId: text("user_id")
       .notNull()
