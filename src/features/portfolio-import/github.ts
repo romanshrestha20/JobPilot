@@ -7,7 +7,10 @@ const githubRepo = z.object({
   name: z.string().min(1).max(200),
   description: z.string().max(2_000).nullable(),
   html_url: z.string().url(),
-  homepage: z.string().url().nullable(),
+  homepage: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? null : value),
+    z.string().url().nullable(),
+  ),
   language: z.string().max(100).nullable(),
   topics: z.array(z.string().max(100)).max(50),
   created_at: z.string().datetime(),

@@ -144,15 +144,18 @@ export function createDashboardRepository(db: PostgresJsDatabase) {
                 AND analysis.status = 'completed'
               ORDER BY analysis.job_id, analysis.created_at DESC
             )
-            SELECT skill->>'name' AS name, count(*)::int AS count
-            FROM latest_analysis AS analysis
-            CROSS JOIN LATERAL jsonb_array_elements(
-              COALESCE(analysis.requirements->'requiredSkills', '[]'::jsonb) ||
-              COALESCE(analysis.requirements->'preferredSkills', '[]'::jsonb)
-            ) AS skill
-            WHERE skill->>'name' IS NOT NULL
-            GROUP BY skill->>'name'
-            ORDER BY count(*) DESC, name ASC
+            SELECT requested.name, count(*)::int AS count
+            FROM (
+              SELECT DISTINCT analysis.job_id, skill->>'name' AS name
+              FROM latest_analysis AS analysis
+              CROSS JOIN LATERAL jsonb_array_elements(
+                COALESCE(analysis.requirements->'requiredSkills', '[]'::jsonb) ||
+                COALESCE(analysis.requirements->'preferredSkills', '[]'::jsonb)
+              ) AS skill
+              WHERE skill->>'name' IS NOT NULL
+            ) AS requested
+            GROUP BY requested.name
+            ORDER BY count(*) DESC, requested.name ASC
             LIMIT 8
           `),
       ]);
@@ -187,7 +190,7 @@ export function createDashboardRepository(db: PostgresJsDatabase) {
         recommendedActions.push(
           totalJobs === 0
             ? { label: "Add your first job", href: "/jobs/new" }
-            : { label: "Find another suitable job", href: "/jobs/discover" },
+            : { label: "Add another job", href: "/jobs/new" },
         );
       }
 

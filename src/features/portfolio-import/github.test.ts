@@ -38,6 +38,13 @@ describe("GitHub portfolio provider", () => {
     ]);
   });
 
+  it("accepts GitHub's blank homepage field as an absent link", async () => {
+    const [suggestion] = await fetchGithubPortfolio("alex", {
+      getJson: async () => [{ ...repo, homepage: "" }],
+    });
+    expect(suggestion.homepage).toBeNull();
+  });
+
   it("does not suggest projects already represented in the profile", async () => {
     const [suggestion] = await fetchGithubPortfolio("alex", { getJson: async () => [repo] });
     expect(
