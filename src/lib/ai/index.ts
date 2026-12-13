@@ -42,6 +42,19 @@ export function createLocalDraftGateway(): AiGateway {
   });
 }
 
+/**
+ * The gateway for CV extraction (ADR 0017), the second use of candidate data. The same rule as
+ * drafts: the configured Ollama only, verified local on every connection, the draft model, and
+ * no Gemini path. Throws `LocalModelRequiredError` before anything is read.
+ */
+export function createLocalCvGateway(): AiGateway {
+  return createLocalOllamaGateway({
+    ollamaUrl: env.OLLAMA_URL,
+    model: draftModel(),
+    timeoutMs: env.LLM_TIMEOUT_MS,
+  });
+}
+
 /** Whether drafts can run with the current configuration (no connection is made). */
 export function checkConfiguredDraftModel() {
   return checkDraftModel({ ollamaUrl: env.OLLAMA_URL, model: draftModel() });

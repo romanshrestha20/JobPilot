@@ -1,5 +1,12 @@
 import "server-only";
+import { createAuditRepository } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { env } from "@/lib/env";
+import { log } from "@/lib/log";
+import { createPublicJsonFetch } from "@/lib/net/public-json-fetch";
+import type { JobFormValues } from "./form";
+import { createJobImportService } from "./import/import-service";
+import { JOB_API_HOSTS } from "./import/sources";
 import { createJobRepository } from "./repository";
 import { createJobService } from "./service";
 import { createTrackingRepository } from "./tracking/repository";
@@ -13,7 +20,47 @@ const tracking = createTrackingService(
   async (userId, jobId) => (await jobRepository.findForUser(userId, jobId)) !== null,
 );
 
+// Job import from a pasted link (ADR 0018): approved source APIs only, switched on per source.
+const audit = createAuditRepository(db);
+const importService = createJobImportService({
+  enabledSources: env.JOB_IMPORT_SOURCES,
+  getJson: createPublicJsonFetch({ allowedHosts: JOB_API_HOSTS }),
+  audit,
+  secret: env.BETTER_AUTH_SECRET,
+});
+
 export const createMyJob = service.createMyJob;
+export const previewJobImport = importService.previewJobImport;
+export const jobImportEnabled = () => env.JOB_IMPORT_SOURCES.length > 0;
+
+/**
+ * Saves the "Add a job" form. With an import proof from `previewJobImport` for this user and
+ * link, the job keeps its import source and time, and `job.imported` is recorded; without one
+ * (or with a forged or expired one) it is an ordinary manual job.
+ */
+export async function createMyJobFromForm(
+  user: { id: string },
+  values: JobFormValues,
+  options: { allowDuplicate: boolean; importToken: string | null },
+) {
+  const result = await service.createMyJob(user, values, {
+    allowDuplicate: options.allowDuplicate,
+    verifyImport: options.importToken
+      ? (sourceUrl) => importService.verifyProvenance(user, sourceUrl, options.importToken)
+      : undefined,
+  });
+  if (result.ok && result.job.importSource) {
+    try {
+      await audit.record(user.id, "job.imported", {
+        provider: result.job.importSource,
+        subjectId: result.job.id,
+      });
+    } catch {
+      log.error({ event: "audit.write_failed", code: "job.imported", userId: user.id });
+    }
+  }
+  return result;
+}
 export const listMyJobs = service.listMyJobs;
 export const getMyJob = service.getMyJob;
 export const updateMyJob = service.updateMyJob;
@@ -59,5 +106,7 @@ export { InterviewsSection } from "./tracking/ui/interviews-section";
 export { JOB_LIMITS, JOB_STATUSES, JOB_STATUS_LABELS, parseJobStatus } from "./validation";
 export { DeleteJobForm } from "./ui/delete-job-form";
 export { JobForm } from "./ui/job-form";
+export { NewJobForm } from "./ui/new-job-form";
+export { JOB_SOURCE_LABELS } from "./import/sources";
 export { JobStatusBadge } from "./ui/job-status-badge";
 export { JobStatusForm } from "./ui/job-status-form";

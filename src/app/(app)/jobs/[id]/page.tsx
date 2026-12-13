@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   DeleteJobForm,
+  JOB_SOURCE_LABELS,
   JobStatusBadge,
   JobStatusForm,
   InterviewsSection,
@@ -118,6 +119,20 @@ async function JobContent({ params, searchParams }: Props) {
                       >
                         {job.category}
                       </Link>
+                    </dd>
+                  </>
+                ) : null}
+                {job.importSource && job.importedAt ? (
+                  <>
+                    <dt className="text-muted-foreground">Imported</dt>
+                    <dd>
+                      From {JOB_SOURCE_LABELS[job.importSource]} on{" "}
+                      {job.importedAt.toLocaleDateString("en", {
+                        dateStyle: "medium",
+                        timeZone: "UTC",
+                      })}
+                      . This is your copy: check it against the original posting and edit it if the
+                      posting changed.
                     </dd>
                   </>
                 ) : null}

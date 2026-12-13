@@ -56,6 +56,39 @@ function answer(task: "cv" | "cover", input: Input) {
   };
 }
 
+/**
+ * CV extraction (ADR 0017): returns only what a simple reading of the CV text finds, plus one
+ * skill that is not in it, so the e2e run shows grounding dropping it.
+ */
+function cvAnswer(user: string) {
+  const text = user.split("<<<CV\n")[1]?.split("\nCV>>>")[0] ?? "";
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const known = ["TypeScript", "PostgreSQL", "Kubernetes"];
+  const role = lines.map((line) => line.match(/^(.+) at (.+), (\d{4}-\d{2})/)).find(Boolean);
+  return {
+    headline: lines[1] ?? null,
+    summary: null,
+    location: null,
+    skills: [...known.filter((skill) => text.includes(skill)), "COBOL"],
+    experience: role
+      ? [
+          {
+            title: role[1],
+            organisation: role[2],
+            start: role[3],
+            end: "present",
+            description: null,
+          },
+        ]
+      : [],
+    education: [],
+    projects: [],
+  };
+}
+
 const server = http.createServer((req, res) => {
   const chunks: Buffer[] = [];
   req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -76,6 +109,20 @@ const server = http.createServer((req, res) => {
       const request = JSON.parse(body) as { messages: { role: string; content: string }[] };
       const system = request.messages.find((m) => m.role === "system")?.content ?? "";
       const user = request.messages.find((m) => m.role === "user")?.content ?? "{}";
+      if (system.includes("You extract facts from a candidate's CV")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(
+          JSON.stringify({
+            model: "e2e-fake-model",
+            message: { role: "assistant", content: JSON.stringify(cvAnswer(user)) },
+            done: true,
+            done_reason: "stop",
+            prompt_eval_count: 40,
+            eval_count: 40,
+          }),
+        );
+        return;
+      }
       const task = system.includes("tailor the candidate's CV text")
         ? "cv"
         : system.includes("cover letter")

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3001",
+    "dev": "next dev -p 3002",
     "build": "next build",
     "start": "next start",
     "worker": "tsx --conditions=react-server --env-file-if-exists=.env src/worker/index.ts",
@@ -29,6 +29,7 @@
     "better-auth": "^1.7.7",
     "drizzle-orm": "^0.45.4",
     "next": "16.4.6",
+    "pdfjs-dist": "6.5.438",
     "pg-boss": "^12.38.0",
     "postgres": "^3.4.9",
     "react": "19.3.1",

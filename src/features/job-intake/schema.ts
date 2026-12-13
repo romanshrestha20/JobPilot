@@ -39,6 +39,10 @@ export const jobPosting = pgTable(
     followUpOn: date("follow_up_on", { mode: "string" }),
     // The employer's application deadline, a calendar day the owner entered.
     deadlineOn: date("deadline_on", { mode: "string" }),
+    // Set only when the job was filled from an approved source API and the import was verified
+    // on save (ADR 0018). Manual jobs leave both null.
+    importSource: text("import_source"),
+    importedAt: timestamp("imported_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -98,6 +102,10 @@ export const jobPosting = pgTable(
     index("job_posting_user_id_deadline_on_idx")
       .on(table.userId, table.deadlineOn)
       .where(sql`${table.deadlineOn} IS NOT NULL`),
+    check(
+      "job_posting_import_provenance",
+      sql`(${table.importSource} IS NULL) = (${table.importedAt} IS NULL) AND (${table.importSource} IS NULL OR ${table.importSource} IN ('greenhouse', 'lever'))`,
+    ),
     check(
       "job_posting_source_url_http",
       sql`${table.sourceUrl} IS NULL OR (char_length(${table.sourceUrl}) <= 2048 AND ${table.sourceUrl} ~* '^https?://')`,

@@ -1,4 +1,6 @@
 // Pure configuration helpers for src/lib/auth.ts, kept separate so they can be unit tested.
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { isAuditProvider, type AuditProvider } from "./audit-events";
 
 /** Sign-in and sign-up are the credential-guessing surface: tighter than the 100 req / 10 s default. */
 export const AUTH_RATE_LIMIT_RULE = { window: 60, max: 5 } as const;
@@ -44,13 +46,155 @@ export const authAdvanced = {
   disableCSRFCheck: false,
 } as const;
 
+export type SocialCredentials = {
+  googleClientId?: string;
+  googleClientSecret?: string;
+  linkedinClientId?: string;
+  linkedinClientSecret?: string;
+};
+
+/** The external identity providers JobPilot can offer (ADR 0016, 0019). */
+export const SOCIAL_PROVIDERS = ["google", "linkedin"] as const;
+export type SocialProviderId = (typeof SOCIAL_PROVIDERS)[number];
+
 /**
- * Enables Google only when the complete server-side credential pair is present. This keeps local
- * password-only development working and avoids presenting an OAuth route that cannot authenticate.
+ * The providers whose complete server-side credential pair is present. A provider without both
+ * values is left out, so no OAuth route is offered that cannot authenticate. Neither requests
+ * more than `openid email profile` (Better Auth's defaults for both). The provider's picture is
+ * dropped by `authDatabaseHooks` before the user row is written.
  */
-export function googleSocialProvider(clientId?: string, clientSecret?: string) {
-  if (!clientId || !clientSecret) return undefined;
-  return { google: { clientId, clientSecret } };
+export function socialProviders(credentials: SocialCredentials) {
+  const google =
+    credentials.googleClientId && credentials.googleClientSecret
+      ? {
+          clientId: credentials.googleClientId,
+          clientSecret: credentials.googleClientSecret,
+        }
+      : undefined;
+  const linkedin =
+    credentials.linkedinClientId && credentials.linkedinClientSecret
+      ? {
+          clientId: credentials.linkedinClientId,
+          clientSecret: credentials.linkedinClientSecret,
+        }
+      : undefined;
+  return { ...(google ? { google } : {}), ...(linkedin ? { linkedin } : {}) };
+}
+
+/** Which providers are configured, for the UI (names only, never credentials). */
+export function enabledSocialProviders(credentials: SocialCredentials): SocialProviderId[] {
+  return SOCIAL_PROVIDERS.filter((id) => id in socialProviders(credentials));
+}
+
+/**
+ * A session younger than this counts as a recent sign-in. Better Auth requires it for unlinking
+ * and other sensitive endpoints (`freshAge`), and `linkFreshnessGuard` requires it for linking.
+ */
+export const SESSION_FRESH_AGE_SECONDS = 10 * 60;
+
+export function isFreshSession(createdAt: Date | string, now: Date = new Date()): boolean {
+  return now.getTime() - new Date(createdAt).getTime() < SESSION_FRESH_AGE_SECONDS * 1000;
+}
+
+/**
+ * Account linking (ADR 0016): never by matching e-mail alone. An identity is attached to an
+ * existing user only when that user, signed in recently, starts the link; the provider's e-mail
+ * must then match and be verified by the provider. Linking never rewrites the user's name or
+ * e-mail, and the last way to sign in cannot be removed.
+ */
+export const authAccount = {
+  // A second layer: tokens are dropped before storage (see `withoutProviderTokens`).
+  encryptOAuthTokens: true,
+  accountLinking: {
+    enabled: true,
+    disableImplicitLinking: true,
+    allowDifferentEmails: false,
+    updateUserInfoOnLink: false,
+    allowUnlinkingAll: false,
+  },
+} as const;
+
+const TOKEN_FIELDS = [
+  "accessToken",
+  "refreshToken",
+  "idToken",
+  "accessTokenExpiresAt",
+  "refreshTokenExpiresAt",
+] as const;
+
+/**
+ * JobPilot calls no provider API, so it keeps no provider token: every token field of an account
+ * row being written is replaced with null. A credential (password) row has none to begin with.
+ */
+export function withoutProviderTokens<T extends Record<string, unknown>>(account: T): T {
+  const copy: Record<string, unknown> = { ...account };
+  for (const field of TOKEN_FIELDS) {
+    if (field in copy) copy[field] = null;
+  }
+  return copy as T;
+}
+
+/**
+ * `hooks.before`: linking an identity needs a recent sign-in, like Better Auth's own unlinking.
+ * Without a session the endpoint itself answers 401.
+ */
+export const linkFreshnessGuard = createAuthMiddleware(async (ctx) => {
+  if (ctx.path !== "/link-social") return;
+  const session = await getSessionFromCtx(ctx);
+  if (!session) return;
+  if (!isFreshSession(session.session.createdAt)) {
+    throw new APIError("FORBIDDEN", {
+      code: "SESSION_NOT_FRESH",
+      message: "Sign in again to connect an account.",
+    });
+  }
+});
+
+/** Where account-lifecycle events go. Implementations must not throw into Better Auth. */
+export type AccountAuditSink = (
+  event: "auth.account_linked" | "auth.account_unlinked",
+  userId: string,
+  provider: AuditProvider,
+) => Promise<void>;
+
+/**
+ * `databaseHooks`: no provider token is ever written (create and update), and attaching or
+ * removing an external identity is recorded. Only the provider label and the user id are passed
+ * on; never a token, e-mail or profile field.
+ */
+export function authDatabaseHooks(audit: AccountAuditSink) {
+  const report = (event: Parameters<AccountAuditSink>[0], account: Record<string, unknown>) => {
+    const { providerId, userId } = account;
+    if (!isAuditProvider(providerId) || typeof userId !== "string") return Promise.resolve();
+    return audit(event, userId, providerId);
+  };
+  // A provider's picture URL is not kept: JobPilot shows none, and storing it would only record
+  // where the user's photo lives (ADR 0016, decision 7; ADR 0019).
+  const withoutPicture = async (user: Record<string, unknown>) => ({
+    data: "image" in user ? { ...user, image: null } : user,
+  });
+  return {
+    user: {
+      create: { before: withoutPicture },
+      update: { before: withoutPicture },
+    },
+    account: {
+      create: {
+        before: async (account: Record<string, unknown>) => ({
+          data: withoutProviderTokens(account),
+        }),
+        after: async (account: Record<string, unknown>) => report("auth.account_linked", account),
+      },
+      update: {
+        before: async (account: Record<string, unknown>) => ({
+          data: withoutProviderTokens(account),
+        }),
+      },
+      delete: {
+        after: async (account: Record<string, unknown>) => report("auth.account_unlinked", account),
+      },
+    },
+  };
 }
 
 /** Reduces a URL to its origin (`scheme://host[:port]`), or null if it is not a plain http(s) origin. */

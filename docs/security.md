@@ -1,17 +1,51 @@
 # Security
 
-Scope: authentication hardening and job data handling that exist in the code today, plus the AI job analysis, match and draft features (see "AI features"). Uploads and other planned areas are not covered until they are implemented.
+Scope: authentication hardening (with Google and LinkedIn sign-in and account linking), job data handling and job import from approved APIs, CV upload and extraction, and the AI job analysis, match and draft features (see "AI features"). Planned areas are not covered until they are implemented.
 
 Authentication uses Better Auth. Do not add custom session or password handling. Authorization and ownership rules live in `src/lib/authz.ts`, `src/lib/api-auth.ts` and `src/features/identity/server.ts`; the proxy is an optimistic redirect only.
 
-Google OAuth is optional and is enabled only when both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` pass
-environment validation. They remain server-only variables; the browser receives only whether the Google
-button is available. Better Auth owns the `/api/auth/callback/google` callback and the existing `account`
-table; the application adds no custom OAuth callback, token storage, Google API scope, or refresh-token
-use. Register the exact callback `${BETTER_AUTH_URL}/api/auth/callback/google` in Google Cloud (for local
-development: `http://localhost:3001/api/auth/callback/google`). The UI passes only the existing validated
-relative `?next=` destination as Better Auth's callback URL, so Google sign-in cannot introduce an external
-post-auth redirect.
+Google and LinkedIn sign-in are optional (ADR 0016, 0019). Each is enabled only when its complete
+server-only credential pair passes environment validation (`GOOGLE_CLIENT_ID`/`_SECRET`,
+`LINKEDIN_CLIENT_ID`/`_SECRET`); the browser receives only which providers are available. Better Auth
+owns the callbacks (`/api/auth/callback/google`, `/api/auth/callback/linkedin`), state, PKCE (Google)
+and the Google ID-token checks (issuer, audience, signature, age). Register the exact callback
+`${BETTER_AUTH_URL}/api/auth/callback/<provider>` with each provider (local development:
+`http://localhost:3001/...`). Only `openid email profile` is requested; no Drive, Gmail, Contacts or
+LinkedIn member data. The UI passes only the validated relative `?next=` as the callback URL, and a
+failed sign-in returns to `/sign-in?error=<code>`, where only codes from a fixed list
+(`src/components/auth/oauth-errors.ts`) get a message and anything else gets a generic one.
+
+**Account linking (ADR 0016).** An external identity is keyed by `(provider_id, account_id)`, the
+provider's subject, never by e-mail. Implicit linking is off (`disableImplicitLinking`): a provider
+sign-in whose e-mail matches an existing user is refused and links nothing; the user connects the
+provider from `/account` after signing in. Linking (`/link-social`) and unlinking need a session
+younger than 10 minutes (`linkFreshnessGuard`, `session.freshAge`); the provider's e-mail must match
+and be verified; linking never changes the user's name or e-mail; the last sign-in method cannot be
+removed. **No provider token is stored:** `databaseHooks` null the access, refresh and ID tokens on
+every `account` write (`withoutProviderTokens`), with `encryptOAuthTokens` as a second layer, and the
+provider's picture is not stored. Linking and unlinking write `audit_event` rows (provider and user
+id only). Tests: `src/lib/auth-linking.test.ts` (Better Auth in memory with a mocked Google ID token
+and a stubbed LinkedIn token endpoint: no merge by e-mail, with a control showing the default would
+merge; no tokens at rest; fresh-session rule; last-method rule; denied consent, forged, missing,
+cookie-less and replayed state refused before any code exchange). A real round trip with Google or
+LinkedIn needs the owner's OAuth clients and is not run in CI.
+
+**Limits.** A user who loses access to their only provider has no self-service recovery; there is no
+"set a password" flow for a provider-only account yet.
+
+## Threat model of the expanded P0 (2026-12-03)
+
+| Surface          | Threat                                                         | Response (where)                                                                                                                                                 |
+| ---------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OAuth callbacks  | login CSRF, code injection, replay, account takeover by e-mail | state bound to a cookie and used once, PKCE (Google), ID-token checks (Better Auth); no implicit linking; fresh session to link (ADR 0016)                       |
+| OAuth callbacks  | provider error text reflected into the page                    | only fixed codes get a message (`oauth-errors.ts`); the code itself is never shown                                                                               |
+| Uploads          | oversized or slow bodies, forged type, other users' files      | `Content-Length` and a capped read, magic-byte check, per-user daily and stored limits, owner in every `WHERE`, non-guessable keys, no download route            |
+| Uploads          | malware                                                        | ClamAV before any parsing; scanner down means `scan_unavailable`, never a skipped scan (`malware-scan.ts`)                                                       |
+| Parsers          | zip bombs, XXE, encrypted or huge PDFs, parser exploits        | bounded ZIP reader, no DTD or entities, page and text caps, pdf.js in a worker thread with a heap limit and a timeout (`cv-import/parsing`)                      |
+| Model output     | prompt injection in a CV, invented qualifications              | strict schema, size caps, grounding in the CV text, suggestions only, applied by the user through normal validation (ADR 0017, 0020)                             |
+| Background jobs  | duplicate work, stuck jobs, payload leaks                      | ids-only payloads, conditional state transitions, bounded retries, recovery sweep; an apply is claimed once                                                      |
+| Job URL adapters | SSRF, DNS rebinding, redirects, scraping                       | the pasted link is never fetched; fixed hosts built from validated ids; public-address check on the pinned IP; no redirects; size, time and type caps (ADR 0018) |
+| Logs and audit   | PII or content in logs                                         | allowlisted log fields; audit rows hold event, user, subject id and provider only                                                                                |
 
 ## Trusted origins
 
@@ -82,7 +116,7 @@ One shared rule, `safeNextPath` in `src/lib/safe-redirect.ts`, used by the proxy
 - Input is validated with a strict Zod schema (unknown keys such as `id` and `userId` are rejected). An edit is a single `UPDATE … WHERE id = ? AND user_id = ?` that never sets `id`, `user_id` or `created_at` (`updated_at` is set by the database). A non-owner gets the same not-found answer whether the submitted values are valid or not. The database repeats the length, non-blank and `http(s)` source-URL rules as CHECK constraints.
 - Application status is a text column restricted by a CHECK constraint to `saved`, `applied`, `interviewing`, `offered`, `rejected`, `withdrawn` (default `saved`). It changes only through a dedicated action (`UPDATE … WHERE id = ? AND user_id = ?`), never through the create or edit forms, whose strict schemas reject a `status` field. Every real change is also written to `application_event` (from, to, time) in the same transaction, with the row locked first, so the history matches the stored status even under simultaneous changes.
 - Notes, interviews, dates and the status history belong to the job's owner. `application_note`, `application_interview` and `application_event` have a composite foreign key `(job_id, user_id)` to `job_posting`, so the database itself rejects a note or event that names someone else's job, and the repository puts the session user in every query. A malformed, missing or foreign job or note id is indistinguishable (404; delete is a no-op). Notes are plain text (rendered by React, never as HTML), limited to 4,000 characters and 100 per job (checked under a row lock so simultaneous requests cannot exceed it); they contain no CV data and are never sent to an AI provider or queued. Interview records (migration `0018`) follow the same rules: a malformed, missing or foreign interview id is a 404, the kind and result come from fixed lists, notes are plain text of at most 2,000 characters without control characters, at most 30 per job (row lock), and none of it is sent to a model or queued; every rule is repeated as a CHECK constraint. Dates are real calendar days from 2000 to 2100 (validated, and repeated as CHECK constraints). The job search term is matched with `ILIKE` after its wildcards (`%`, `_`, `\`) are escaped, is limited to 100 characters, and is passed as a bound parameter. "Follow-up due" compares with the database's `current_date` (UTC), so around midnight it can differ by a day from the user's local date.
-- Job descriptions and links are untrusted. They are rendered as plain text (never as HTML), and the source link is only `http(s)`, opened with `rel="noopener noreferrer nofollow"`. The app never fetches the link.
+- Job descriptions and links are untrusted. They are rendered as plain text (never as HTML), and the source link is only `http(s)`, opened with `rel="noopener noreferrer nofollow"`. The app never fetches the link; job import calls only the approved source APIs built from a parsed link (see "Job import from a link").
 - A job's category (single line, at most 60 characters) and application deadline (a calendar day, 2000 to 2100) follow the same rules: strict Zod, CHECK constraints, plain-text rendering. Neither is in the drafting or extraction allowlists, so neither reaches a model. The company, location and category filters compare `lower(btrim(column))` with a bound parameter (no pattern matching), and their option lists are the owner's own values (`WHERE user_id = ?`, at most 50 each). The duplicate warning compares only the owner's jobs: a bounded scan (200 newest rows whose company contains the normalized company or whose link has the same host, wildcards escaped) and an exact comparison in code (`duplicates.ts`). It parses the link with `URL` and never requests it. It is a warning, not a constraint: two simultaneous saves can both pass it.
 
 ## Candidate skills
@@ -92,9 +126,77 @@ One shared rule, `safeNextPath` in `src/lib/safe-redirect.ts`, used by the proxy
 - Input is validated with a strict Zod schema: `id`, `userId`, `skillKey`, timestamps and unknown keys are rejected, the canonical key is computed on the server, and control and invisible formatting characters are refused. The database repeats the length, trimmed, level and year-range rules as CHECK constraints.
 - The 50-skill limit and the duplicate rule are enforced in the application inside a transaction that holds a per-user advisory lock, so simultaneous requests cannot exceed them; `UNIQUE (user_id, skill_key)` backs the duplicate rule. Evidence text can describe real work, so it is treated as personal data: it is rendered as plain text, never logged, and sent to a model only by job drafts, to a verified-local Ollama (see "Job drafts").
 
+## CV import (ADR 0017)
+
+The second use of candidate data by a model, under the same rule as drafts: the verified-local Ollama
+only (`createLocalCvGateway`), no Gemini path, and the stored provider must be `ollama`.
+
+- **Upload** (`POST /api/cv-documents`, a route handler): session (`withUser`), exact `Origin` match
+  against the trusted origins (route handlers get no Server Action origin check), declared
+  `Content-Length` at most 5 MB plus envelope, the body read with a hard cap, an unticked consent box
+  (`consent=yes`, time stored), and the file gate: extension, declared type and first bytes must all
+  say PDF or all say DOCX. Limits: 3 stored CVs per user, 10 uploads per rolling 24 hours (counted
+  from `audit_event`, under a per-user advisory lock). The answer carries fixed messages only.
+- **Storage** (`src/lib/storage`): generated keys `cv/{userId}/{documentId}` (the user's file name is
+  display text only), `local` (development and tests; files `0600`; refused in production) or `s3`
+  (private bucket, SigV4 signed in code and checked against AWS's published example, path-style,
+  redirects refused, `https` except a loopback endpoint). Originals are never served back.
+- **Worker order** (`process-document.ts`): claim as owner → read file → **ClamAV `INSTREAM` scan**
+  before any parser (infected: file deleted at once, `rejected`; scanner down: retried, then failed
+  closed) → local-only gateway obtained before any text exists → parse → one model call → Zod →
+  grounding in code → suggestions stored. `CV_SCANNER=none` is refused in production.
+- **Parsing limits:** PDF in a `worker_threads` thread (128 MB heap, 20 s, pdf.js with
+  `isEvalSupported: false`, no fonts), at most 10 pages and 20 000 characters; DOCX through a small
+  ZIP reader (no ZIP64, no encrypted entries, at most 200 entries, `word/document.xml` inflated with a
+  5 MB cap; a DOCTYPE or ENTITY declaration is refused). Tests include a zip bomb, an entity
+  declaration, an encrypted archive and a truncated file.
+- **Grounding:** a suggestion is kept only if it appears in the CV text; a summary only if every
+  sentence does; a month only if its year does. Contact details are not asked for.
+- **Review:** suggestions are unticked and editable; only ticked items are applied, each through the
+  candidate-profile use case and validation, and only positions that were suggested are read
+  (`review-input.ts`). The CV module imports no other feature (`boundary.test.ts`).
+- **Retention and deletion:** a rejected or failed document's file and text are deleted at once;
+  `purge_after` is 30 days after the CV became ready, reset to 30 days after review; the worker's
+  sweep deletes the file, then the row (text and suggestions). User deletion deletes the file first,
+  then the row, so a storage failure leaves nothing half-deleted. Audit: `cv.uploaded`, `cv.ready`,
+  `cv.rejected`, `cv.applied`, `cv.dismissed`, `cv.deleted`, `cv.purged`.
+- **Logs:** ids, codes and counts only (`cvId` was added to the allowlist); never the file name,
+  text, prompt or answer (tested with markers).
+- **Limit:** deleting a user removes the rows by cascade but not stored files; there is no account
+  deletion flow yet.
+
+## Job import from a link (ADR 0018)
+
+- The pasted link is **never fetched**. `matchJobLink` parses it and accepts only Greenhouse
+  (`boards.greenhouse.io`, `job-boards.greenhouse.io`) and Lever (`jobs.lever.co`,
+  `jobs.eu.lever.co`) posting links whose slug and id pass strict patterns; the request goes to a
+  fixed API URL built in code. Any other link: "This job source is not supported yet", no request.
+- Each source is off until listed in `JOB_IMPORT_SOURCES` (empty by default).
+- **Compliance record.** Greenhouse Job Board API and Lever Postings API: documented, unauthenticated
+  read APIs for published postings, intended for building job sites (checked 2026-12-03 from their
+  developer documentation). The current terms of service were not read in full; the owner confirms
+  them before switching a source on.
+- **Fetch hardening** (`src/lib/net/public-json-fetch.ts`): host allowlist, `https` on 443 only, no
+  credentials or cookies, our own DNS lookup that refuses any non-public answer (private, loopback,
+  link-local and metadata, CGNAT, multicast, reserved, IPv4-mapped) and connects to the checked
+  address, no redirects, 8 s timeout, 1 MB streamed cap, `application/json` only, one request.
+- **Untrusted content:** Zod-validated; HTML reduced to plain text in code (scripts, styles and
+  comments removed, entities decoded last); a posting link from the API is kept only if it is https on
+  the source's own host. Nothing is rendered as HTML.
+- **Provenance:** the import fills the normal form; nothing is saved until the user submits it. The
+  saved job keeps `import_source`/`imported_at` only with a valid HMAC proof for the same user and
+  link, at most an hour old (a forged, replayed or edited one saves a manual job). 30 imports per
+  user per hour (`audit_event`, failed requests counted).
+- **Logs:** a refused link is logged as `job.import_refused` with `invalid_link`, `not_supported` or
+  `rate_limited`; a failed request as `job.import_failed` with the fetch's own code (`host`,
+  `resolution`, `blocked_address` for a non-public DNS answer, `status`, `not_found`, `too_large`,
+  `type`, `timeout`, `network`, `json`). Never the link, the address or the posting.
+
 ## AI features
 
 The AI gateway, the Ollama and demo providers, requirements extraction and grounding, owner-scoped persistence, the queue and worker, the requirements and match UI, and job drafts are implemented. This section is the contract these features must meet (`docs/ai-architecture.md` has the design). Update "Verification status" when an item is implemented and tested, and do not describe an item as done before then.
+
+Which provider may see which data, in one place: [ADR 0020](decisions/0020-ai-provider-privacy-controls.md).
 
 ### Trust boundaries and who enforces what
 

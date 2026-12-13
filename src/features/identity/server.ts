@@ -2,7 +2,12 @@ import "server-only";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { User } from "@/lib/auth";
-import { UnauthenticatedError, requireUserFromHeaders } from "@/lib/authz";
+import {
+  type SignInMethod,
+  UnauthenticatedError,
+  getSignInMethods,
+  requireUserFromHeaders,
+} from "@/lib/authz";
 
 /**
  * For Server Components, layouts and server actions: returns the signed-in user or
@@ -16,4 +21,13 @@ export async function requireUser(): Promise<User> {
     if (error instanceof UnauthenticatedError) redirect("/sign-in");
     throw error;
   }
+}
+
+export type { SignInMethod };
+
+/** The signed-in user's sign-in methods (password, Google, LinkedIn); redirects when signed out. */
+export async function requireSignInMethods() {
+  const result = await getSignInMethods(await headers());
+  if (!result) redirect("/sign-in");
+  return result;
 }

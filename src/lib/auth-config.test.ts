@@ -6,7 +6,9 @@ import {
   authAdvanced,
   authIpAddress,
   authRateLimit,
-  googleSocialProvider,
+  enabledSocialProviders,
+  socialProviders,
+  withoutProviderTokens,
   resolveTrustedOrigins,
 } from "./auth-config";
 
@@ -108,17 +110,60 @@ describe("origin validation settings", () => {
   });
 });
 
-describe("Google social provider", () => {
-  it("stays disabled without a complete credential pair", () => {
-    expect(googleSocialProvider()).toBeUndefined();
-    expect(googleSocialProvider("client-id")).toBeUndefined();
-    expect(googleSocialProvider(undefined, "client-secret")).toBeUndefined();
+describe("socialProviders", () => {
+  it("enables a provider only with its complete credential pair", () => {
+    expect(socialProviders({})).toEqual({});
+    expect(socialProviders({ googleClientId: "id" })).toEqual({});
+    expect(socialProviders({ linkedinClientSecret: "s" })).toEqual({});
+    expect(enabledSocialProviders({ googleClientId: "id", googleClientSecret: "s" })).toEqual([
+      "google",
+    ]);
+    expect(
+      enabledSocialProviders({
+        googleClientId: "id",
+        googleClientSecret: "s",
+        linkedinClientId: "l",
+        linkedinClientSecret: "ls",
+      }),
+    ).toEqual(["google", "linkedin"]);
   });
 
-  it("passes the complete credential pair to Better Auth", () => {
-    expect(googleSocialProvider("client-id", "client-secret")).toEqual({
-      google: { clientId: "client-id", clientSecret: "client-secret" },
+  it("passes the pair to Better Auth and asks for no extra scope", () => {
+    const { google, linkedin } = socialProviders({
+      googleClientId: "client-id",
+      googleClientSecret: "client-secret",
+      linkedinClientId: "li-id",
+      linkedinClientSecret: "li-secret",
+    }) as Record<string, Record<string, unknown>>;
+    expect(google).toMatchObject({ clientId: "client-id", clientSecret: "client-secret" });
+    expect(linkedin).toMatchObject({ clientId: "li-id", clientSecret: "li-secret" });
+    for (const provider of [google, linkedin]) {
+      expect(provider.scope).toBeUndefined();
+      expect(provider.disableDefaultScope).toBeUndefined();
+    }
+  });
+});
+
+describe("withoutProviderTokens", () => {
+  it("nulls every token field that is present and keeps the identity", () => {
+    expect(
+      withoutProviderTokens({
+        providerId: "google",
+        accountId: "sub",
+        accessToken: "a",
+        refreshToken: "r",
+        idToken: "i",
+        accessTokenExpiresAt: new Date(),
+      }),
+    ).toEqual({
+      providerId: "google",
+      accountId: "sub",
+      accessToken: null,
+      refreshToken: null,
+      idToken: null,
+      accessTokenExpiresAt: null,
     });
+    expect(withoutProviderTokens({ scope: "openid" })).toEqual({ scope: "openid" });
   });
 });
 

@@ -16,6 +16,8 @@ describe("job form helpers", () => {
         appliedOn: null,
         followUpOn: null,
         deadlineOn: null,
+        importSource: null,
+        importedAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
       }),

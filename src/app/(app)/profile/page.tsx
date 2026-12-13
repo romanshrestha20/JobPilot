@@ -19,6 +19,8 @@ import {
   toFormValues,
 } from "@/features/candidate-profile";
 import { requireUser } from "@/features/identity/server";
+import Link from "next/link";
+import { linkClass } from "@/components/ui/link";
 
 export const metadata = { title: "Your profile · JobPilot" };
 
@@ -48,6 +50,13 @@ async function ProfileContent() {
   return (
     <div className="flex flex-col gap-6">
       <ProfileChecklist completeness={completeness} />
+      <p className="text-body-sm text-muted-foreground">
+        Have a CV?{" "}
+        <Link href="/profile/import" className={linkClass}>
+          Import details from your CV
+        </Link>{" "}
+        and choose what to add. Nothing is added without your review.
+      </p>
       <Card id="about" role="region" aria-labelledby="about-heading" className="scroll-mt-4">
         <CardHeader>
           <CardTitle id="about-heading">About you</CardTitle>

@@ -200,3 +200,69 @@ describe("Google OAuth environment rules", () => {
     expect(env.GOOGLE_CLIENT_SECRET).toBe("client-secret");
   });
 });
+
+describe("Expanded P0 settings (ADR 0016 to 0019)", () => {
+  const ollama = { ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "m" };
+
+  it("requires both LinkedIn credentials or neither", () => {
+    expect(() => parseEnv({ ...ollama, LINKEDIN_CLIENT_ID: "id" })).toThrow(/LINKEDIN_CLIENT_ID/);
+    expect(() => parseEnv({ ...ollama, LINKEDIN_CLIENT_SECRET: "s" })).toThrow(/LINKEDIN/);
+    const env = parseEnv({ ...ollama, LINKEDIN_CLIENT_ID: "id", LINKEDIN_CLIENT_SECRET: "s" });
+    expect(env.LINKEDIN_CLIENT_ID).toBe("id");
+  });
+
+  it("leaves CV import off when no storage is configured, and scans by default", () => {
+    const env = parseEnv(ollama);
+    expect(env.STORAGE_PROVIDER).toBeUndefined();
+    expect(env.CV_SCANNER).toBe("clamav");
+    expect(env.CLAMAV_PORT).toBe(3310);
+  });
+
+  it("refuses local storage and no scanning in production", () => {
+    const production = { ...ollama, NODE_ENV: "production" };
+    expect(() => parseEnv({ ...production, STORAGE_PROVIDER: "local" })).toThrow(
+      /STORAGE_PROVIDER/,
+    );
+    expect(() => parseEnv({ ...production, CV_SCANNER: "none" })).toThrow(/CV_SCANNER/);
+    expect(
+      parseEnv({ ...ollama, NODE_ENV: "development", STORAGE_PROVIDER: "local" }).STORAGE_LOCAL_DIR,
+    ).toBe(".data/uploads");
+  });
+
+  it("requires the complete S3 configuration and an https endpoint", () => {
+    const s3 = {
+      ...ollama,
+      STORAGE_PROVIDER: "s3",
+      S3_ENDPOINT: "https://s3.eu-north-1.amazonaws.com",
+      S3_REGION: "eu-north-1",
+      S3_BUCKET: "jobpilot-cvs",
+      S3_ACCESS_KEY_ID: "AKIA",
+      S3_SECRET_ACCESS_KEY: "secret",
+    };
+    expect(parseEnv(s3).S3_BUCKET).toBe("jobpilot-cvs");
+    expect(() => parseEnv({ ...s3, S3_BUCKET: "" })).toThrow(/S3_BUCKET/);
+    expect(() => parseEnv({ ...s3, S3_ENDPOINT: "http://minio.internal:9000" })).toThrow(
+      /S3_ENDPOINT/,
+    );
+    expect(() => parseEnv({ ...s3, S3_ENDPOINT: "https://u:p@s3.example.com" })).toThrow(
+      /S3_ENDPOINT/,
+    );
+    expect(() => parseEnv({ ...s3, S3_ENDPOINT: "https://s3.example.com/bucket" })).toThrow(
+      /S3_ENDPOINT/,
+    );
+    expect(parseEnv({ ...s3, S3_ENDPOINT: "http://127.0.0.1:9000" }).S3_ENDPOINT).toBe(
+      "http://127.0.0.1:9000",
+    );
+  });
+
+  it("parses the approved job-import sources and nothing else", () => {
+    expect(parseEnv(ollama).JOB_IMPORT_SOURCES).toEqual([]);
+    expect(
+      parseEnv({ ...ollama, JOB_IMPORT_SOURCES: " Greenhouse, lever,greenhouse " })
+        .JOB_IMPORT_SOURCES,
+    ).toEqual(["greenhouse", "lever"]);
+    expect(() => parseEnv({ ...ollama, JOB_IMPORT_SOURCES: "greenhouse,indeed" })).toThrow(
+      /JOB_IMPORT_SOURCES/,
+    );
+  });
+});

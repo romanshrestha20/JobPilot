@@ -34,11 +34,21 @@ import {
   draftExpireInSeconds,
   findSkillKeys,
 } from "@/features/job-drafts";
+import {
+  CV_MAX_ATTEMPTS,
+  CV_QUEUE_NAME,
+  CV_RETRY_DELAY_MAX_SECONDS,
+  CV_RETRY_DELAY_SECONDS,
+  createCvImportWorker,
+  cvExpireInSeconds,
+} from "@/features/cv-import/processing";
 import { createJobTextReader } from "@/features/job-intake/reader";
 import { createLocalDraftGateway } from "@/lib/ai";
 import { env } from "@/lib/env";
 import { log } from "@/lib/log";
+import { createConfiguredScanner } from "@/lib/malware-scan";
 import { createWorkerQueue } from "@/lib/queue";
+import { createConfiguredStorage } from "@/lib/storage";
 import { createAnalysisWorker } from "./analysis-worker";
 
 async function main() {
@@ -88,6 +98,19 @@ async function main() {
     llmTimeoutMs: env.LLM_TIMEOUT_MS,
   });
 
+  // CV import (ADR 0017): only when storage is configured. The processor scans, parses in a
+  // bounded thread and calls only the verified-local Ollama.
+  const storage = createConfiguredStorage(env);
+  const cvImport = storage
+    ? createCvImportWorker({
+        db,
+        storage,
+        scanner: createConfiguredScanner(env),
+        sender: { send: (name, payload, options) => queue.send(name, payload, options) },
+        llmTimeoutMs: env.LLM_TIMEOUT_MS,
+      })
+    : null;
+
   const worker = createAnalysisWorker({
     queue,
     queueName: ANALYSIS_QUEUE_NAME,
@@ -114,6 +137,23 @@ async function main() {
         processor: draftProcessor,
         recovery: draftRecovery,
       },
+      ...(cvImport
+        ? [
+            {
+              label: "cv",
+              queueName: CV_QUEUE_NAME,
+              queueSettings: {
+                policy: "short" as const,
+                retryLimit: CV_MAX_ATTEMPTS,
+                retryDelaySeconds: CV_RETRY_DELAY_SECONDS,
+                retryDelayMaxSeconds: CV_RETRY_DELAY_MAX_SECONDS,
+                expireInSeconds: cvExpireInSeconds(env.LLM_TIMEOUT_MS),
+              },
+              processor: cvImport.processor,
+              recovery: cvImport.recovery,
+            },
+          ]
+        : []),
     ],
     logger: log,
   });

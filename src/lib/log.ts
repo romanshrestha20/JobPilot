@@ -21,6 +21,8 @@ export type LogFields = {
   analysisId?: string;
   /** Opaque id of a job draft run. */
   draftId?: string;
+  /** Opaque id of an uploaded CV document (never its file name or content). */
+  cvId?: string;
   /** "cv_tailoring" or "cover_letter" (a fixed label, never content). */
   draftKind?: string;
   attempt?: number;
@@ -42,6 +44,7 @@ const ALLOWED_FIELDS = new Set<string>([
   "jobId",
   "analysisId",
   "draftId",
+  "cvId",
   "draftKind",
   "attempt",
   "droppedUngrounded",

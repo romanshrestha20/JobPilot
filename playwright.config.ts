@@ -15,6 +15,17 @@ const testDatabaseUrl = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL,
 
 const FAKE_OLLAMA_PORT = 11499;
 const FAKE_OLLAMA_URL = `http://127.0.0.1:${FAKE_OLLAMA_PORT}`;
+const FAKE_S3_PORT = 11498;
+
+// CV storage for both the web server and the worker: the loopback S3 stand-in (e2e/fake-s3.ts).
+const S3_ENV = {
+  STORAGE_PROVIDER: "s3",
+  S3_ENDPOINT: `http://127.0.0.1:${FAKE_S3_PORT}`,
+  S3_REGION: "us-east-1",
+  S3_BUCKET: "jobpilot-e2e",
+  S3_ACCESS_KEY_ID: "e2e-access-key",
+  S3_SECRET_ACCESS_KEY: "e2e-secret-key",
+};
 
 export default defineConfig({
   testDir: "./e2e",
@@ -77,7 +88,17 @@ export default defineConfig({
         // the part of a reverse proxy. The header is believed only because a proxy is declared;
         // this address is never one the tests use as a client.
         AUTH_TRUSTED_PROXIES: "10.255.255.254",
+        ...S3_ENV,
+        // The import form is shown; no e2e test makes a request to Greenhouse or Lever.
+        JOB_IMPORT_SOURCES: "greenhouse,lever",
       },
+    },
+    {
+      command: "pnpm exec tsx e2e/fake-s3.ts",
+      wait: { stdout: /fake-s3 listening/ },
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { FAKE_S3_PORT: String(FAKE_S3_PORT) },
     },
     {
       // A stand-in for a local Ollama, on loopback (e2e/fake-ollama.ts). Job drafts never use the
@@ -109,6 +130,10 @@ export default defineConfig({
         LLM_MODEL: "e2e-fake-model",
         // The demo provider needs an explicit development or test environment.
         NODE_ENV: "test",
+        ...S3_ENV,
+        // No ClamAV in e2e; allowed only outside production. Scanning is covered by
+        // src/lib/malware-scan.test.ts and the processor tests.
+        CV_SCANNER: "none",
       },
     },
   ],

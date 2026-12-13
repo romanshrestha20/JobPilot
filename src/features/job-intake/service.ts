@@ -63,6 +63,8 @@ function toDto(record: JobRecord): JobDto {
     appliedOn: record.appliedOn,
     followUpOn: record.followUpOn,
     deadlineOn: record.deadlineOn,
+    importSource: (record.importSource as JobDto["importSource"]) ?? null,
+    importedAt: record.importedAt ?? null,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -114,7 +116,14 @@ export function createJobService(repository: JobRepository) {
     async createMyJob(
       user: { id: string },
       input: unknown,
-      options: { allowDuplicate?: boolean } = {},
+      options: {
+        allowDuplicate?: boolean;
+        /**
+         * Checks the form's import proof against the validated link (ADR 0018). The job keeps
+         * its import source only when this returns one; otherwise it is saved as a manual job.
+         */
+        verifyImport?: (sourceUrl: string | null) => { source: string; importedAt: Date } | null;
+      } = {},
     ): Promise<CreateJobResult> {
       const parsed = jobInputSchema.safeParse(input);
       if (!parsed.success) return { ok: false, reason: "invalid", errors: parsed.error.issues };
@@ -123,7 +132,8 @@ export function createJobService(repository: JobRepository) {
         const duplicates = await findMyDuplicates(user, parsed.data);
         if (duplicates.length > 0) return { ok: false, reason: "duplicate", duplicates };
       }
-      const record = await repository.create(user.id, parsed.data);
+      const provenance = options.verifyImport?.(parsed.data.sourceUrl) ?? null;
+      const record = await repository.create(user.id, parsed.data, provenance);
       return { ok: true, job: toDto(record) };
     },
 

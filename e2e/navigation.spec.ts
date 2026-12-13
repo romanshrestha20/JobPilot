@@ -45,6 +45,7 @@ test.describe("application shell (desktop)", () => {
       ["Home", "/"],
       ["My jobs", "/jobs"],
       ["My profile", "/profile"],
+      ["Account", "/account"],
     ]);
 
     // Every link leads to a real page inside the shell (no dead links).
@@ -85,7 +86,16 @@ test.describe("application shell (desktop)", () => {
     origin,
   }) => {
     const detail = await setUp(page, registeredUser.email, origin, registeredUser);
-    for (const path of ["/", "/jobs", "/jobs/new", detail, `${detail}/edit`, "/profile"]) {
+    for (const path of [
+      "/",
+      "/jobs",
+      "/jobs/new",
+      detail,
+      `${detail}/edit`,
+      "/profile",
+      "/profile/import",
+      "/account",
+    ]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
       await expect(page.getByRole("main")).toHaveCount(1);
@@ -296,7 +306,16 @@ test.describe("mobile navigation (375px)", () => {
     const detail = await setUp(page, registeredUser.email, origin, registeredUser);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
-      for (const path of ["/", "/jobs", "/jobs/new", detail, `${detail}/edit`, "/profile"]) {
+      for (const path of [
+        "/",
+        "/jobs",
+        "/jobs/new",
+        detail,
+        `${detail}/edit`,
+        "/profile",
+        "/profile/import",
+        "/account",
+      ]) {
         await page.goto(path);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();

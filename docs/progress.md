@@ -1,7 +1,7 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-12-01** (branch
-`feat/mvp-completion`, the autonomous MVP completion run). Update
+Derived from the code, migrations and test runs, last reconciled **2026-12-03** (branch
+`feat/mvp-completion`, the expanded-P0 pass). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
 `docs/architecture.md`; reasons in `docs/decisions/`.
@@ -97,6 +97,73 @@ database has all of them (the test harness applies them). No other database exis
 `0013` to `0016` as an explicit deploy step (`docs/deployment.md`).
 
 ## In progress
+
+**Expanded P0 (owner, 2026-12-03; ADRs 0016 to 0020).** Implemented and committed as `45c09c6`
+after owner approval. Migration `0019` is applied to the local development database `jobpilot` and
+the `*_test` database.
+"Implemented" below means code plus passing automated tests against stand-ins (in-memory Better Auth,
+a stubbed LinkedIn token endpoint, a fake S3, a stand-in model, no scanner in e2e). **No capability
+counts as done, and P0 is not complete,** until the owner steps after the table are done.
+
+| Capability                      | Status                                                                                                                                                                                                         | Where                                                                                                                                  | Switched off / blocked                                                                 |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Google sign-in, account linking | implemented: no implicit linking by e-mail, link and unlink from `/account` with a sign-in under 10 minutes old, no provider token or picture stored, audit rows                                               | `src/lib/auth*.ts`, `src/app/(app)/account/`, `src/components/auth/`                                                                   | real round trip needs the owner's Google OAuth client                                  |
+| CV upload and extraction        | implemented: consent, file gate, private storage (`local` dev/test, `s3` prod), ClamAV before parsing, bounded PDF/DOCX parsing, local Ollama extraction, grounding, review, deletion, 30-day retention, audit | `src/features/cv-import/`, `src/lib/storage/`, `src/lib/malware-scan.ts`, `src/app/(app)/profile/import/`, `src/app/api/cv-documents/` | Gemini CV extraction (no switch exists); off until `STORAGE_PROVIDER` is set           |
+| LinkedIn sign-in                | implemented: OIDC sign-in and linking, name and e-mail only                                                                                                                                                    | same as Google                                                                                                                         | professional-history import (ADR 0019); real round trip needs the owner's LinkedIn app |
+| Job import from a link          | implemented: Greenhouse and Lever adapters, link never fetched, hardened JSON fetch, plain text, review in the normal form, signed provenance, hourly limit                                                    | `src/features/job-intake/import/`, `src/lib/net/`                                                                                      | off until the owner confirms the API terms and sets `JOB_IMPORT_SOURCES`               |
+| Cross-cutting                   | `audit_event`, env contract, compose `clamav` profile (not deployed), docs                                                                                                                                     | `src/lib/audit*.ts`, `src/lib/env-schema.ts`, compose files                                                                            | none                                                                                   |
+
+Checks run on 2026-12-13 (all local, no paid model call and no job board contacted): `pnpm lint` and
+`pnpm typecheck` pass; `pnpm format:check` is blocked by a pre-existing `.github/modernize` file;
+`pnpm test` is 1651 of 1655 (four worker preflight tests time out under the local Node/tsx runtime);
+`pnpm test:integration` is 271 of 271; `pnpm test:e2e` is 146 of 148 (the two CV-import flows wait
+for Suggestions ready because the ClamAV image has no ARM64 manifest and could not start).
+Running the integration and e2e suites at the same time makes integration tests fail (they share the
+`*_test` database); run them one after the other.
+
+Second pass the same day, against the owner's detailed brief (acceptance criteria per milestone):
+
+- **Fixed: a double submit of the CV review could add the same roles, education and projects twice.**
+  The review is now claimed (conditional UPDATE) before the first profile write; a claim that added
+  nothing is released so the user can correct the values; `cv.applied` is audited only when something
+  was added (ADR 0017, decision 13). Unit and integration tests.
+- **Callback tests:** denied consent, forged, missing, cookie-less and replayed state for Google and
+  LinkedIn, the LinkedIn round trip (token endpoint stubbed), the LinkedIn e-mail conflict, LinkedIn
+  link and unlink, and the scopes, PKCE and redirect URI in each authorization URL
+  (`src/lib/auth-linking.test.ts`, 16 tests, exact error codes).
+- **Observability:** refused job links are logged (`job.import_refused`, code only); a failed import
+  logs the fetch's own code, and a non-public DNS answer has its own code (`blocked_address`).
+- **Accessibility:** `/account` and `/profile/import` added to the one-`main`/one-`h1` and 375px checks;
+  the filled CV review form is checked at 375px and for a name on every field.
+- **Docs:** ADR 0020 (which provider may see which data); a threat model table in `docs/security.md`;
+  a release checklist in `docs/deployment.md`; the unsupported-source message now reads "This job
+  source is not supported yet."
+
+**Where the build differs from the brief, on purpose** (each is the owner's to overrule):
+
+- CV statuses are `pending`, `scanning`, `extracting`, `ready`, `rejected`, `failed`. "Reviewed" is
+  `review_outcome` with `reviewed_at`; "deleted" means the row is gone (immediately on request, or by
+  the 30-day purge). There is no `pending_upload`: the upload is one request.
+- Rejected files are deleted at once, not quarantined: nothing unsafe is kept to be exposed.
+- No contact details, name or certifications are extracted: the profile has no such fields and ADR
+  0017 does not collect contact data. "Source evidence" is grounding (a suggestion is kept only if its
+  text is in the CV); there is no confidence score.
+- No pg-boss dead-letter queue: bounded retries, then `failed: retries_exhausted` from the recovery
+  sweep, shown to the user (ADR 0017).
+- LinkedIn fills nothing in the profile: OIDC grants no headline, the picture is not stored (ADR 0016),
+  and the profile has no name field. The name is used only when a new account is created. There is no
+  "professional import" flag: ADR 0019 chose no code path at all over a switched-off flag.
+- A job import is not a saved draft: it fills the "Add a job" form and nothing is stored until the
+  user submits it. Provenance kept: the link, `import_source`, `imported_at`. Not kept: a separate
+  normalised identifier (it is derived from the link) and an adapter version (there is one version);
+  adding them needs a change to migration `0019`.
+
+Owner steps before these count as done: review and approve the commit; apply `0019` to `jobpilot`
+(`pnpm db:migrate`); Google and LinkedIn OAuth clients and one real sign-in and link each; confirm
+Greenhouse and Lever terms, then set `JOB_IMPORT_SOURCES`; run ClamAV (`docker compose --profile
+clamav up -d clamav`) and upload a real CV with a real local model; for production, a private bucket.
+`STORAGE_PROVIDER`, `CV_SCANNER` and `JOB_IMPORT_SOURCES` are in `.env.example` but not in the
+owner's `.env`, so CV import is off locally until they are added.
 
 **MVP completion run (2026-12-01).** The owner authorised committing each verified milestone, without
 pushing, deploying or paid API calls. The uncommitted work was saved first on
@@ -290,6 +357,12 @@ being worked on: qwen's preferred recall 0.57, languages recall 0.75, and the sa
 
 ## Known issues
 
+- **Expanded P0 (2026-12-03):** deleting a user removes CV rows by cascade but not their stored files
+  (no account deletion flow exists yet); a provider-only account has no "set a password" or recovery
+  flow; CV extraction quality on real CVs is unmeasured; e2e runs the worker with `CV_SCANNER=none` and
+  a fake S3, so a real ClamAV and bucket are untested; the LinkedIn provider in Better Auth does not use
+  PKCE or an ID token (state is checked); the "Account" nav item reuses the user icon.
+
 - **Drafts, from holdouts 2 and 3.** The four holdout 2 fixes (ADR 0007, "Revision 2") held on
   holdout 3. Still open: a dropped sentence can leave the next one opening "Additionally" (16 items on
   holdout 3) or cut a first paragraph after "With 2 years of professional experience," (3 skills-only
@@ -341,8 +414,8 @@ branch merged and nothing deployed without approval.
    outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter
    (needs approval).
 
-Postponed until P0 is done: CV upload and extraction ([ADR 0006](decisions/0006-storage-provider-abstraction.md)),
-LinkedIn and GitHub imports, automated job discovery, interview preparation, career development,
+Postponed until P0 is done: LinkedIn professional-history import (needs LinkedIn's approval, ADR 0019),
+GitHub import, automated job discovery, interview preparation, career development,
 notifications and reminders, analytics and a dashboard, semantic matching with pgvector, drafts in other
 languages.
 

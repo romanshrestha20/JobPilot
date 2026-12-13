@@ -1,7 +1,8 @@
 # ADR 0006: Storage behind a provider port (local, S3-compatible, Cloudinary)
 
-- **Status:** Proposed. **Not implemented:** no storage code, upload route or storage variable exists in
-  the repo. This record preserves the design from the earlier architecture notes, now deleted.
+- **Status:** Accepted 2026-12-03 in a narrower form by ADR 0017: adapters `local` (development and
+  tests) and `s3` (production); no Cloudinary adapter and no signed download URL. The text below is the
+  original proposal, kept for history; ADR 0017 is what is built.
 - **Related:** CV upload in `docs/progress.md` ("Next").
 
 ## Context

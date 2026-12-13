@@ -4,8 +4,16 @@ import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/features/identity/server";
 import { readAllowDuplicate, readJobForm, toFieldErrors } from "./form";
-import type { JobFormState, JobStatusFormState } from "./form";
-import { createMyJob, deleteMyJob, updateMyJob, updateMyJobStatus } from "./index";
+import type { JobFormState, JobFormValues, JobStatusFormState } from "./form";
+import { IMPORT_MESSAGES } from "./import/import-service";
+import type { JobSource } from "./import/sources";
+import {
+  createMyJobFromForm,
+  deleteMyJob,
+  previewJobImport,
+  updateMyJob,
+  updateMyJobStatus,
+} from "./index";
 import { JOB_STATUS_LABELS } from "./validation";
 
 /**
@@ -18,8 +26,10 @@ export async function createJobAction(
 ): Promise<JobFormState> {
   const user = await requireUser();
   const values = readJobForm(formData);
-  const result = await createMyJob(user, values, {
+  const token = formData.get("importProvenance");
+  const result = await createMyJobFromForm(user, values, {
     allowDuplicate: readAllowDuplicate(formData),
+    importToken: typeof token === "string" && token !== "" ? token : null,
   });
 
   if (!result.ok) {
@@ -92,4 +102,43 @@ export async function deleteJobAction(formData: FormData): Promise<void> {
   const deleted = await deleteMyJob(user, typeof id === "string" ? id : "");
   if (!deleted) notFound();
   redirect("/jobs?deleted=1");
+}
+
+export type JobImportState =
+  | { status: "idle" }
+  | { status: "error"; message: string; link: string }
+  | {
+      status: "ready";
+      source: JobSource;
+      values: JobFormValues;
+      provenance: string;
+      /** Changes with every import so the form below starts fresh. */
+      key: string;
+    };
+
+/**
+ * "Import from a link" on the Add-a-job page (ADR 0018). Fills the form for review; saves
+ * nothing. Unsupported links get the fixed "not supported yet" message and no request is made.
+ */
+export async function previewJobImportAction(
+  _previous: JobImportState,
+  formData: FormData,
+): Promise<JobImportState> {
+  const user = await requireUser();
+  const link = formData.get("link");
+  const pasted = typeof link === "string" ? link : "";
+  const result = await previewJobImport(user, pasted);
+  if (!result.ok)
+    return {
+      status: "error",
+      message: IMPORT_MESSAGES[result.reason],
+      link: pasted.slice(0, 2048),
+    };
+  return {
+    status: "ready",
+    source: result.source,
+    values: result.values,
+    provenance: result.provenance,
+    key: `${Date.now()}`,
+  };
 }

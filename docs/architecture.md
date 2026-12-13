@@ -19,8 +19,8 @@ src/lib/            shared infrastructure (below)
 src/worker/         the worker process: wires queues to feature processors
 src/proxy.ts        optimistic redirect for signed-out visitors (not an authorization boundary)
 src/test/           test-database guard and integration helpers
-drizzle/            generated SQL migrations 0000 to 0015 (+ meta/; which are applied where: docs/progress.md)
-e2e/                Playwright specs and a fake Ollama
+drizzle/            generated SQL migrations 0000 to 0019 (+ meta/; which are applied where: docs/progress.md)
+e2e/                Playwright specs, a fake Ollama and a fake S3 bucket
 scripts/            ai-eval.ts, ai-eval-drafts.ts, migrate.ts
 ```
 
@@ -30,10 +30,11 @@ scripts/            ai-eval.ts, ai-eval-drafts.ts, migrate.ts
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `identity`          | `server.ts` only (`requireUser()`)                                                                                                                                                           | none (Better Auth tables are in `src/lib/schema.ts`)                                                                                                                |
 | `candidate-profile` | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project`, `candidate_experience_skill`, `candidate_project_skill` |
-| `job-intake`        | flat, plus `tracking/` (notes, interviews, dates, history)                                                                                                                                   | `job_posting`, `application_note`, `application_interview`, `application_event`                                                                                     |
+| `job-intake`        | flat, plus `tracking/` (notes, interviews, dates, history) and `import/` (approved job APIs)                                                                                                 | `job_posting`, `application_note`, `application_interview`, `application_event`                                                                                     |
 | `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                                                                                      |
 | `job-matching`      | `application/` and `domain/` (pure) and a composition root                                                                                                                                   | none: the score is computed on read                                                                                                                                 |
 | `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                                                                         |
+| `cv-import`         | `domain/`, `application/` (pure), `parsing/` (bounded PDF and DOCX readers), repository, schema; `index.ts` (web) and `processing.ts` (worker) are its two composition roots                 | `cv_document`                                                                                                                                                       |
 
 Each module's `index.ts` is its public surface and its composition root (it imports `server-only` and
 binds the real database to the use cases). `reader.ts` (`candidate-profile`, `job-intake`) is a narrow
@@ -48,6 +49,7 @@ app, worker  ->  feature public entries (index.ts, reader.ts, server.ts)
 job-drafts   ->  job-intake (schema, reader), job-analysis (index), candidate-profile/reader   [sources.ts, schema.ts only]
 job-matching ->  job-analysis, job-intake/reader, candidate-profile
 job-analysis ->  job-intake/schema only
+cv-import    ->  no other feature (the review action in src/app joins it with candidate-profile)
 job-intake, candidate-profile  ->  identity/server
 every module ->  src/lib (never the reverse)
 ```
@@ -58,7 +60,10 @@ every module ->  src/lib (never the reverse)
 - `job-analysis` imports no candidate-profile or identity code, so extraction cannot see candidate data.
 - `job-matching` cannot reach the AI gateway or the queue; its composition binds a queue that throws.
 - UI components never touch the database. Route handlers and Server Actions validate input and delegate.
-- These rules are enforced by `boundary.test.ts` in `job-analysis`, `job-matching` and `job-drafts`, and
+- `cv-import` never writes profile data: the route action `src/app/(app)/profile/import/actions.ts`
+  passes ticked suggestions to the candidate-profile use cases. Its PDF parser is reachable only from
+  `processing.ts`, which only the worker imports.
+- These rules are enforced by `boundary.test.ts` in `job-analysis`, `job-matching`, `job-drafts` and `cv-import`, and
   `src/app/(app)/jobs/[id]/_analysis/boundary.test.ts`; `src/test/repository-guard.test.ts` checks that
   every repository sanitises database errors. Change a rule and its test together.
 
@@ -88,6 +93,21 @@ input, one draft call, grounding, and at most one correction call where it can c
 `job_draft` row. Edits are stored apart from the generated text. The evaluation harness runs the same
 `generateDraft` ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)).
 
+**Identity providers (ADR 0016, 0019).** Google and LinkedIn through Better Auth, keyed by the
+provider subject. No implicit linking by e-mail; linking and unlinking from `/account` with a recent
+sign-in; no provider token stored (`databaseHooks`); `audit_event` rows for link and unlink.
+
+**CV import (ADR 0017).** `/profile/import` → `POST /api/cv-documents` (session, origin, size cap,
+consent, file gate) → `cv_document` row and `cv.uploaded` audit row (per-user lock and limits) → file
+to private storage → queue `cv-import.process` with `{ documentId, userId }` → worker: claim, read,
+ClamAV scan, local-only gateway, bounded parse, one model call, grounding → `ready` with suggestions →
+review action applies ticked items through candidate-profile → retention sweep purges after 30 days.
+
+**Job import (ADR 0018).** `/jobs/new` → `previewJobImportAction` → `matchJobLink` (approved source and
+strict ids, or "not supported yet" with no request) → hardened JSON fetch from the fixed API host →
+plain-text form values and a signed provenance token → the user saves the normal form →
+`createMyJobFromForm` keeps the import source only with a valid token.
+
 **Application tracking.** Plain Server Actions in `job-intake/tracking`; status changes and their history
 event are written in one transaction.
 
@@ -104,6 +124,10 @@ event are written in one transaction.
 | `log.ts`                                                                               | allowlist logger                                                        |
 | `queue.ts`                                                                             | the only file that imports pg-boss                                      |
 | `ai/`                                                                                  | gateway, Ollama and demo providers, local-only transport (`local-*.ts`) |
+| `audit.ts`, `audit-events.ts`                                                          | `audit_event` writes and counts (fixed event names, ids only)           |
+| `storage/`                                                                             | private file storage port: `local` (dev/test) and `s3` (SigV4 in code)  |
+| `malware-scan.ts`                                                                      | ClamAV `INSTREAM` client, fails closed                                  |
+| `net/`                                                                                 | public-address check and the hardened JSON fetch for job import         |
 | `eval/`                                                                                | numeric and report helpers shared by the evaluation CLIs                |
 
 Keep `shared` code generic. Put code in a module until a second module needs it.

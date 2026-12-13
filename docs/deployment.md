@@ -38,6 +38,8 @@ verified production deployment.
    Migration `0017` (ADR 0013) widens two `job_analysis` constraints and adds the nullable
    `requested_provider` column; it is needed before code from that release runs.
    Migration `0018` adds the `application_interview` table.
+   Migration `0019` (ADRs 0016 to 0018) adds the `audit_event` and `cv_document` tables and two
+   nullable `job_posting` columns (`import_source`, `imported_at`) with a CHECK; it only adds.
 4. Gemini, the primary provider (ADR 0015): set `GEMINI_API_KEY` and `GEMINI_MODEL` in
    `.env.production` (runtime secrets, never in the image). With `LLM_PROVIDER=gemini` (the default) the
    web and worker containers refuse to start without them. The worker needs outbound HTTPS to
@@ -45,6 +47,19 @@ verified production deployment.
 5. Start: `... up -d --profile ollama`. The sidecar is needed for drafts, which never use Gemini. Then
    run `... exec ollama ollama pull <LLM_MODEL>`, and `<LLM_DRAFT_MODEL>` if set. Without it, drafts are
    refused and the rest of the app works.
+   5a. Optional sign-in providers (ADR 0016, 0019): set `GOOGLE_CLIENT_ID`/`_SECRET` and
+   `LINKEDIN_CLIENT_ID`/`_SECRET` from the owner's OAuth clients, and register
+   `${BETTER_AUTH_URL}/api/auth/callback/google` and `.../callback/linkedin` exactly. LinkedIn needs only
+   the self-service "Sign In with LinkedIn using OpenID Connect" product.
+   5b. CV import (ADR 0017), optional: a private S3-compatible bucket (block all public access, default
+   encryption on, no bucket policy granting reads, a key limited to `s3:PutObject`, `s3:GetObject` and
+   `s3:DeleteObject` on that bucket), then `STORAGE_PROVIDER=s3` and the five `S3_*` values. Start the
+   scanner with `--profile clamav` (signatures download on first start) and keep `CV_SCANNER=clamav`,
+   `CLAMAV_HOST=clamav`. The worker needs outbound HTTPS to the bucket and a local Ollama model (the
+   `ollama` profile), as drafts do. Without storage the CV page says upload is not set up.
+   5c. Job import (ADR 0018), optional: after confirming the source's API terms, set
+   `JOB_IMPORT_SOURCES=greenhouse,lever` (or one of them). The web container then needs outbound HTTPS
+   to `boards-api.greenhouse.io`, `api.lever.co` and `api.eu.lever.co`, and to nothing else for this.
 6. Check: `... ps` shows `web` healthy; `curl -i http://127.0.0.1:${WEB_PORT:-3000}/api/health` returns 200.
 7. Point the reverse proxy at `127.0.0.1:${WEB_PORT}`. It must append to `X-Forwarded-For`, and the
    address it connects from must be listed in `AUTH_TRUSTED_PROXIES` (see `docs/security.md`).
@@ -107,6 +122,34 @@ written since). After `0017`, a rollback to code from before it also has to cope
 `provider` or `failure_code` is `gemini`, `rate_limited` or `provider_changed`; the old constraints cannot
 be restored while such rows exist (ADR 0013). Prefer additive migrations and ship the code that stops using a column before the migration
 that drops it.
+
+### Release checklist for the expanded P0 (ADRs 0016 to 0020)
+
+Nothing here has been done on a real server; each item is an owner step. Tick them in order.
+
+- **Backups and migration.** Take and restore-check a dump; read `drizzle/0019_*.sql` (additive: two
+  tables, two nullable columns, CHECKs); run `migrate`. Rollback after `0019`: older code ignores the new
+  tables and columns, so the previous tag runs as is; the tables only go with a restore.
+- **Secrets.** Google and LinkedIn client secrets, the S3 key and `BETTER_AUTH_SECRET` only in
+  `.env.production`; none in the image, the repository or a log. Rotate any that were ever pasted
+  elsewhere.
+- **Identity.** Callback URLs registered exactly; one real sign-in, link and unlink with each provider;
+  an existing password user signing in with a provider is refused with the connect-from-Account message.
+- **CV import.** Bucket private (a public read of a known key fails); ClamAV running and healthy, and
+  the EICAR test file is refused as `malware_detected`; one real PDF and DOCX through a real local model
+  and reviewed; deletion removes the object; `CV_SCANNER=none` and `STORAGE_PROVIDER=local` are refused
+  by production env validation (they are).
+- **Job import.** The terms check recorded in `docs/security.md` before `JOB_IMPORT_SOURCES` lists a
+  source; the egress allowlist limited to the three API hosts; an unsupported link answers "not
+  supported yet".
+- **Privacy.** `LLM_PROVIDER` only affects job extraction (ADR 0020); drafts and CV extraction reach
+  only the `ollama` sidecar. The upload consent text matches the deployed retention (30 days).
+- **Observability.** The log lines to watch are `cv.*`, `job.import*` and `auth.*` events (codes and
+  ids only); `audit_event` holds links, unlinks, CV and import events. An external error reporter is
+  still not set up (`docs/progress.md`).
+- **Accessibility.** Keyboard and screen-reader pass of sign-in errors, `/account`, `/profile/import`
+  (upload, progress, review, delete) and the job import field on a real device; the automated checks
+  cover 375px layout and field names only.
 
 ## Security notes
 

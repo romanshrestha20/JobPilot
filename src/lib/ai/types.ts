@@ -2,7 +2,12 @@ import type { ZodType } from "zod";
 import type { AiErrorCode } from "./errors";
 
 /** Tasks the gateway knows about. Each one has a schema owned by the feature that asks. */
-export type AiTask = "extract_job_requirements" | "draft_cv_tailoring" | "draft_cover_letter";
+export type AiTask =
+  | "extract_job_requirements"
+  | "draft_cv_tailoring"
+  | "draft_cover_letter"
+  // CV import (ADR 0017): candidate data, so only ever through the local-only gateway.
+  | "extract_cv_profile";
 
 export type ProviderName = "ollama" | "gemini" | "demo";
 

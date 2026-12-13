@@ -27,7 +27,10 @@ export const NAV_GROUPS: NavGroup[] = [
   },
   {
     label: "Personal",
-    items: [{ label: "My profile", href: "/profile", icon: "user", match: "section" }],
+    items: [
+      { label: "My profile", href: "/profile", icon: "user", match: "section" },
+      { label: "Account", href: "/account", icon: "user", match: "section" },
+    ],
   },
 ];
 

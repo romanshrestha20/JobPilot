@@ -410,6 +410,15 @@ The only feature allowed to send candidate data to a model. Privacy rules and li
 - **Prompts:** `draft-cv-tailoring.v7` and `draft-cover-letter.v7` (v6 added roles and projects; v7 was tuned on holdout 4) say how to build a sentence from its cited facts and list the wording grounding removes (outcomes and praise such as "robust", "ensured", "proven", "expertise"); the letter has a fixed fact-based layout (role and company with only the headline and years, evidence, other skills, languages without a level, no number of years without a `years` fact). Examples name no real value: v4's example "English and Finnish" was copied into letters of candidates who list no Finnish. The wording was chosen on the tuning split only.
 - **Known gaps:** a name that is also an ordinary lower-case word, or a name the candidate's evidence writes in another form, is outside the name rule. Measured results and remaining limits: `docs/ai-eval.md`.
 
+## CV extraction (ADR 0017)
+
+The second use of candidate data. Privacy rules and limits: `docs/security.md` ("CV import").
+
+- **Module:** `src/features/cv-import/`; task `extract_cv_profile` runs only through `createLocalCvGateway` (the configured Ollama, verified local, `LLM_DRAFT_MODEL` or `LLM_MODEL`); there is no Gemini path and the processor refuses an answer whose provider is not `ollama`.
+- **Prompt:** `cv-extract.v1` (`domain/prompt.ts`): copy words exactly, leave out what the CV does not state, no contact details; the CV text is fenced and declared to be data.
+- **Output:** `extractionOutputSchema` (sizes bounded, unknown keys dropped), then `groundExtraction` (`domain/grounding.ts`): skills, titles, organisations, institutions, qualifications and project names must appear in the text as whole words; a summary only if every sentence appears; descriptions keep only their sentences that appear; a month only if its year appears ("present" means no end month). The stored `proposal` (`schemaVersion: 1`) counts what was dropped.
+- **Not measured:** extraction quality on real CVs. Grounding bounds what a model can add, not what it misses; the user reviews everything.
+
 ## Evaluation harness
 
 Moved to `docs/ai-eval.md` (suites, metrics, acceptance criteria, real-model runs).
@@ -420,6 +429,6 @@ Moved to `docs/ai-eval.md` (suites, metrics, acceptance criteria, real-model run
 - An AI explanation of the match (section 7.9).
 - Persisted score history.
 - Dictionary beyond 44 skills, stored aliases, `skill` tables, and mapping stored candidate skill keys.
-- CV upload and extraction, PDF export, drafts in other languages, interview preparation.
+- PDF export, drafts in other languages, interview preparation. (CV upload and extraction exist since 2026-12-03; see "CV extraction".)
 - Extraction: real-model results on its holdout that meet the proposed acceptance criteria.
 - Drafts: holdout 5 (2026-11-09) met 8 of the 9 computed criteria and missed the letter defect rate (0.16, target 0.10); the human audit of 40 drafts has not been done (`docs/ai-eval.md`).

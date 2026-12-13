@@ -151,12 +151,18 @@ export type JobDto = {
   appliedOn: string | null;
   followUpOn: string | null;
   deadlineOn: string | null;
+  /** Where the job was imported from (ADR 0018), or null for a job entered by hand. */
+  importSource: "greenhouse" | "lever" | null;
+  importedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
-/** List rows omit the (large) description. */
-export type JobSummaryDto = Omit<JobDto, "description" | "updatedAt">;
+/** List rows omit the (large) description and the import details. */
+export type JobSummaryDto = Omit<
+  JobDto,
+  "description" | "updatedAt" | "importSource" | "importedAt"
+>;
 
 /** The deadline filter on the job list: only "soon" exists; anything else means no filter. */
 export function parseDeadlineFilter(value: unknown): "soon" | undefined {

@@ -17,7 +17,14 @@ vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect, notFound }));
 vi.mock("@/features/identity/server", () => ({ requireUser }));
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("./index", () => ({ createMyJob, deleteMyJob, updateMyJob, updateMyJobStatus }));
+// The create action goes through `createMyJobFromForm`, which also checks an import proof.
+vi.mock("./index", () => ({
+  createMyJobFromForm: createMyJob,
+  previewJobImport: vi.fn(),
+  deleteMyJob,
+  updateMyJob,
+  updateMyJobStatus,
+}));
 
 const { createJobAction, deleteJobAction, updateJobAction, updateJobStatusAction } =
   await import("./actions");
@@ -76,13 +83,37 @@ describe("createJobAction", () => {
 
     const state = await createJobAction(idle, form(fields));
     expect(state).toMatchObject({ status: "duplicate", duplicates });
-    expect(createMyJob.mock.calls[0][2]).toEqual({ allowDuplicate: false });
+    expect(createMyJob.mock.calls[0][2]).toEqual({ allowDuplicate: false, importToken: null });
 
     createMyJob.mockResolvedValueOnce({ ok: true, job: { id: ID } });
     await expect(createJobAction(idle, form([...fields, ["allowDuplicate", "1"]]))).rejects.toThrow(
       "NEXT_REDIRECT",
     );
-    expect(createMyJob.mock.calls[1][2]).toEqual({ allowDuplicate: true });
+    expect(createMyJob.mock.calls[1][2]).toEqual({ allowDuplicate: true, importToken: null });
+  });
+
+  it("forwards an import proof from the form, and nothing else about the import", async () => {
+    requireUser.mockResolvedValue({ id: "user-alice" });
+    createMyJob.mockResolvedValueOnce({ ok: true, job: { id: ID } });
+    const fields: [string, string][] = [
+      ["title", "Backend engineer"],
+      ["company", "Acme"],
+      ["description", "Build services."],
+    ];
+    await expect(
+      createJobAction(
+        idle,
+        form([
+          ...fields,
+          ["importProvenance", "greenhouse.1764756000000.sig"],
+          ["importSource", "lever"],
+        ]),
+      ),
+    ).rejects.toThrow("NEXT_REDIRECT");
+    expect(createMyJob.mock.calls.at(-1)?.[2]).toEqual({
+      allowDuplicate: false,
+      importToken: "greenhouse.1764756000000.sig",
+    });
   });
 
   it("creates for the session user, forwards named fields only, then redirects", async () => {

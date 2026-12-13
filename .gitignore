@@ -46,3 +46,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local CV uploads (STORAGE_PROVIDER=local, ADR 0017). Never commit.
+/.data/

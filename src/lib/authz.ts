@@ -44,3 +44,29 @@ export function assertOwned<T extends { userId: string }>(
   if (!record || record.userId !== user.id) throw new NotFoundError();
   return record;
 }
+
+/** One way the user can sign in: a password, or an external identity (ADR 0016). */
+export type SignInMethod = { accountId: string; providerId: string };
+
+/**
+ * The signed-in user's sign-in methods and when this session began (for the recent-sign-in rule).
+ * Only Better Auth's row id and provider id are returned: never the provider subject or a token.
+ */
+export async function getSignInMethods(
+  headers: Headers,
+): Promise<{ methods: SignInMethod[]; sessionCreatedAt: Date } | null> {
+  try {
+    const session = await auth.api.getSession({ headers });
+    if (!session) return null;
+    const accounts = await auth.api.listUserAccounts({ headers });
+    return {
+      methods: accounts.map((account) => ({
+        accountId: account.id,
+        providerId: account.providerId,
+      })),
+      sessionCreatedAt: new Date(session.session.createdAt),
+    };
+  } catch (error) {
+    throw sanitizeDbError(error);
+  }
+}

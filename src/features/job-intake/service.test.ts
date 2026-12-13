@@ -17,6 +17,8 @@ const record = (overrides: Partial<JobRecord> = {}): JobRecord => ({
   appliedOn: null,
   followUpOn: null,
   deadlineOn: null,
+  importSource: null,
+  importedAt: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"),
   ...overrides,
@@ -54,8 +56,10 @@ describe("job service", () => {
     expect(repo.create).toHaveBeenCalledWith(
       "user-alice",
       expect.objectContaining({ title: "Engineer", location: null, sourceUrl: null }),
+      // No import proof: an ordinary manual job.
+      null,
     );
-    expect(result).toMatchObject({ ok: true, job: { title: "Engineer" } });
+    expect(result).toMatchObject({ ok: true, job: { title: "Engineer", importSource: null } });
     expect(result.ok && result.job).not.toHaveProperty("userId");
   });
 

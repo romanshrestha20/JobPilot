@@ -33,3 +33,13 @@ export function withUser<Ctx = unknown>(
     }
   };
 }
+
+/**
+ * A state-changing route handler must come from the application's own pages. Server Actions get
+ * this check from Next.js; route handlers do not, so they call this (CSRF defence on top of the
+ * session cookie's SameSite=Lax). The `Origin` header is required and compared exactly.
+ */
+export function hasTrustedOrigin(headers: Headers, trustedOrigins: readonly string[]): boolean {
+  const origin = headers.get("origin");
+  return origin !== null && trustedOrigins.includes(origin);
+}

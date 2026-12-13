@@ -51,7 +51,8 @@ status` first and stop if the tree changes under you.
 - Schema changes go only through Drizzle migrations. Migrations are an explicit deploy step, never run
   at app start. pg-boss owns its own `pgboss` schema.
 - `.env.example`, `src/lib/env-schema.ts` and `src/lib/ai/factory.ts` stay in sync: change one, change all three.
-- Job sources: no scraping. Use only public APIs whose terms allow it.
+- Job sources: no scraping. Use only public APIs whose terms allow it, through `job-intake/import`
+  (ADR 0018); the server never fetches a pasted link.
 - Authentication is Better Auth only; no custom session or password handling.
 - Every protected read and write: session check, authorization, and an owner check in the SQL `WHERE`.
   Validate all input with Zod. Job text, uploads, web content and model output are untrusted.
@@ -63,31 +64,35 @@ status` first and stop if the tree changes under you.
 
 ## Privacy rules
 
-- Only `job-drafts` (CV tailoring, cover letters) may send candidate profile fields to a model, and only
-  through two allowlist layers: `src/features/candidate-profile/reader.ts` (`DraftProfile`) decides what
-  the module can read, and `src/features/job-drafts/domain/model-input.ts` decides what is sent.
+- Only two modules may send candidate data to a model. `job-drafts` (CV tailoring, cover letters) sends
+  profile fields through two allowlist layers: `src/features/candidate-profile/reader.ts`
+  (`DraftProfile`) decides what the module can read, and `src/features/job-drafts/domain/model-input.ts`
+  decides what is sent. `cv-import` sends the text of the user's own uploaded CV, after a malware scan
+  and the user's consent, and stores only grounded suggestions the user reviews (ADR 0017).
 - That model is a verified-local Ollama (`createLocalOllamaGateway`). No cloud fallback. No demo fallback
-  outside development and test; failure ends the run.
+  outside development and test; failure ends the run. Gemini drafting and Gemini CV extraction are
+  disabled until a privacy review and the owner's approval (ADR 0012, 0017, 0020).
 - Extraction sees job text only. Matching (`job-matching`) is deterministic, in-process, computed on read.
 - Nothing is applied for, sent or submitted automatically. Anything external needs explicit user approval.
-- Queue payloads carry ids only (`{ analysisId, userId }`, `{ draftId, userId }`). The worker reloads
+- Queue payloads carry ids only (`{ analysisId, userId }`, `{ draftId, userId }`, `{ documentId, userId }`). The worker reloads
   data from the database as the owner. Never put profile, job or draft text in a payload.
 - Details and limits: `docs/security.md`.
 
 ## Module map
 
-| Path                             | Owns                                                             | Other modules import only                       |
-| -------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------- |
-| `src/features/identity`          | `requireUser()`, the server-side session guard                   | `server.ts`                                     |
-| `src/features/candidate-profile` | profile, skills, experience, education, projects                 | `index.ts`, `reader.ts` (read port)             |
-| `src/features/job-intake`        | job postings, status, notes, interviews, dates, status history   | `index.ts`, `reader.ts`, `schema.ts` (FKs only) |
-| `src/features/job-analysis`      | requirement extraction, grounding, `match-v1`, `job_analysis`    | `index.ts`, `schema.ts` (FKs only)              |
-| `src/features/job-matching`      | read-side match for the job page; cannot enqueue or call a model | `index.ts`                                      |
-| `src/features/job-drafts`        | CV and cover-letter drafts, grounding, evaluation (`eval/`)      | `index.ts`                                      |
-| `src/worker`                     | the pg-boss worker process (analysis and draft queues)           | nothing imports it                              |
-| `src/lib`                        | shared infra: db, auth, env, log, db-error, queue, `ai/`         | anyone; it imports no feature                   |
-| `src/app`, `src/components`      | routes and Server Actions; shared UI                             | feature entry points                            |
-| `src/test`, `e2e`, `scripts`     | test database guard; Playwright; eval CLIs, migrate              | n/a                                             |
+| Path                             | Owns                                                                                    | Other modules import only                       |
+| -------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `src/features/identity`          | `requireUser()`, the server-side session guard                                          | `server.ts`                                     |
+| `src/features/candidate-profile` | profile, skills, experience, education, projects                                        | `index.ts`, `reader.ts` (read port)             |
+| `src/features/job-intake`        | job postings, status, notes, interviews, dates, history, import                         | `index.ts`, `reader.ts`, `schema.ts` (FKs only) |
+| `src/features/job-analysis`      | requirement extraction, grounding, `match-v1`, `job_analysis`                           | `index.ts`, `schema.ts` (FKs only)              |
+| `src/features/job-matching`      | read-side match for the job page; cannot enqueue or call a model                        | `index.ts`                                      |
+| `src/features/job-drafts`        | CV and cover-letter drafts, grounding, evaluation (`eval/`)                             | `index.ts`                                      |
+| `src/features/cv-import`         | CV upload, scan, parsing, local extraction, suggestions                                 | `index.ts` (web), `processing.ts` (worker only) |
+| `src/worker`                     | the pg-boss worker process (analysis, draft and CV queues)                              | nothing imports it                              |
+| `src/lib`                        | shared infra: db, auth, env, log, audit, queue, `ai/`, `storage/`, `net/`, malware scan | anyone; it imports no feature                   |
+| `src/app`, `src/components`      | routes and Server Actions; shared UI                                                    | feature entry points                            |
+| `src/test`, `e2e`, `scripts`     | test database guard; Playwright; eval CLIs, migrate                                     | n/a                                             |
 
 Import graph, exceptions and data model: `docs/architecture.md`.
 

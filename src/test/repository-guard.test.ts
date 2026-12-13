@@ -23,11 +23,13 @@ const REPOSITORY_MODULES = [
   "features/candidate-profile/experience/repository.ts",
   "features/candidate-profile/projects/repository.ts",
   "features/candidate-profile/skills/repository.ts",
+  "features/cv-import/repository.ts",
   "features/job-analysis/repository.ts",
   "features/job-drafts/repository.ts",
   "features/job-intake/reader.ts",
   "features/job-intake/repository.ts",
   "features/job-intake/tracking/repository.ts",
+  "lib/audit.ts",
   "lib/health-repository.ts",
 ];
 
@@ -45,11 +47,13 @@ const LOAD: Record<string, () => Promise<Record<string, unknown>>> = {
     import("@/features/candidate-profile/projects/repository"),
   "features/candidate-profile/skills/repository.ts": () =>
     import("@/features/candidate-profile/skills/repository"),
+  "features/cv-import/repository.ts": () => import("@/features/cv-import/repository"),
   "features/job-analysis/repository.ts": () => import("@/features/job-analysis/repository"),
   "features/job-intake/reader.ts": () => import("@/features/job-intake/reader"),
   "features/job-intake/repository.ts": () => import("@/features/job-intake/repository"),
   "features/job-intake/tracking/repository.ts": () =>
     import("@/features/job-intake/tracking/repository"),
+  "lib/audit.ts": () => import("@/lib/audit"),
   "lib/health-repository.ts": () => import("@/lib/health-repository"),
 };
 
@@ -60,6 +64,8 @@ const COMPOSITION_ROOTS = [
   "app/api/health/route.ts",
   "features/job-drafts/sources.ts",
   "features/candidate-profile/index.ts",
+  "features/cv-import/index.ts",
+  "features/cv-import/processing.ts",
   "features/job-intake/index.ts",
   "features/job-matching/index.ts",
   "lib/auth.ts",

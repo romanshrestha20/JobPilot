@@ -1,18 +1,26 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "@better-auth/drizzle-adapter";
 import { db } from "@/lib/db";
+import { createAuditRepository } from "@/lib/audit";
 import {
+  SESSION_FRESH_AGE_SECONDS,
+  authAccount,
   authAdvanced,
+  authDatabaseHooks,
   authIpAddress,
   authRateLimit,
-  googleSocialProvider,
+  linkFreshnessGuard,
   resolveTrustedOrigins,
+  socialProviders,
 } from "@/lib/auth-config";
 import { reportAuthError, reportAuthLog } from "@/lib/auth-error";
 import { guardFactory } from "@/lib/db-error";
 import { env } from "@/lib/env";
+import { log } from "@/lib/log";
 import * as schema from "@/lib/schema";
 import { parseTrustedProxies } from "@/lib/trusted-proxies";
+
+const audit = createAuditRepository(db);
 
 export const auth = betterAuth({
   secret: env.BETTER_AUTH_SECRET,
@@ -37,7 +45,24 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
-  socialProviders: googleSocialProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
+  socialProviders: socialProviders({
+    googleClientId: env.GOOGLE_CLIENT_ID,
+    googleClientSecret: env.GOOGLE_CLIENT_SECRET,
+    linkedinClientId: env.LINKEDIN_CLIENT_ID,
+    linkedinClientSecret: env.LINKEDIN_CLIENT_SECRET,
+  }),
+  // ADR 0016: no linking by e-mail alone, no provider tokens at rest, a recent sign-in to link.
+  account: authAccount,
+  session: { freshAge: SESSION_FRESH_AGE_SECONDS },
+  hooks: { before: linkFreshnessGuard },
+  databaseHooks: authDatabaseHooks(async (event, userId, provider) => {
+    try {
+      await audit.record(userId, event, { provider });
+    } catch {
+      // The sign-in itself succeeded; a lost audit row is reported, not turned into a failure.
+      log.error({ event: "audit.write_failed", code: event, userId });
+    }
+  }),
 });
 
 export type Session = typeof auth.$Infer.Session;

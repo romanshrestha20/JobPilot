@@ -28,21 +28,43 @@ extracted requirements, see an explainable, evidence-based match, get CVs and le
 verified profile evidence, and manage the whole application lifecycle, on desktop and mobile, with
 accessibility, security and automated tests passing and a verified production deployment.
 
+**Expanded P0 (owner, 2026-12-03).** P0 also includes four capabilities moved forward from P1:
+Google sign-in with explicit account linking (ADR 0016), CV upload with private storage, ClamAV
+scanning and local-model extraction into reviewable suggestions (ADR 0017), LinkedIn sign-in with only
+the identity data LinkedIn permits (ADR 0019), and job import from a pasted link through the
+Greenhouse and Lever public APIs only (ADR 0018). P0 is complete only when all original P0
+requirements are complete and human-validated, and these four are secure, tested and documented:
+uploads private, validated, scanned, deletable and isolated per user; extraction local, gated by the
+user's consent and never auto-verified; LinkedIn professional-history import not offered; URL import
+limited to approved sources with SSRF safeguards; Gemini still primary for job extraction, Gemini
+drafting and Gemini CV extraction disabled, Ollama available for drafts and CV extraction.
+
+Status of the expanded P0 (2026-12-03; details in `docs/progress.md`):
+
+- **Implemented, not yet accepted:** all four capabilities, with automated tests against stand-ins;
+  uncommitted, waiting for the owner's review.
+- **Blocked on the owner:** OAuth clients and a real sign-in with Google and LinkedIn; the Greenhouse
+  and Lever terms check (both sources stay off until then); a running ClamAV and a real CV through a
+  real local model; a private production bucket; applying migration `0019`.
+- **Disabled on purpose:** Gemini CV extraction and Gemini drafting (ADR 0020); LinkedIn
+  professional-history import (ADR 0019); every job source other than Greenhouse and Lever.
+- **Original P0 work still open** is unchanged by this: the "Next" list in `docs/progress.md`.
+
 ## Phases
 
-| Phase | Features                                                                                |
-| ----- | --------------------------------------------------------------------------------------- |
-| P0    | Candidate profile, job collection, job analysis, matching, application drafts, tracking |
-| P1    | CV import, portfolio import, job URL import, dashboard                                  |
-| P2    | Career development, interview preparation, notifications                                |
-| P3    | Automated job discovery, advanced recommendations, application analytics                |
+| Phase | Features                                                                                                                                                              |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P0    | Candidate profile, job collection, job analysis, matching, application drafts, tracking; Google and LinkedIn sign-in, CV import, job URL import (expanded 2026-12-03) |
+| P1    | Portfolio import, more job sources, dashboard                                                                                                                         |
+| P2    | Career development, interview preparation, notifications                                                                                                              |
+| P3    | Automated job discovery, advanced recommendations, application analytics                                                                                              |
 
 ## Features
 
 Status as of 2026-11-09, from the code. "Exists" lists what is built; "Wanted" what the plan adds.
 Whether a built feature is finished, measured or waiting for a migration is in `docs/progress.md`.
 
-### 1. Candidate profile (P0; import is P1)
+### 1. Candidate profile (P0, including CV import since 2026-12-03; portfolio import P1)
 
 - **Exists:** headline, summary, location, years of experience, languages, work modes; up to 50 skills
   with level, years and evidence; experience, education and project entries with skills linked to
@@ -51,19 +73,21 @@ Whether a built feature is finished, measured or waiting for a migration is in `
   not applied outside the test database).
 - **Wanted:** achievements; certifications; GitHub, LinkedIn and portfolio links; technical and soft
   skills.
-- **P1:** CV upload with extraction ([ADR 0006](decisions/0006-storage-provider-abstraction.md),
-  proposed) and portfolio import. Extracted values are suggestions the user approves; they never become
-  verified profile data on their own.
+- **P0 (expanded 2026-12-03):** CV upload with local extraction ([ADR 0017](decisions/0017-cv-ingestion-and-extraction.md)).
+  Extracted values are suggestions the user reviews; they never become verified profile data on their
+  own. LinkedIn is sign-in only ([ADR 0019](decisions/0019-linkedin-integration-boundaries.md)).
+- **P1:** portfolio import.
 
-### 2. Job collection (P0; URL import is P1, discovery P3)
+### 2. Job collection (P0, including URL import since 2026-12-03; discovery P3)
 
 - **Exists:** manual add, edit, delete; list with pagination, status, follow-up-due, closing-soon and
   text filters; application deadlines; a category per job; filters by company, location and category
   with counts; a duplicate warning (same link, or same title and company) with "Save anyway"
   (migration `0016`).
-- **P1, constrained:** "import from a URL" and "save from job portals" are allowed only through public
-  APIs whose terms permit it (`AGENTS.md`: no scraping). The server never fetches a job link today
-  (`docs/security.md`); changing that needs an ADR covering SSRF and untrusted content.
+- **P0, constrained ([ADR 0018](decisions/0018-job-url-import-and-ssrf.md)):** import from a pasted
+  Greenhouse or Lever link through their public job APIs, each source off until the owner confirms its
+  terms. The pasted link itself is never fetched; other sites get "not supported yet". More sources
+  are P1, each needing a public API whose terms permit it (`AGENTS.md`: no scraping).
 
 ### 3. Job analysis (exists)
 

@@ -1,5 +1,17 @@
 // Shared schema — tables go here or in src/features/*/schema.ts
-import { bigint, integer, pgTable, text, boolean, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  bigint,
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { AUDIT_EVENTS, AUDIT_PROVIDERS } from "./audit-events";
 
 export const user = pgTable("user", {
   id: text("id").primaryKey(),
@@ -65,3 +77,44 @@ export const rateLimit = pgTable("rate_limit", {
   count: integer("count").notNull(),
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
 });
+
+/**
+ * Security-relevant actions of one user (ADR 0016 to 0018): account linking, CV upload and its
+ * lifecycle, job imports. Rows hold a fixed event name, an optional provider label and an opaque
+ * id, never content, e-mail addresses, file names or tokens. Removed with the user.
+ */
+export const auditEvent = pgTable(
+  "audit_event",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    event: text("event").notNull(),
+    provider: text("provider"),
+    subjectId: uuid("subject_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // Serves the per-user rate limits counted from this table (job imports).
+    index("audit_event_user_id_event_created_at_idx").on(
+      table.userId,
+      table.event,
+      table.createdAt.desc(),
+    ),
+    check(
+      "audit_event_event_allowed",
+      sql`${table.event} IN (${sql.join(
+        AUDIT_EVENTS.map((event) => sql.raw(`'${event}'`)),
+        sql.raw(", "),
+      )})`,
+    ),
+    check(
+      "audit_event_provider_allowed",
+      sql`${table.provider} IS NULL OR ${table.provider} IN (${sql.join(
+        AUDIT_PROVIDERS.map((provider) => sql.raw(`'${provider}'`)),
+        sql.raw(", "),
+      )})`,
+    ),
+  ],
+);

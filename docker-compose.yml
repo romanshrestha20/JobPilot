@@ -16,5 +16,17 @@ services:
       timeout: 5s
       retries: 10
 
+  # Malware scanning for CV uploads (ADR 0017). Optional: `docker compose --profile clamav up -d
+  # clamav`. The first start downloads signatures and takes a few minutes. Loopback only.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [clamav]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3310:3310"
+    volumes:
+      - clamav_db:/var/lib/clamav
+
 volumes:
   pg_data:
+  clamav_db:

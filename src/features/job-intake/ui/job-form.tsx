@@ -17,15 +17,19 @@ export interface JobFormProps {
   job?: { id: string; values: JobFormValues };
   /** The owner's categories so far, offered as suggestions. */
   categories?: string[];
+  /** Adding a job: values filled by an import, for the user to check before saving. */
+  initialValues?: JobFormValues;
+  /** Adding a job: the import's proof (ADR 0018), sent back on save. */
+  importProvenance?: string;
 }
 
 const formatDay = (day: string) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
 
-export function JobForm({ job, categories = [] }: JobFormProps) {
+export function JobForm({ job, categories = [], initialValues, importProvenance }: JobFormProps) {
   const [state, formAction, pending] = useActionState<JobFormState, FormData>(
     job ? updateJobAction : createJobAction,
-    { status: "idle", values: job?.values ?? EMPTY_JOB_FORM },
+    { status: "idle", values: job?.values ?? initialValues ?? EMPTY_JOB_FORM },
   );
   const errors = state.status === "error" ? state.fieldErrors : {};
   const values = state.values;
@@ -33,6 +37,9 @@ export function JobForm({ job, categories = [] }: JobFormProps) {
   return (
     <form action={formAction} className="flex flex-col gap-4">
       {job ? <input type="hidden" name="id" value={job.id} /> : null}
+      {!job && importProvenance ? (
+        <input type="hidden" name="importProvenance" value={importProvenance} />
+      ) : null}
       <FormField id="title" label="Job title" error={errors.title}>
         {(control) => (
           <Input

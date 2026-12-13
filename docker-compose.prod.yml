@@ -88,6 +88,18 @@ services:
     depends_on:
       db: { condition: service_healthy }
 
+  # Malware scanning for CV uploads (ADR 0017): clamd for the worker at clamav:3310. Required when
+  # CV import is on (STORAGE_PROVIDER set): production refuses CV_SCANNER=none, and an unreachable
+  # scanner fails uploads closed. Enable with `--profile clamav`. It publishes no port.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [clamav]
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   pg_data:
   ollama_models:
+  clamav_db:

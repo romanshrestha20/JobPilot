@@ -80,7 +80,11 @@ export function escapeLike(term: string): string {
  * `WHERE` clause. There is deliberately no way to load or delete a job by its id alone.
  */
 export interface JobRepository {
-  create(userId: string, data: JobInput): Promise<JobRecord>;
+  create(
+    userId: string,
+    data: JobInput,
+    provenance?: { source: string; importedAt: Date } | null,
+  ): Promise<JobRecord>;
   /** Newest first (due follow-ups: earliest date first), bounded by `limit`/`offset`. */
   listForUser(
     userId: string,
@@ -116,7 +120,7 @@ const facetKey = (column: SQLWrapper) => sql`lower(btrim(${column}))`;
 export function createJobRepository(db: PostgresJsDatabase): JobRepository {
   // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
   return guardRepository({
-    async create(userId, data) {
+    async create(userId, data, provenance) {
       const [row] = await db
         .insert(jobPosting)
         .values({
@@ -127,6 +131,8 @@ export function createJobRepository(db: PostgresJsDatabase): JobRepository {
           category: data.category,
           deadlineOn: data.deadlineOn,
           description: data.description,
+          importSource: provenance?.source ?? null,
+          importedAt: provenance?.importedAt ?? null,
           userId,
         })
         .returning();
