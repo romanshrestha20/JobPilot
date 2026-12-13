@@ -77,7 +77,7 @@ export async function createMyDiscoveredJob(
     location: string | null;
     sourceUrl: string;
     description: string;
-    provider: "arbeitnow";
+    provider: "arbeitnow" | "remotive";
   },
 ) {
   const result = await service.createMyJob(

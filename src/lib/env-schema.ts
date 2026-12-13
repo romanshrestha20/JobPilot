@@ -98,7 +98,14 @@ export const envSchema = z
             .map((entry) => entry.trim().toLowerCase())
             .filter(Boolean),
         )
-        .pipe(z.array(z.enum(["arbeitnow"], "JOB_DISCOVERY_PROVIDERS may list arbeitnow only.")))
+        .pipe(
+          z.array(
+            z.enum(
+              ["arbeitnow", "remotive"],
+              "JOB_DISCOVERY_PROVIDERS may list arbeitnow and remotive only.",
+            ),
+          ),
+        )
         .transform((values) => [...new Set(values)]),
     ),
   })

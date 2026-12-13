@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createMyDiscoveredJob } from "@/features/job-intake";
 import {
-  createArbeitnowProvider,
+  createDiscoveryProvider,
+  DISCOVERY_PROVIDERS,
   discoveredJobSchema,
   type DiscoveredJob,
 } from "@/features/job-discovery";
@@ -25,16 +26,20 @@ const text = (form: FormData, key: string) => {
   return typeof value === "string" ? value : "";
 };
 
-export async function searchArbeitnowAction(
+export async function searchDiscoveryAction(
   _previous: DiscoveryLoadState,
   form: FormData,
 ): Promise<DiscoveryLoadState> {
   await requireUser();
-  if (!env.JOB_DISCOVERY_PROVIDERS.includes("arbeitnow")) {
+  const provider = text(form, "provider");
+  if (!DISCOVERY_PROVIDERS.includes(provider as (typeof DISCOVERY_PROVIDERS)[number])) {
+    return { status: "error", message: "Choose an approved job source." };
+  }
+  if (!env.JOB_DISCOVERY_PROVIDERS.includes(provider as "arbeitnow" | "remotive")) {
     return { status: "error", message: "This job source is not enabled." };
   }
   try {
-    const result = await createArbeitnowProvider().search({
+    const result = await createDiscoveryProvider(provider as "arbeitnow" | "remotive").search({
       query: text(form, "query") || undefined,
       location: text(form, "location") || undefined,
       remote: form.get("remote") === "true" ? true : undefined,
@@ -46,14 +51,13 @@ export async function searchArbeitnowAction(
   }
 }
 
+export const searchArbeitnowAction = searchDiscoveryAction;
+
 export async function acceptDiscoveredJobsAction(
   _previous: DiscoveryAcceptState,
   form: FormData,
 ): Promise<DiscoveryAcceptState> {
   const user = await requireUser();
-  if (!env.JOB_DISCOVERY_PROVIDERS.includes("arbeitnow")) {
-    return { status: "error", message: "This job source is not enabled." };
-  }
   let raw: unknown;
   try {
     raw = JSON.parse(text(form, "jobs"));
@@ -63,6 +67,13 @@ export async function acceptDiscoveredJobsAction(
   const parsed = z.array(discoveredJobSchema).max(100).safeParse(raw);
   if (!parsed.success)
     return { status: "error", message: "The search results are invalid. Search again." };
+  if (
+    parsed.data.some(
+      (job) => !env.JOB_DISCOVERY_PROVIDERS.includes(job.provider as "arbeitnow" | "remotive"),
+    )
+  ) {
+    return { status: "error", message: "One of the selected job sources is not enabled." };
+  }
   const selected = new Set(
     form.getAll("selected").filter((value): value is string => typeof value === "string"),
   );

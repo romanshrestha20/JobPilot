@@ -59,9 +59,9 @@ describe("AI environment rules", () => {
         ...base,
         LLM_PROVIDER: "ollama",
         LLM_MODEL: "m",
-        JOB_DISCOVERY_PROVIDERS: " arbeitnow,arbeitnow ",
+        JOB_DISCOVERY_PROVIDERS: " arbeitnow,remotive,arbeitnow ",
       }).JOB_DISCOVERY_PROVIDERS,
-    ).toEqual(["arbeitnow"]);
+    ).toEqual(["arbeitnow", "remotive"]);
     expect(() =>
       parseEnv({
         ...base,

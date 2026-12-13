@@ -105,7 +105,7 @@ export const jobPosting = pgTable(
       .where(sql`${table.deadlineOn} IS NOT NULL`),
     check(
       "job_posting_import_provenance",
-      sql`(${table.importSource} IS NULL) = (${table.importedAt} IS NULL) AND (${table.importSource} IS NULL OR ${table.importSource} IN ('greenhouse', 'lever', 'arbeitnow'))`,
+      sql`(${table.importSource} IS NULL) = (${table.importedAt} IS NULL) AND (${table.importSource} IS NULL OR ${table.importSource} IN ('greenhouse', 'lever', 'arbeitnow', 'remotive'))`,
     ),
     check(
       "job_posting_source_url_http",

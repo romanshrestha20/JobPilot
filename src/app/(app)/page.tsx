@@ -78,6 +78,80 @@ export default async function Home() {
           </CardContent>
         </Card>
       </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <Card>
+          <CardHeader>
+            <CardTitle>Conversion</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-3 gap-3 text-center">
+            <InsightMetric label="Applied" value={`${stats.conversion.applicationRate}%`} />
+            <InsightMetric label="Interview" value={`${stats.conversion.interviewRate}%`} />
+            <InsightMetric label="Offer" value={`${stats.conversion.offerRate}%`} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Last 7 days</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div
+              className="grid grid-cols-7 items-end gap-2"
+              aria-label="Jobs added in the last 7 days"
+            >
+              {stats.weeklyActivity.map((day) => (
+                <div key={day.day} className="flex flex-col items-center gap-1">
+                  <span className="text-caption text-muted-foreground">{day.added}</span>
+                  <span
+                    className="w-full rounded-sm bg-primary"
+                    style={{ height: `${Math.max(4, Math.min(64, day.added * 12))}px` }}
+                    aria-hidden="true"
+                  />
+                  <span className="text-[10px] text-muted-foreground">{day.day.slice(5)}</span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>Recommended next actions</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ul className="flex flex-col gap-2">
+              {stats.recommendedActions.map((action) => (
+                <li key={action.href}>
+                  <Link href={action.href} className="text-body-sm text-primary underline">
+                    {action.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
+      </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Most requested skills</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {stats.requestedSkills.length ? (
+            <div className="flex flex-wrap gap-2">
+              {stats.requestedSkills.map((skill) => (
+                <span
+                  key={skill.name}
+                  className="rounded-full border border-border px-3 py-1 text-body-sm"
+                >
+                  {skill.name} · {skill.count}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-body-sm text-muted-foreground">
+              Analyze a few jobs to see the skills employers request most often.
+            </p>
+          )}
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader>
           <CardTitle>Recently added</CardTitle>
@@ -121,5 +195,14 @@ function Metric({ title, value, href }: { title: string; value: number; href: st
       <span className="block text-caption text-muted-foreground">{title}</span>
       <span className="text-display-sm text-foreground">{value}</span>
     </Link>
+  );
+}
+
+function InsightMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <span className="block text-caption text-muted-foreground">{label}</span>
+      <span className="text-heading-sm text-foreground">{value}</span>
+    </div>
   );
 }

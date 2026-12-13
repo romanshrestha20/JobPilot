@@ -18,7 +18,14 @@ export const AUDIT_EVENTS = [
 export type AuditEventName = (typeof AUDIT_EVENTS)[number];
 
 /** Labels for the `provider` column: identity providers and job sources. */
-export const AUDIT_PROVIDERS = ["google", "linkedin", "greenhouse", "lever", "arbeitnow"] as const;
+export const AUDIT_PROVIDERS = [
+  "google",
+  "linkedin",
+  "greenhouse",
+  "lever",
+  "arbeitnow",
+  "remotive",
+] as const;
 export type AuditProvider = (typeof AUDIT_PROVIDERS)[number];
 
 export function isAuditProvider(value: unknown): value is AuditProvider {

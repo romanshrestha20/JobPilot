@@ -162,6 +162,13 @@
       "when": 1797170691210,
       "tag": "0022_sparkling_crystal",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1797171376935,
+      "tag": "0023_tired_matthew_murdock",
+      "breakpoints": true
     }
   ]
 }

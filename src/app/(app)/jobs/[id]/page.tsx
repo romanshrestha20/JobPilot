@@ -129,7 +129,9 @@ async function JobContent({ params, searchParams }: Props) {
                       From{" "}
                       {job.importSource === "arbeitnow"
                         ? "Arbeitnow"
-                        : JOB_SOURCE_LABELS[job.importSource]}{" "}
+                        : job.importSource === "remotive"
+                          ? "Remotive"
+                          : JOB_SOURCE_LABELS[job.importSource]}{" "}
                       on{" "}
                       {job.importedAt.toLocaleDateString("en", {
                         dateStyle: "medium",

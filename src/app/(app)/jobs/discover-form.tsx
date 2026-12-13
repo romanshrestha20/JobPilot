@@ -7,14 +7,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import {
   acceptDiscoveredJobsAction,
-  searchArbeitnowAction,
+  searchDiscoveryAction,
   type DiscoveryAcceptState,
   type DiscoveryLoadState,
 } from "./discover-actions";
+import { DISCOVERY_PROVIDERS } from "@/features/job-discovery";
 
 export function DiscoverForm() {
   const [loadState, loadAction, loading] = useActionState<DiscoveryLoadState, FormData>(
-    searchArbeitnowAction,
+    searchDiscoveryAction,
     { status: "idle" },
   );
   const [acceptState, acceptAction, accepting] = useActionState<DiscoveryAcceptState, FormData>(
@@ -33,6 +34,24 @@ export function DiscoverForm() {
         </CardHeader>
         <CardContent>
           <form action={loadAction} className="flex flex-wrap items-end gap-3">
+            <label
+              className="flex min-w-48 flex-1 flex-col gap-1 text-label text-foreground"
+              htmlFor="discover-provider"
+            >
+              Source
+              <select
+                id="discover-provider"
+                name="provider"
+                defaultValue="arbeitnow"
+                className="h-10 rounded-md border border-input bg-background px-3 text-body-sm"
+              >
+                {DISCOVERY_PROVIDERS.map((provider) => (
+                  <option key={provider} value={provider}>
+                    {provider === "arbeitnow" ? "Arbeitnow" : "Remotive"}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label
               className="flex min-w-48 flex-1 flex-col gap-1 text-label text-foreground"
               htmlFor="discover-query"

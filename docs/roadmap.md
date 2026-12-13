@@ -93,9 +93,10 @@ Whether a built feature is finished, measured or waiting for a migration is in `
   Greenhouse or Lever link through their public job APIs, each source off until the owner confirms its
   terms. The pasted link itself is never fetched; other sites get "not supported yet". More sources
   are P1, each needing a public API whose terms permit it (`AGENTS.md`: no scraping).
-- **P1:** the approved public discovery provider layer currently includes an opt-in Arbeitnow adapter;
-  results are reviewed before saving and retain source provenance. Additional providers must pass the
-  same public-API and terms review.
+- **P1:** the approved public discovery provider layer currently includes opt-in Arbeitnow and Remotive
+  adapters; results are reviewed before saving and retain source provenance. Remotive results preserve
+  the required source link and attribution. Additional providers must pass the same public-API and
+  terms review.
 
 ### 3. Job analysis (exists)
 

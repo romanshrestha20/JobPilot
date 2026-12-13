@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const DISCOVERY_PROVIDERS = ["arbeitnow"] as const;
+export const DISCOVERY_PROVIDERS = ["arbeitnow", "remotive"] as const;
 export type DiscoveryProvider = (typeof DISCOVERY_PROVIDERS)[number];
 
 export type JobDiscoveryQuery = {
@@ -24,7 +24,7 @@ export type DiscoveredJob = {
 };
 
 export const discoveredJobSchema = z.object({
-  provider: z.literal("arbeitnow"),
+  provider: z.enum(DISCOVERY_PROVIDERS),
   providerId: z.string().min(1).max(300),
   title: z.string().min(1).max(200),
   company: z.string().max(200),
@@ -32,7 +32,9 @@ export const discoveredJobSchema = z.object({
   description: z.string().max(20_000),
   sourceUrl: z.url().refine((value) => {
     const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "www.arbeitnow.com";
+    return (
+      url.protocol === "https:" && ["www.arbeitnow.com", "remotive.com"].includes(url.hostname)
+    );
   }, "The discovery source URL is not approved."),
   remote: z.boolean(),
   tags: z.array(z.string().max(100)).max(50),
@@ -68,4 +70,21 @@ export const arbeitnowResponseSchema = z.object({
     )
     .max(100),
   links: z.record(z.string(), z.unknown()).optional(),
+});
+
+export const remotiveResponseSchema = z.object({
+  jobs: z
+    .array(
+      z.object({
+        id: z.union([z.number(), z.string()]),
+        title: z.string().min(1).max(500),
+        company_name: z.string().max(300).nullish(),
+        description: z.string().max(500_000).nullish(),
+        candidate_required_location: z.string().max(500).nullish(),
+        tags: z.array(z.string().max(100)).max(100).nullish(),
+        url: z.string().url(),
+        publication_date: z.string().nullish(),
+      }),
+    )
+    .max(100),
 });
