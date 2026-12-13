@@ -159,10 +159,7 @@ export type JobDto = {
 };
 
 /** List rows omit the (large) description and the import details. */
-export type JobSummaryDto = Omit<
-  JobDto,
-  "description" | "updatedAt" | "importSource" | "importedAt"
->;
+export type JobSummaryDto = Omit<JobDto, "description" | "updatedAt">;
 
 /** The deadline filter on the job list: only "soon" exists; anything else means no filter. */
 export function parseDeadlineFilter(value: unknown): "soon" | undefined {

@@ -104,6 +104,17 @@ export { TrackingDatesForm } from "./tracking/ui/dates-form";
 export { NotesSection } from "./tracking/ui/notes-section";
 export { InterviewsSection } from "./tracking/ui/interviews-section";
 export { JOB_LIMITS, JOB_STATUSES, JOB_STATUS_LABELS, parseJobStatus } from "./validation";
+export {
+  addMyJobTag,
+  addMyJobTag as addJobTag,
+  createMySavedSearch,
+  listMyJobTags,
+  listMySavedSearches,
+  removeMyJobTag,
+  removeMySavedSearch,
+  savedSearchInputSchema,
+} from "./saved-search";
+export type { SavedSearchDto, SavedSearchInput } from "./saved-search";
 export { DeleteJobForm } from "./ui/delete-job-form";
 export { JobForm } from "./ui/job-form";
 export { NewJobForm } from "./ui/new-job-form";

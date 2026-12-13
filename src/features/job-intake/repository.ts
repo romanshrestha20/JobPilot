@@ -30,6 +30,8 @@ export type JobSummaryRecord = Pick<
   | "appliedOn"
   | "followUpOn"
   | "deadlineOn"
+  | "importSource"
+  | "importedAt"
   | "createdAt"
 >;
 
@@ -177,6 +179,8 @@ export function createJobRepository(db: PostgresJsDatabase): JobRepository {
           appliedOn: jobPosting.appliedOn,
           followUpOn: jobPosting.followUpOn,
           deadlineOn: jobPosting.deadlineOn,
+          importSource: jobPosting.importSource,
+          importedAt: jobPosting.importedAt,
           createdAt: jobPosting.createdAt,
         })
         .from(jobPosting)

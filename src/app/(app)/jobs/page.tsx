@@ -29,8 +29,15 @@ import {
   parseSearchQuery,
   TRACKING_LIMITS,
   type JobListFilter,
+  listMySavedSearches,
+  listMyJobTags,
 } from "@/features/job-intake";
 import { requireUser } from "@/features/identity/server";
+import { SavedSearchForm } from "./saved-search-form";
+import { deleteSavedSearchAction } from "./saved-search-actions";
+import { bulkJobAction } from "./organization-actions";
+import { ExportJobsButton } from "./export-button";
+import { JobTagForm } from "./tag-form";
 
 export const metadata = { title: "Saved jobs · JobPilot" };
 
@@ -70,9 +77,12 @@ export default function JobsPage({ searchParams }: { searchParams: SearchParams 
       <PageHeader
         title="Saved jobs"
         actions={
-          <Link href="/jobs/new" className={buttonVariants()}>
-            Add job
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <ExportJobsButton />
+            <Link href="/jobs/new" className={buttonVariants()}>
+              Add job
+            </Link>
+          </div>
         }
       />
       <Suspense fallback={<LoadingState label="Loading your jobs…" />}>
@@ -190,10 +200,19 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
   };
   const { status, followUp, deadline, query } = filter;
   const grouped = FACET_FIELDS.some((field) => filter[field]);
-  const [{ jobs, page, hasMore }, facets] = await Promise.all([
+  const [{ jobs, page, hasMore }, facets, savedSearches] = await Promise.all([
     listMyJobs(user, parsePage(first(params.page)), filter),
     listMyJobFacets(user),
+    listMySavedSearches(user),
   ]);
+  const tagsByJob = new Map(
+    await Promise.all(
+      jobs.map(
+        async (job) =>
+          [job.id, (await listMyJobTags(user, job.id)).map((tag) => tag.label)] as const,
+      ),
+    ),
+  );
 
   // A page past the end (e.g. after switching filter by hand) goes back to the first page.
   if (jobs.length === 0 && page > 1) redirect(jobsHref(filter));
@@ -205,6 +224,47 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
       <div className="flex flex-col gap-6">
         {deleted}
         <Filters filter={filter} facets={facets} />
+        <SavedSearchForm filter={filter} />
+        {savedSearches.length ? (
+          <section aria-labelledby="saved-searches-heading" className="flex flex-col gap-2">
+            <h2 id="saved-searches-heading" className="text-heading-sm text-foreground">
+              Saved searches
+            </h2>
+            <ul className="flex flex-wrap gap-2">
+              {savedSearches.map((saved) => {
+                const href = jobsHref({
+                  status: saved.status as JobListFilter["status"],
+                  followUp: saved.followUp as "due" | undefined,
+                  deadline: saved.deadline as "soon" | undefined,
+                  query: saved.query ?? undefined,
+                  company: saved.company ?? undefined,
+                  location: saved.location ?? undefined,
+                  category: saved.category ?? undefined,
+                });
+                return (
+                  <li
+                    key={saved.id}
+                    className="flex items-center gap-1 rounded-md border border-border px-2 py-1"
+                  >
+                    <Link href={href} className="text-body-sm text-foreground hover:underline">
+                      {saved.name}
+                    </Link>
+                    <form action={deleteSavedSearchAction}>
+                      <input type="hidden" name="id" value={saved.id} />
+                      <button
+                        type="submit"
+                        className="text-caption text-muted-foreground hover:text-destructive"
+                        aria-label={`Delete saved search ${saved.name}`}
+                      >
+                        ×
+                      </button>
+                    </form>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
         {status || followUp || deadline || query || grouped ? (
           <EmptyState
             title={
@@ -248,11 +308,82 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
     <div className="flex flex-col gap-6">
       {deleted}
       <Filters filter={filter} facets={facets} />
+      <SavedSearchForm filter={filter} />
+      {savedSearches.length ? (
+        <section aria-labelledby="saved-searches-heading" className="flex flex-col gap-2">
+          <h2 id="saved-searches-heading" className="text-heading-sm text-foreground">
+            Saved searches
+          </h2>
+          <ul className="flex flex-wrap gap-2">
+            {savedSearches.map((saved) => {
+              const href = jobsHref({
+                status: saved.status as JobListFilter["status"],
+                followUp: saved.followUp as "due" | undefined,
+                deadline: saved.deadline as "soon" | undefined,
+                query: saved.query ?? undefined,
+                company: saved.company ?? undefined,
+                location: saved.location ?? undefined,
+                category: saved.category ?? undefined,
+              });
+              return (
+                <li
+                  key={saved.id}
+                  className="flex items-center gap-1 rounded-md border border-border px-2 py-1"
+                >
+                  <Link href={href} className="text-body-sm text-foreground hover:underline">
+                    {saved.name}
+                  </Link>
+                  <form action={deleteSavedSearchAction}>
+                    <input type="hidden" name="id" value={saved.id} />
+                    <button
+                      type="submit"
+                      className="text-caption text-muted-foreground hover:text-destructive"
+                      aria-label={`Delete saved search ${saved.name}`}
+                    >
+                      ×
+                    </button>
+                  </form>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+      <form
+        id="bulk-jobs-form"
+        action={bulkJobAction}
+        className="flex flex-wrap items-end gap-2 rounded-md border border-border p-3"
+      >
+        <label className="flex flex-col gap-1 text-label text-foreground" htmlFor="bulk-action">
+          Bulk action
+          <select
+            id="bulk-action"
+            name="bulkAction"
+            className="h-10 rounded-md border border-border bg-background px-3 text-body"
+          >
+            <option value="saved">Mark saved</option>
+            <option value="applied">Mark applied</option>
+            <option value="interviewing">Mark interviewing</option>
+            <option value="offered">Mark offered</option>
+            <option value="rejected">Mark rejected</option>
+            <option value="withdrawn">Mark withdrawn</option>
+            <option value="delete">Delete</option>
+          </select>
+        </label>
+        <Button type="submit" variant="secondary">
+          Apply to selected
+        </Button>
+        <span className="text-caption text-muted-foreground">Select jobs below.</span>
+      </form>
       <ul className="flex flex-col gap-6">
         {jobs.map((job) => (
           <li key={job.id}>
             <Card>
               <CardContent className="flex flex-col gap-1 wrap-anywhere">
+                <label className="flex items-center gap-2 text-caption text-muted-foreground">
+                  <input type="checkbox" name="jobId" value={job.id} form="bulk-jobs-form" />
+                  Select for bulk action
+                </label>
                 <h2 className="text-h3">
                   <Link href={`/jobs/${job.id}`} className="underline-offset-4 hover:underline">
                     {job.title}
@@ -279,11 +410,13 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
                       job.appliedOn ? `Applied ${formatDay(job.appliedOn)}` : null,
                       job.followUpOn ? `Follow up ${formatDay(job.followUpOn)}` : null,
                       job.deadlineOn ? `Apply by ${formatDay(job.deadlineOn)}` : null,
+                      job.importSource ? `Imported from ${job.importSource}` : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
                   </p>
                 </div>
+                <JobTagForm jobId={job.id} tags={tagsByJob.get(job.id) ?? []} />
               </CardContent>
             </Card>
           </li>

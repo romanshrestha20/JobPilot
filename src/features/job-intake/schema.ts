@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -109,6 +110,74 @@ export const jobPosting = pgTable(
     check(
       "job_posting_source_url_http",
       sql`${table.sourceUrl} IS NULL OR (char_length(${table.sourceUrl}) <= 2048 AND ${table.sourceUrl} ~* '^https?://')`,
+    ),
+  ],
+);
+
+/** A named, owner-scoped set of saved-job filters. */
+export const savedJobSearch = pgTable(
+  "saved_job_search",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    query: text("query"),
+    status: text("status"),
+    followUp: text("follow_up"),
+    deadline: text("deadline"),
+    company: text("company"),
+    location: text("location"),
+    category: text("category"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("saved_job_search_user_id_idx").on(table.userId),
+    unique("saved_job_search_user_name_unique").on(table.userId, table.name),
+    check(
+      "saved_job_search_name_valid",
+      sql`${table.name} ~ '[^[:space:]]' AND char_length(${table.name}) <= 80`,
+    ),
+    check(
+      "saved_job_search_status_valid",
+      sql`${table.status} IS NULL OR ${table.status} IN ('saved', 'applied', 'interviewing', 'offered', 'rejected', 'withdrawn')`,
+    ),
+    check(
+      "saved_job_search_follow_up_valid",
+      sql`${table.followUp} IS NULL OR ${table.followUp} = 'due'`,
+    ),
+    check(
+      "saved_job_search_deadline_valid",
+      sql`${table.deadline} IS NULL OR ${table.deadline} = 'soon'`,
+    ),
+  ],
+);
+
+/** User-defined labels for organizing saved jobs. */
+export const jobTag = pgTable(
+  "job_tag",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    jobId: uuid("job_id").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    label: text("label").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.jobId, table.label] }),
+    foreignKey({
+      name: "job_tag_job_id_user_id_fk",
+      columns: [table.jobId, table.userId],
+      foreignColumns: [jobPosting.id, jobPosting.userId],
+    }).onDelete("cascade"),
+    index("job_tag_user_id_idx").on(table.userId),
+    check(
+      "job_tag_label_valid",
+      sql`${table.label} ~ '[^[:space:]]' AND char_length(${table.label}) BETWEEN 1 AND 60`,
     ),
   ],
 );
