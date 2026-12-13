@@ -11,7 +11,7 @@ import {
   type DiscoveryAcceptState,
   type DiscoveryLoadState,
 } from "./discover-actions";
-import { DISCOVERY_PROVIDERS } from "@/features/job-discovery";
+import { DISCOVERY_PROVIDERS } from "@/features/job-discovery/types";
 
 export function DiscoverForm() {
   const [loadState, loadAction, loading] = useActionState<DiscoveryLoadState, FormData>(

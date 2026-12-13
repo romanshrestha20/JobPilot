@@ -9,13 +9,14 @@ import {
   discoveredJobSchema,
   type DiscoveredJob,
 } from "@/features/job-discovery";
+import { createDiscoveryProof, verifyDiscoveryProof } from "@/features/job-discovery/proof";
 import { requireUser } from "@/features/identity/server";
 import { env } from "@/lib/env";
 
 export type DiscoveryLoadState =
   | { status: "idle" }
   | { status: "error"; message: string }
-  | { status: "ready"; jobs: DiscoveredJob[] };
+  | { status: "ready"; jobs: Array<DiscoveredJob & { proof: string }> };
 export type DiscoveryAcceptState =
   | { status: "idle" }
   | { status: "error"; message: string }
@@ -45,7 +46,13 @@ export async function searchDiscoveryAction(
       remote: form.get("remote") === "true" ? true : undefined,
       page: 1,
     });
-    return { status: "ready", jobs: result.jobs };
+    return {
+      status: "ready",
+      jobs: result.jobs.map((job) => ({
+        ...job,
+        proof: createDiscoveryProof(job, env.BETTER_AUTH_SECRET),
+      })),
+    };
   } catch {
     return { status: "error", message: "The job source could not be reached right now." };
   }
@@ -64,7 +71,8 @@ export async function acceptDiscoveredJobsAction(
   } catch {
     return { status: "error", message: "The search results expired. Search again." };
   }
-  const parsed = z.array(discoveredJobSchema).max(100).safeParse(raw);
+  const signedSchema = discoveredJobSchema.extend({ proof: z.string().length(43) });
+  const parsed = z.array(signedSchema).max(100).safeParse(raw);
   if (!parsed.success)
     return { status: "error", message: "The search results are invalid. Search again." };
   if (
@@ -81,6 +89,9 @@ export async function acceptDiscoveredJobsAction(
   let skipped = 0;
   for (const [index, job] of parsed.data.entries()) {
     if (!selected.has(String(index))) continue;
+    if (!verifyDiscoveryProof(job, job.proof, env.BETTER_AUTH_SECRET)) {
+      return { status: "error", message: "The search results were changed. Search again." };
+    }
     const result = await createMyDiscoveredJob(user, job);
     if (result.ok) added += 1;
     else skipped += 1;
