@@ -107,8 +107,9 @@ The discovery UI is now opt-in via `JOB_DISCOVERY_PROVIDERS`, validates provider
 normal duplicate/provenance path and records an import audit event. It supports the Arbeitnow and
 Remotive public APIs; Remotive results retain the required source link and attribution. Dashboard
 insights now include seven-day activity, application/interview/offer conversion rates, requested skills
-from completed analyses and computed next actions. Migrations `0020`–`0023` are generated but still need
-to be applied when the local PostgreSQL container is available; full browser coverage remains open.
+from completed analyses and computed next actions. Bulk organization includes status changes, archive
+(withdrawn), deletion, tags and export. Migrations `0020`–`0024` are generated and applied to the local
+development database; full browser coverage remains open.
 
 **Expanded P0 (owner, 2026-12-03; ADRs 0016 to 0020).** Implemented and committed as `45c09c6`
 after owner approval. Migration `0019` is applied to the local development database `jobpilot` and
