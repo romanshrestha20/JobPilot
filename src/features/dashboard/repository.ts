@@ -138,7 +138,7 @@ export function createDashboardRepository(db: PostgresJsDatabase) {
           `),
         db.execute(sql`
             WITH latest_analysis AS (
-              SELECT DISTINCT ON (analysis.job_id) analysis.requirements
+              SELECT DISTINCT ON (analysis.job_id) analysis.job_id, analysis.requirements
               FROM job_analysis AS analysis
               WHERE analysis.user_id = ${userId}
                 AND analysis.status = 'completed'
