@@ -370,6 +370,7 @@ async function JobsContent({ searchParams }: { searchParams: SearchParams }) {
             <option value="offered">Mark offered</option>
             <option value="rejected">Mark rejected</option>
             <option value="withdrawn">Mark withdrawn</option>
+            <option value="archive">Archive</option>
             <option value="delete">Delete</option>
           </select>
         </label>

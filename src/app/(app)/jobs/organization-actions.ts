@@ -45,6 +45,7 @@ export async function bulkJobAction(form: FormData) {
   for (const jobId of jobIds) {
     if (action === "delete") await deleteMyJob(user, jobId);
     else if (typeof action === "string") {
+      const requestedStatus = action === "archive" ? "withdrawn" : action;
       const status = [
         "saved",
         "applied",
@@ -52,8 +53,9 @@ export async function bulkJobAction(form: FormData) {
         "offered",
         "rejected",
         "withdrawn",
-      ].includes(action)
-        ? (action as "saved" | "applied" | "interviewing" | "offered" | "rejected" | "withdrawn")
+      ].includes(requestedStatus)
+        ? (requestedStatus as
+            "saved" | "applied" | "interviewing" | "offered" | "rejected" | "withdrawn")
         : null;
       if (status) await updateMyJobStatus(user, jobId, status);
     }
