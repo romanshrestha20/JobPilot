@@ -64,8 +64,8 @@ export function PortfolioImportForm() {
             <CardTitle>Review GitHub projects</CardTitle>
             <CardDescription>
               {suggestions.length
-                ? "Choose the projects to add to your profile."
-                : "No new projects were found."}
+                ? "Choose projects to add or update in your profile."
+                : "No projects were found."}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -101,15 +101,15 @@ export function PortfolioImportForm() {
                   ))}
                 </ul>
                 <Button type="submit" loading={accepting}>
-                  Add selected projects
+                  Add or update selected projects
                 </Button>
                 {acceptState.status === "error" ? (
                   <Alert variant="warning">{acceptState.message}</Alert>
                 ) : null}
                 {acceptState.status === "done" ? (
                   <Alert variant="success">
-                    Added {acceptState.added} project(s).{" "}
-                    {acceptState.skipped ? `${acceptState.skipped} skipped.` : ""}
+                    Added {acceptState.added} project(s) and updated {acceptState.updated}.{" "}
+                    {acceptState.skipped ? `${acceptState.skipped} left unchanged.` : ""}
                   </Alert>
                 ) : null}
               </form>

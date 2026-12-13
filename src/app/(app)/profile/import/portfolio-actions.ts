@@ -22,7 +22,7 @@ export type PortfolioLoadState =
 export type PortfolioAcceptState =
   | { status: "idle" }
   | { status: "error"; message: string }
-  | { status: "done"; added: number; skipped: number };
+  | { status: "done"; added: number; updated: number; skipped: number };
 
 const text = (form: FormData, key: string) => {
   const value = form.get(key);
@@ -41,11 +41,22 @@ export async function loadGithubPortfolioAction(
       message: parsed.error.issues[0]?.message ?? "Invalid GitHub profile.",
     };
   try {
-    const [suggestions, existing] = await Promise.all([
+    const [suggestions, existing, imported] = await Promise.all([
       fetchGithubPortfolio(parsed.data),
       listMyProjects(user),
+      createPortfolioImportRepository(db).listByUserId(user.id),
     ]);
-    return { status: "ready", suggestions: excludeExistingProjects(suggestions, existing) };
+    const existingSourceIds = new Set(
+      imported.map((record) => `${record.source}:${record.sourceId}`),
+    );
+    return {
+      status: "ready",
+      suggestions: suggestions.filter(
+        (suggestion) =>
+          existingSourceIds.has(`${suggestion.source}:${suggestion.sourceId}`) ||
+          excludeExistingProjects([suggestion], existing).length > 0,
+      ),
+    };
   } catch {
     return {
       status: "error",
@@ -79,13 +90,21 @@ export async function acceptGithubPortfolioAction(
   );
   const repository = createPortfolioImportRepository(db);
   let added = 0;
+  let updated = 0;
   let skipped = 0;
   for (const [index, suggestion] of parsed.data.entries()) {
     if (!selected.has(String(index))) continue;
     const result = await repository.accept(user.id, suggestion);
-    if (result.ok) added += 1;
-    else skipped += 1;
+    if (result.ok) {
+      added += 1;
+      continue;
+    }
+    if (result.reason === "already_imported") {
+      const reimported = await repository.reimport(user.id, suggestion);
+      if (reimported.ok && reimported.changed) updated += 1;
+      else skipped += 1;
+    } else skipped += 1;
   }
   revalidatePath("/profile");
-  return { status: "done", added, skipped };
+  return { status: "done", added, updated, skipped };
 }
