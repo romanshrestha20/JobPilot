@@ -95,6 +95,8 @@ describe("job service", () => {
       appliedOn: null,
       followUpOn: null,
       deadlineOn: null,
+      importSource: null,
+      importedAt: null,
       createdAt: new Date(),
     }));
     repo.listForUser.mockResolvedValueOnce(rows);
