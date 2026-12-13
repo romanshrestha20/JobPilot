@@ -31,9 +31,12 @@ export async function fetchGithubPortfolio(
   options: { getJson?: (url: URL) => Promise<unknown> } = {},
 ): Promise<PortfolioSuggestion[]> {
   const getJson =
-    options.getJson ?? createPublicJsonFetch({ allowedHosts: ["api.github.com"], maxBytes: 2_000_000 });
+    options.getJson ??
+    createPublicJsonFetch({ allowedHosts: ["api.github.com"], maxBytes: 2_000_000 });
   const response = await getJson(
-    new URL(`https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`),
+    new URL(
+      `https://api.github.com/users/${encodeURIComponent(username)}/repos?per_page=100&sort=updated`,
+    ),
   );
   const repos = githubResponse.parse(response);
   return repos

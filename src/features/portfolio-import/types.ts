@@ -17,6 +17,39 @@ export type PortfolioSuggestion = {
   homepage: string | null;
 };
 
+export const portfolioSuggestionSchema = z.object({
+  source: z.literal("github"),
+  sourceId: z.string().min(1).max(200),
+  sourceUrl: z.url().refine((value) => {
+    try {
+      const url = new URL(value);
+      return url.protocol === "https:" && url.hostname.toLowerCase() === "github.com";
+    } catch {
+      return false;
+    }
+  }, "GitHub source URL required."),
+  sourceUpdatedAt: z.coerce.date(),
+  name: z.string().min(1).max(120),
+  description: z.string().max(1000).nullable(),
+  contribution: z.string().max(500).nullable(),
+  skills: z.array(z.string().max(80)).max(50),
+  startMonth: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .nullable(),
+  endMonth: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .nullable(),
+  homepage: z
+    .url()
+    .refine(
+      (value) => value.startsWith("https://") || value.startsWith("http://"),
+      "Invalid project link.",
+    )
+    .nullable(),
+});
+
 export const githubProfileInput = z
   .string()
   .trim()
@@ -47,7 +80,9 @@ export function excludeExistingProjects(
   suggestions: readonly PortfolioSuggestion[],
   existing: readonly ExistingProject[],
 ): PortfolioSuggestion[] {
-  const urls = new Set(existing.flatMap((project) => (project.url ? [normalize(project.url)] : [])));
+  const urls = new Set(
+    existing.flatMap((project) => (project.url ? [normalize(project.url)] : [])),
+  );
   const names = new Set(existing.map((project) => normalize(project.name)));
   return suggestions.filter(
     (suggestion) =>

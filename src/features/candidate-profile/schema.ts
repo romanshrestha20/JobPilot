@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -260,5 +261,40 @@ export const candidateProjectSkill = pgTable(
       foreignColumns: [candidateSkill.id, candidateSkill.userId],
     }).onDelete("cascade"),
     index("candidate_project_skill_skill_idx").on(table.skillId),
+  ],
+);
+
+/** Provenance and the last imported snapshot for a project imported from an external portfolio. */
+export const candidateProjectImport = pgTable(
+  "candidate_project_import",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    source: text("source").notNull(),
+    sourceId: text("source_id").notNull(),
+    sourceUrl: text("source_url").notNull(),
+    sourceUpdatedAt: timestamp("source_updated_at", { withTimezone: true }).notNull(),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+    lastImportedFingerprint: text("last_imported_fingerprint").notNull(),
+    lastImportedPayload: jsonb("last_imported_payload").notNull(),
+  },
+  (table) => [
+    unique("candidate_project_import_user_source_unique").on(
+      table.userId,
+      table.source,
+      table.sourceId,
+    ),
+    foreignKey({
+      name: "candidate_project_import_project_fk",
+      columns: [table.projectId, table.userId],
+      foreignColumns: [candidateProject.id, candidateProject.userId],
+    }).onDelete("cascade"),
+    index("candidate_project_import_user_id_idx").on(table.userId),
+    check("candidate_project_import_source_allowed", sql`${table.source} IN ('github')`),
+    check("candidate_project_import_source_id_valid", sql`char_length(${table.sourceId}) BETWEEN 1 AND 200`),
+    check("candidate_project_import_source_url_valid", sql`${table.sourceUrl} ~ '^https://'`),
   ],
 );

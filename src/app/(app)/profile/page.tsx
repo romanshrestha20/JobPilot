@@ -55,7 +55,11 @@ async function ProfileContent() {
         <Link href="/profile/import" className={linkClass}>
           Import details from your CV
         </Link>{" "}
-        and choose what to add. Nothing is added without your review.
+        or{" "}
+        <Link href="/profile/import/portfolio" className={linkClass}>
+          import projects from GitHub
+        </Link>
+        . Choose what to add; nothing is added without your review.
       </p>
       <Card id="about" role="region" aria-labelledby="about-heading" className="scroll-mt-4">
         <CardHeader>

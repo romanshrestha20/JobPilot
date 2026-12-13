@@ -40,7 +40,11 @@ describe("GitHub portfolio provider", () => {
 
   it("does not suggest projects already represented in the profile", async () => {
     const [suggestion] = await fetchGithubPortfolio("alex", { getJson: async () => [repo] });
-    expect(excludeExistingProjects([suggestion], [{ name: "Other", url: suggestion.sourceUrl }])).toEqual([]);
-    expect(excludeExistingProjects([suggestion], [{ name: suggestion.name, url: null }])).toEqual([]);
+    expect(
+      excludeExistingProjects([suggestion], [{ name: "Other", url: suggestion.sourceUrl }]),
+    ).toEqual([]);
+    expect(excludeExistingProjects([suggestion], [{ name: suggestion.name, url: null }])).toEqual(
+      [],
+    );
   });
 });
