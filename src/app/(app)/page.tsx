@@ -1,15 +1,15 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
+import { LoadingState } from "@/components/layout/loading-state";
 import { buttonVariants } from "@/components/ui/button";
 import { getMyDashboard } from "@/features/dashboard";
 import { JOB_STATUS_LABELS } from "@/features/job-intake";
 import { requireUser } from "@/features/identity/server";
 
 export default async function Home() {
-  const user = await requireUser();
-  const stats = await getMyDashboard(user);
   return (
     <PageShell>
       <PageHeader
@@ -21,6 +21,18 @@ export default async function Home() {
           </Link>
         }
       />
+      <Suspense fallback={<LoadingState label="Loading your dashboard…" />}>
+        <DashboardContent />
+      </Suspense>
+    </PageShell>
+  );
+}
+
+async function DashboardContent() {
+  const user = await requireUser();
+  const stats = await getMyDashboard(user);
+  return (
+    <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Metric title="Saved jobs" value={stats.totalJobs} href="/jobs" />
         <Metric title="Follow-ups due" value={stats.followUpsDue} href="/jobs?followUp=due" />
@@ -182,7 +194,7 @@ export default async function Home() {
           )}
         </CardContent>
       </Card>
-    </PageShell>
+    </>
   );
 }
 
