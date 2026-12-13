@@ -23,23 +23,30 @@ export type DiscoveredJob = {
   publishedAt: Date | null;
 };
 
-export const discoveredJobSchema = z.object({
-  provider: z.enum(DISCOVERY_PROVIDERS),
-  providerId: z.string().min(1).max(300),
-  title: z.string().min(1).max(200),
-  company: z.string().max(200),
-  location: z.string().max(200),
-  description: z.string().max(20_000),
-  sourceUrl: z.url().refine((value) => {
-    const url = new URL(value);
-    return (
-      url.protocol === "https:" && ["www.arbeitnow.com", "remotive.com"].includes(url.hostname)
-    );
-  }, "The discovery source URL is not approved."),
-  remote: z.boolean(),
-  tags: z.array(z.string().max(100)).max(50),
-  publishedAt: z.coerce.date().nullable(),
-});
+export const discoveredJobSchema = z
+  .object({
+    provider: z.enum(DISCOVERY_PROVIDERS),
+    providerId: z.string().min(1).max(300),
+    title: z.string().min(1).max(200),
+    company: z.string().max(200),
+    location: z.string().max(200),
+    description: z.string().max(20_000),
+    sourceUrl: z.url(),
+    remote: z.boolean(),
+    tags: z.array(z.string().max(100)).max(50),
+    publishedAt: z.coerce.date().nullable(),
+  })
+  .superRefine((value, ctx) => {
+    const url = new URL(value.sourceUrl);
+    const expectedHost = value.provider === "arbeitnow" ? "www.arbeitnow.com" : "remotive.com";
+    if (url.protocol !== "https:" || url.hostname !== expectedHost) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sourceUrl"],
+        message: "The discovery source URL does not match its provider.",
+      });
+    }
+  });
 
 export type JobDiscoveryResult = {
   provider: DiscoveryProvider;

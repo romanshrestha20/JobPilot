@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRemotiveProvider } from "./remotive";
+import { discoveredJobSchema } from "./types";
 
 describe("Remotive provider", () => {
   it("normalizes remote jobs and applies location filters", async () => {
@@ -40,5 +41,22 @@ describe("Remotive provider", () => {
         tags: ["TypeScript"],
       },
     ]);
+  });
+
+  it("rejects a result whose source URL belongs to another provider", () => {
+    expect(() =>
+      discoveredJobSchema.parse({
+        provider: "remotive",
+        providerId: "42",
+        title: "Engineer",
+        company: "Example",
+        location: "Worldwide",
+        description: "Description",
+        sourceUrl: "https://www.arbeitnow.com/jobs/42",
+        remote: true,
+        tags: [],
+        publishedAt: null,
+      }),
+    ).toThrow(/does not match its provider/);
   });
 });

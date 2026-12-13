@@ -137,14 +137,20 @@ export function createDashboardRepository(db: PostgresJsDatabase) {
             ORDER BY day
           `),
         db.execute(sql`
+            WITH latest_analysis AS (
+              SELECT DISTINCT ON (analysis.job_id) analysis.requirements
+              FROM job_analysis AS analysis
+              WHERE analysis.user_id = ${userId}
+                AND analysis.status = 'completed'
+              ORDER BY analysis.job_id, analysis.created_at DESC
+            )
             SELECT skill->>'name' AS name, count(*)::int AS count
-            FROM job_analysis AS analysis
+            FROM latest_analysis AS analysis
             CROSS JOIN LATERAL jsonb_array_elements(
-              COALESCE(analysis.requirements->'requiredSkills', '[]'::jsonb)
+              COALESCE(analysis.requirements->'requiredSkills', '[]'::jsonb) ||
+              COALESCE(analysis.requirements->'preferredSkills', '[]'::jsonb)
             ) AS skill
-            WHERE analysis.user_id = ${userId}
-              AND analysis.status = 'completed'
-              AND skill->>'name' IS NOT NULL
+            WHERE skill->>'name' IS NOT NULL
             GROUP BY skill->>'name'
             ORDER BY count(*) DESC, name ASC
             LIMIT 8
