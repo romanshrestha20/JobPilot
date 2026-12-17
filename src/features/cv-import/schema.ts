@@ -32,7 +32,11 @@ export const cvDocument = pgTable(
     extractedText: text("extracted_text"),
     proposal: jsonb("proposal"),
     promptVersion: text("prompt_version"),
+    provider: text("provider"),
     model: text("model"),
+    requestedTask: text("requested_task"),
+    dataClassification: text("data_classification"),
+    policyVersion: text("policy_version"),
     attempts: integer("attempts").notNull().default(0),
     reviewOutcome: text("review_outcome"),
     consentedAt: timestamp("consented_at", { withTimezone: true }).notNull(),
@@ -53,6 +57,14 @@ export const cvDocument = pgTable(
       .on(table.updatedAt)
       .where(sql`${table.status} IN ('pending', 'scanning', 'extracting')`),
     check("cv_document_status_allowed", sql`${table.status} IN (${literals(CV_STATUSES)})`),
+    check(
+      "cv_document_provider_allowed",
+      sql`${table.provider} IS NULL OR ${table.provider} IN ('ollama', 'gemini', 'groq')`,
+    ),
+    check(
+      "cv_document_snapshot_task_allowed",
+      sql`${table.requestedTask} IS NULL OR ${table.requestedTask} = 'extract_cv_profile'`,
+    ),
     check(
       "cv_document_failure_code_allowed",
       sql`${table.failureCode} IS NULL OR ${table.failureCode} IN (${literals(CV_ERROR_CODES)})`,

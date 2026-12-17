@@ -5,6 +5,8 @@ import { env } from "@/lib/env";
 import { log } from "@/lib/log";
 import { createProducerQueue } from "@/lib/queue";
 import { createConfiguredStorage } from "@/lib/storage";
+import { resolveTaskRouting } from "@/lib/ai/task-routing";
+import { snapshotForTask } from "@/lib/ai/provider-snapshot";
 import { createCvQueue } from "./application/cv-queue";
 import { createCvReviewService } from "./application/review-service";
 import { createCvUploadService } from "./application/upload-service";
@@ -32,7 +34,22 @@ function cvImport(): CvImport {
       }),
     );
     cache.__jobpilotCvImport = {
-      ...createCvUploadService({ repository, storage, queue }),
+      ...createCvUploadService({
+        repository,
+        storage,
+        queue,
+        snapshot: snapshotForTask(
+          resolveTaskRouting({
+            legacyProvider: env.LLM_PROVIDER,
+            legacyModel: env.LLM_MODEL,
+            cvExtractionProvider: env.CV_EXTRACTION_PROVIDER,
+            cvExtractionModel: env.CV_EXTRACTION_MODEL,
+            geminiModel: env.GEMINI_MODEL,
+            groqModel: env.GROQ_MODEL,
+            ollamaModel: env.LLM_DRAFT_MODEL ?? env.LLM_MODEL,
+          }).extract_cv_profile,
+        ),
+      }),
       ...createCvReviewService({ repository, storage, audit: createAuditRepository(db) }),
     };
   }

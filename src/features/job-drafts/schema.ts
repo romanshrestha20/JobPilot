@@ -54,6 +54,9 @@ export const jobDraft = pgTable(
     promptVersion: text("prompt_version"),
     provider: text("provider"),
     model: text("model"),
+    requestedTask: text("requested_task"),
+    dataClassification: text("data_classification"),
+    policyVersion: text("policy_version"),
     content: jsonb("content"),
     droppedUnsupported: integer("dropped_unsupported").notNull().default(0),
     // The user's own edit of the generated text; the generated draft stays in `content`.
@@ -90,10 +93,18 @@ export const jobDraft = pgTable(
       "job_draft_failure_code_allowed",
       sql`${table.failureCode} IS NULL OR ${table.failureCode} IN (${literals(FAILURE_CODES)})`,
     ),
-    // Candidate data is only ever sent to Ollama, so no other provider can appear on a draft.
+    // Candidate-data providers are restricted to the explicitly selected adapters.
     check(
       "job_draft_provider_allowed",
       sql`${table.provider} IS NULL OR ${table.provider} IN (${literals(DRAFT_PROVIDERS)})`,
+    ),
+    check(
+      "job_draft_data_classification_allowed",
+      sql`${table.dataClassification} IS NULL OR ${table.dataClassification} = 'candidate_data'`,
+    ),
+    check(
+      "job_draft_snapshot_task_allowed",
+      sql`${table.requestedTask} IS NULL OR ${table.requestedTask} IN ('draft_cv_tailoring', 'draft_cover_letter')`,
     ),
     check(
       "job_draft_failure_code_iff_failed",

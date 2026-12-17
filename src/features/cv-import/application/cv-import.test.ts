@@ -3,6 +3,7 @@ import { LocalModelRequiredError } from "@/lib/ai/local-gateway";
 import type { AiGateway, AiResult } from "@/lib/ai/types";
 import { createLogger } from "@/lib/log";
 import { ScanUnavailableError, type MalwareScanner } from "@/lib/malware-scan";
+import { StorageError } from "@/lib/storage/types";
 import { SAMPLE_CV_LINES, makeDocx, makePdf } from "../fixtures.testkit";
 import { createMemoryCvRepository, createMemoryStorage } from "../memory-repository.testkit";
 import type { ExtractionOutput } from "../domain/proposal";
@@ -134,30 +135,22 @@ describe("uploadMyCv", () => {
     expect(t.memory.objects.size).toBe(0);
   });
 
-  it("enforces the stored and daily limits", async () => {
+  it("allows repeated uploads while retaining per-user ownership", async () => {
     const t = setup();
-    for (let i = 0; i < 3; i += 1)
+    for (let i = 0; i < 5; i += 1)
       expect((await t.upload.uploadMyCv(USER, pdfUpload)).ok).toBe(true);
-    expect(await t.upload.uploadMyCv(USER, pdfUpload)).toEqual({
-      ok: false,
-      reason: "too_many_stored",
-    });
-    // Another user is unaffected.
     expect((await t.upload.uploadMyCv(OTHER, pdfUpload)).ok).toBe(true);
+    expect(t.rows.filter((row) => row.userId === USER.id)).toHaveLength(5);
   });
 
-  it("ends the document and keeps no file when storing or queueing fails", async () => {
+  it("rolls back the document and file when storing or queueing fails", async () => {
     const t = setup();
     t.memory.state.failPut = true;
     expect(await t.upload.uploadMyCv(USER, pdfUpload)).toEqual({
       ok: false,
       reason: "storage_unavailable",
     });
-    expect(t.rows[0]).toMatchObject({
-      status: "failed",
-      failureCode: "storage_unavailable",
-      storageKey: null,
-    });
+    expect(t.rows).toHaveLength(0);
 
     t.memory.state.failPut = false;
     t.queue.enqueue.mockRejectedValueOnce(new Error("queue down"));
@@ -165,7 +158,31 @@ describe("uploadMyCv", () => {
       ok: false,
       reason: "enqueue_failed",
     });
+    expect(t.rows).toHaveLength(0);
     expect(t.memory.objects.size).toBe(0);
+  });
+
+  it("does not count terminal rows whose stored file has already been removed", async () => {
+    const t = setup();
+    t.memory.state.failPut = true;
+    expect((await t.upload.uploadMyCv(USER, pdfUpload)).ok).toBe(false);
+    t.memory.state.failPut = false;
+    expect((await t.upload.uploadMyCv(USER, pdfUpload)).ok).toBe(true);
+  });
+
+  it("removes a provider-rejected upload even when the compensating delete is rejected", async () => {
+    const t = setup();
+    t.memory.storage.put = async () => {
+      throw new StorageError("rejected");
+    };
+    t.memory.storage.delete = async () => {
+      throw new StorageError("rejected");
+    };
+    expect(await t.upload.uploadMyCv(USER, pdfUpload)).toEqual({
+      ok: false,
+      reason: "storage_unavailable",
+    });
+    expect(t.rows).toHaveLength(0);
   });
 });
 
@@ -247,7 +264,7 @@ describe("the CV processor", () => {
     expect(t.rows[0].extractedText).toBeNull();
   });
 
-  it("refuses an answer that did not come from the local Ollama", async () => {
+  it("accepts an answer from an explicitly authorized cloud provider", async () => {
     const remote: AiGateway = {
       async generateStructured<T>() {
         return {
@@ -259,8 +276,8 @@ describe("the CV processor", () => {
     };
     const t = setup({ gateway: remote });
     const id = await uploaded(t);
-    expect(await t.processor.process({ documentId: id, userId: USER.id })).toMatchObject({
-      code: "local_only_required",
+    expect(await t.processor.process({ documentId: id, userId: USER.id })).toEqual({
+      kind: "completed",
     });
   });
 

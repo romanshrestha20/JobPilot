@@ -28,8 +28,10 @@ export type CvProcessorDeps = {
   storage: StorageProvider;
   scanner: MalwareScanner;
   parse: (kind: CvFileKind, bytes: Uint8Array) => Promise<ParseResult>;
-  /** The local-only gateway; must throw `LocalModelRequiredError` unless the endpoint is local. */
-  getGateway: () => AiGateway;
+  /** The task-selected gateway; authorization runs before any CV text is parsed. */
+  getGateway: (task?: "extract_cv_profile") => AiGateway;
+  /** Checked before parsing so revoked or missing consent cannot expose CV text to a model. */
+  authorizeCandidateData?: (userId: string, task: "extract_cv_profile") => Promise<void>;
   /** How long a scanning or extracting claim may sit before another delivery may take it over. */
   reclaimAfterMs: number;
   maxAttempts?: number;
@@ -124,9 +126,13 @@ export function createCvProcessor(deps: CvProcessorDeps) {
       // 2. Local-only before any text exists.
       let gateway: AiGateway;
       try {
-        gateway = getGateway();
+        await deps.authorizeCandidateData?.(userId, "extract_cv_profile");
+        gateway = getGateway("extract_cv_profile");
       } catch (error) {
         if (error instanceof LocalModelRequiredError) return end("local_only_required");
+        if (error instanceof Error && error.message.startsWith("candidate_ai_")) {
+          return end("local_only_required");
+        }
         throw error;
       }
 
@@ -146,8 +152,14 @@ export function createCvProcessor(deps: CvProcessorDeps) {
         schema: extractionOutputSchema,
         temperature: 0,
       });
-      // Candidate data may only ever have gone to the local Ollama (ADR 0004, 0017).
-      if (result.meta.provider !== "ollama") return end("local_only_required");
+      // The worker authorization and gateway route jointly enforce the selected provider.
+      if (
+        !(["ollama", "gemini", "groq"] as const).includes(
+          result.meta.provider as "ollama" | "gemini" | "groq",
+        )
+      ) {
+        return end("local_only_required");
+      }
       if (!result.ok) {
         if (result.code === "too_long") return end("too_much_text");
         return retryOrEnd(
@@ -160,6 +172,7 @@ export function createCvProcessor(deps: CvProcessorDeps) {
       const done = await repository.complete(userId, documentId, {
         proposal,
         promptVersion: CV_PROMPT_VERSION,
+        provider: result.meta.provider,
         model: result.meta.model ?? "unknown",
       });
       if (!done) return { kind: "skipped", reason: "lost_race" };

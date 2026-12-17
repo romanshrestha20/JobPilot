@@ -63,7 +63,7 @@ export function userCanRetry(code: FailureCode): boolean {
 export const DRAFT_DAILY_LIMIT = 20;
 
 /** Where a draft came from. Drafts are only ever written by a local Ollama model. */
-export const DRAFT_PROVIDERS = ["ollama"] as const;
+export const DRAFT_PROVIDERS = ["ollama", "gemini", "groq"] as const;
 export type DraftProvider = (typeof DRAFT_PROVIDERS)[number];
 
 /** Longest text a user may save as an edit. */

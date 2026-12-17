@@ -1,10 +1,23 @@
 import { z } from "zod";
 import { invalidTrustedProxyEntries } from "./trusted-proxies";
 import { DEMO_PROVIDER_REFUSAL, isDemoProviderAllowed } from "./ai/demo-policy";
+import { supportsGroqStrictStructuredOutput } from "./ai/groq-provider";
 
 // An unset and a blank variable mean the same thing for optional settings.
 const blankToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
+
+const falseByDefault = z.preprocess(
+  (value) =>
+    value === undefined || value === ""
+      ? false
+      : value === "true"
+        ? true
+        : value === "false"
+          ? false
+          : value,
+  z.boolean(),
+);
 
 /**
  * Environment contract. Kept apart from `env.ts` (which is `server-only` and parses at import)
@@ -45,9 +58,37 @@ export const envSchema = z
     // The model has no default; it is chosen by the synthetic evaluation in ADR 0009.
     GEMINI_API_KEY: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     GEMINI_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    // Phase B task routing. Job analysis falls back to LLM_PROVIDER for compatibility. Candidate
+    // tasks are disabled by default and remain unavailable until privacy/consent approval.
+    JOB_ANALYSIS_PROVIDER: z.preprocess(
+      blankToUndefined,
+      z.enum(["ollama", "gemini", "groq", "demo"]).optional(),
+    ),
+    JOB_ANALYSIS_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    CV_EXTRACTION_PROVIDER: z.enum(["disabled", "ollama", "gemini", "groq"]).default("disabled"),
+    CV_EXTRACTION_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    CV_TAILORING_PROVIDER: z.enum(["disabled", "ollama", "gemini", "groq"]).default("disabled"),
+    CV_TAILORING_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    COVER_LETTER_PROVIDER: z.enum(["disabled", "ollama", "gemini", "groq"]).default("disabled"),
+    COVER_LETTER_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    ONBOARDING_PROVIDER: z.enum(["disabled", "ollama", "gemini", "groq"]).default("disabled"),
+    ONBOARDING_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    GROQ_API_KEY: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    GROQ_MODEL: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    // Candidate-data cloud processing is an explicit deployment decision, never implied by a
+    // provider key. Keep it false until the provider account, legal and retention review is done.
+    CANDIDATE_CLOUD_AI_APPROVED: falseByDefault,
+    // Temporary local compatibility is test/development-only and is not a production fallback.
+    LOCAL_CANDIDATE_AI_ENABLED: falseByDefault,
+    // Synthetic fixtures may use the test provider path without a user consent row. Production
+    // rejects this so it can never become a privacy bypass.
+    CANDIDATE_AI_SYNTHETIC_MODE: falseByDefault,
     // CV import storage (ADR 0017). Unset: CV import is switched off. `local` is a directory for
-    // development and tests only; `s3` is any S3-compatible service with a private bucket.
-    STORAGE_PROVIDER: z.preprocess(blankToUndefined, z.enum(["local", "s3"]).optional()),
+    // development and tests only; `s3` and `cloudinary` are private production backends.
+    STORAGE_PROVIDER: z.preprocess(
+      blankToUndefined,
+      z.enum(["local", "s3", "cloudinary"]).optional(),
+    ),
     STORAGE_LOCAL_DIR: z.preprocess(blankToUndefined, z.string().min(1).default(".data/uploads")),
     S3_ENDPOINT: z.preprocess(blankToUndefined, z.url().optional()),
     S3_REGION: z.preprocess(blankToUndefined, z.string().min(1).max(64).optional()),
@@ -60,6 +101,9 @@ export const envSchema = z
     ),
     S3_ACCESS_KEY_ID: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     S3_SECRET_ACCESS_KEY: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    CLOUDINARY_CLOUD_NAME: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    CLOUDINARY_API_KEY: z.preprocess(blankToUndefined, z.string().min(1).optional()),
+    CLOUDINARY_API_SECRET: z.preprocess(blankToUndefined, z.string().min(1).optional()),
     // Malware scanning of uploaded CVs before any parser reads them. `none` only in development
     // and test; production must scan.
     CV_SCANNER: z.enum(["clamav", "none"]).default("clamav"),
@@ -159,11 +203,40 @@ export const envSchema = z
         });
       }
     }
+    if (value.STORAGE_PROVIDER === "cloudinary") {
+      for (const name of [
+        "CLOUDINARY_CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET",
+      ] as const) {
+        if (!value[name]) {
+          ctx.addIssue({
+            code: "custom",
+            path: [name],
+            message: `${name} is required when STORAGE_PROVIDER=cloudinary.`,
+          });
+        }
+      }
+    }
     if (value.CV_SCANNER === "none" && production) {
       ctx.addIssue({
         code: "custom",
         path: ["CV_SCANNER"],
         message: "CV_SCANNER=none is for development and tests only. Production must scan uploads.",
+      });
+    }
+    if (value.LOCAL_CANDIDATE_AI_ENABLED && production) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["LOCAL_CANDIDATE_AI_ENABLED"],
+        message: "LOCAL_CANDIDATE_AI_ENABLED is for development and tests only.",
+      });
+    }
+    if (value.CANDIDATE_AI_SYNTHETIC_MODE && value.NODE_ENV !== "test") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["CANDIDATE_AI_SYNTHETIC_MODE"],
+        message: "CANDIDATE_AI_SYNTHETIC_MODE is for isolated tests only.",
       });
     }
     if (invalidTrustedProxyEntries(value.AUTH_TRUSTED_PROXIES).length > 0) {
@@ -174,14 +247,14 @@ export const envSchema = z
           "AUTH_TRUSTED_PROXIES must be a comma-separated list of IP addresses or CIDR ranges.",
       });
     }
-    if (value.LLM_PROVIDER === "ollama" && !value.LLM_MODEL) {
+    if (!value.JOB_ANALYSIS_PROVIDER && value.LLM_PROVIDER === "ollama" && !value.LLM_MODEL) {
       ctx.addIssue({
         code: "custom",
         path: ["LLM_MODEL"],
         message: "LLM_MODEL is required when LLM_PROVIDER=ollama.",
       });
     }
-    if (value.LLM_PROVIDER === "gemini") {
+    if (!value.JOB_ANALYSIS_PROVIDER && value.LLM_PROVIDER === "gemini") {
       for (const name of ["GEMINI_API_KEY", "GEMINI_MODEL"] as const) {
         if (!value[name]) {
           ctx.addIssue({
@@ -192,12 +265,98 @@ export const envSchema = z
         }
       }
     }
+    const jobProvider = value.JOB_ANALYSIS_PROVIDER ?? value.LLM_PROVIDER;
+    const jobModel = value.JOB_ANALYSIS_MODEL;
+    if (jobProvider === "gemini") {
+      if (!value.GEMINI_API_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["GEMINI_API_KEY"],
+          message: "GEMINI_API_KEY is required when the job-analysis provider is gemini.",
+        });
+      }
+      if (!jobModel && !value.GEMINI_MODEL) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["GEMINI_MODEL"],
+          message:
+            "GEMINI_MODEL or JOB_ANALYSIS_MODEL is required when the job-analysis provider is gemini.",
+        });
+      }
+    }
+    if (jobProvider === "groq") {
+      if (!value.GROQ_API_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["GROQ_API_KEY"],
+          message: "GROQ_API_KEY is required when the job-analysis provider is groq.",
+        });
+      }
+      if (!jobModel && !value.GROQ_MODEL) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["GROQ_MODEL"],
+          message:
+            "GROQ_MODEL or JOB_ANALYSIS_MODEL is required when the job-analysis provider is groq.",
+        });
+      }
+      const selectedGroqModel = jobModel ?? value.GROQ_MODEL;
+      if (selectedGroqModel && !supportsGroqStrictStructuredOutput(selectedGroqModel)) {
+        ctx.addIssue({
+          code: "custom",
+          path: [jobModel ? "JOB_ANALYSIS_MODEL" : "GROQ_MODEL"],
+          message: "The configured Groq model must support strict structured outputs.",
+        });
+      }
+    }
+    const candidateRoutes = [
+      ["CV_EXTRACTION_PROVIDER", value.CV_EXTRACTION_PROVIDER, value.CV_EXTRACTION_MODEL],
+      ["CV_TAILORING_PROVIDER", value.CV_TAILORING_PROVIDER, value.CV_TAILORING_MODEL],
+      ["COVER_LETTER_PROVIDER", value.COVER_LETTER_PROVIDER, value.COVER_LETTER_MODEL],
+      ["ONBOARDING_PROVIDER", value.ONBOARDING_PROVIDER, value.ONBOARDING_MODEL],
+    ] as const;
+    for (const [path, provider, model] of candidateRoutes) {
+      if (provider === "gemini" && (!value.GEMINI_API_KEY || !(model ?? value.GEMINI_MODEL))) {
+        ctx.addIssue({
+          code: "custom",
+          path: [path],
+          message: `${path} requires GEMINI_API_KEY and a Gemini model.`,
+        });
+      }
+      if (provider === "groq") {
+        const selectedModel = model ?? value.GROQ_MODEL;
+        if (!value.GROQ_API_KEY || !selectedModel) {
+          ctx.addIssue({
+            code: "custom",
+            path: [path],
+            message: `${path} requires GROQ_API_KEY and a Groq model.`,
+          });
+        } else if (!supportsGroqStrictStructuredOutput(selectedModel)) {
+          ctx.addIssue({
+            code: "custom",
+            path: [path],
+            message: `${path} requires a Groq model with strict structured-output support.`,
+          });
+        }
+      }
+    }
     // Demo output is not model output. Allowed only for an explicit development or test
     // environment, with no override: unset, `production` and anything else are refused.
-    if (value.LLM_PROVIDER === "demo" && !isDemoProviderAllowed(value.NODE_ENV)) {
+    if (
+      !value.JOB_ANALYSIS_PROVIDER &&
+      value.LLM_PROVIDER === "demo" &&
+      !isDemoProviderAllowed(value.NODE_ENV)
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["LLM_PROVIDER"],
+        message: DEMO_PROVIDER_REFUSAL,
+      });
+    }
+    if (jobProvider === "demo" && !isDemoProviderAllowed(value.NODE_ENV)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["JOB_ANALYSIS_PROVIDER"],
         message: DEMO_PROVIDER_REFUSAL,
       });
     }

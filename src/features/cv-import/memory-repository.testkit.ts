@@ -19,14 +19,7 @@ export function createMemoryCvRepository(options: { now?: () => Date } = {}) {
   };
 
   const repository: CvDocumentRepository = {
-    async createPending(userId, doc, { maxStored, maxPerDay }) {
-      if (rows.filter((r) => r.userId === userId).length >= maxStored)
-        return { kind: "too_many_stored" };
-      const dayAgo = now().getTime() - 86_400_000;
-      const uploads = audit.filter(
-        (a) => a.userId === userId && a.event === "cv.uploaded" && a.at.getTime() > dayAgo,
-      ).length;
-      if (uploads >= maxPerDay) return { kind: "daily_limit" };
+    async createPending(userId, doc) {
       const record: CvDocumentRecord = {
         ...doc,
         userId,
@@ -35,7 +28,11 @@ export function createMemoryCvRepository(options: { now?: () => Date } = {}) {
         extractedText: null,
         proposal: null,
         promptVersion: null,
+        provider: null,
         model: null,
+        requestedTask: null,
+        dataClassification: null,
+        policyVersion: null,
         attempts: 0,
         reviewOutcome: null,
         consentedAt: now(),

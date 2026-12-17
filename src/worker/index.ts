@@ -42,9 +42,29 @@ import {
   createCvImportWorker,
   cvExpireInSeconds,
 } from "@/features/cv-import/processing";
+import {
+  ACCOUNT_DELETION_QUEUE_NAME,
+  ACCOUNT_DELETION_RETRY_DELAY_MAX_SECONDS,
+  ACCOUNT_DELETION_RETRY_DELAY_SECONDS,
+  ACCOUNT_DELETION_RETRY_LIMIT,
+} from "@/features/account-deletion/domain";
+import { createAccountDeletionWorker } from "@/features/account-deletion/processing";
+import {
+  ONBOARDING_EXPIRE_SECONDS,
+  ONBOARDING_QUEUE_NAME,
+  ONBOARDING_RETRY_DELAY_MAX_SECONDS,
+  ONBOARDING_RETRY_DELAY_SECONDS,
+  ONBOARDING_RETRY_LIMIT,
+  createOnboardingProcessor,
+  createOnboardingRepository,
+} from "@/features/candidate-onboarding";
 import { createJobTextReader } from "@/features/job-intake/reader";
-import { createLocalDraftGateway } from "@/lib/ai";
+import { createCandidateGateway } from "@/lib/ai";
+import { createAiConsentRepository } from "@/lib/ai-consent-repository";
+import { createWorkerCandidateAuthorization } from "@/lib/ai/worker-authorization";
 import { env } from "@/lib/env";
+import { resolvePersistedJobAnalysisRoute } from "@/lib/ai/task-routing";
+import { snapshotForTask } from "@/lib/ai/provider-snapshot";
 import { log } from "@/lib/log";
 import { createConfiguredScanner } from "@/lib/malware-scan";
 import { createWorkerQueue } from "@/lib/queue";
@@ -52,11 +72,45 @@ import { createConfiguredStorage } from "@/lib/storage";
 import { createAnalysisWorker } from "./analysis-worker";
 
 async function main() {
+  const analysisRoute = resolvePersistedJobAnalysisRoute({
+    legacyProvider: env.LLM_PROVIDER,
+    legacyModel: env.LLM_MODEL,
+    jobAnalysisProvider: env.JOB_ANALYSIS_PROVIDER,
+    jobAnalysisModel: env.JOB_ANALYSIS_MODEL,
+    geminiModel: env.GEMINI_MODEL,
+    groqModel: env.GROQ_MODEL,
+    ollamaModel: env.LLM_MODEL,
+  });
   // Own pools, sized for the worker, separate from the web application's.
   const client = postgres(env.DATABASE_URL, { max: 4 });
   const db = drizzle(client);
 
   const repository = createAnalysisRepository(db);
+  const consentRepository = createAiConsentRepository(db);
+  const candidateRouting = {
+    legacyProvider: env.LLM_PROVIDER,
+    legacyModel: env.LLM_MODEL,
+    jobAnalysisProvider: env.JOB_ANALYSIS_PROVIDER,
+    jobAnalysisModel: env.JOB_ANALYSIS_MODEL,
+    cvExtractionProvider: env.CV_EXTRACTION_PROVIDER,
+    cvExtractionModel: env.CV_EXTRACTION_MODEL,
+    cvTailoringProvider: env.CV_TAILORING_PROVIDER,
+    cvTailoringModel: env.CV_TAILORING_MODEL,
+    coverLetterProvider: env.COVER_LETTER_PROVIDER,
+    coverLetterModel: env.COVER_LETTER_MODEL,
+    onboardingProvider: env.ONBOARDING_PROVIDER,
+    onboardingModel: env.ONBOARDING_MODEL,
+    geminiModel: env.GEMINI_MODEL,
+    groqModel: env.GROQ_MODEL,
+    ollamaModel: env.LLM_MODEL,
+  };
+  const authorizeCandidateData = createWorkerCandidateAuthorization({
+    consent: consentRepository,
+    routing: candidateRouting,
+    cloudApproved: env.CANDIDATE_CLOUD_AI_APPROVED,
+    localTestMode: env.NODE_ENV === "test" || env.NODE_ENV === "development",
+    syntheticMode: env.CANDIDATE_AI_SYNTHETIC_MODE,
+  });
   const queue = createWorkerQueue({
     connectionString: env.DATABASE_URL,
     maxConnections: 4,
@@ -68,7 +122,8 @@ async function main() {
     jobs: createJobTextReader(db),
     extract: extractJobRequirements,
     // The same setting `extractJobRequirements` is built from, so the check matches the call.
-    provider: env.LLM_PROVIDER,
+    provider: analysisRoute.provider,
+    snapshot: snapshotForTask(analysisRoute),
     llmTimeoutMs: env.LLM_TIMEOUT_MS,
   });
   const recovery = createStaleRecovery({
@@ -86,7 +141,8 @@ async function main() {
   const draftProcessor = createDraftProcessor({
     repository: draftRepository,
     sources: createDraftSources(db),
-    getGateway: createLocalDraftGateway,
+    getGateway: (task) => createCandidateGateway(task ?? "draft_cover_letter"),
+    authorizeCandidateData,
     findSkillKeys,
     llmTimeoutMs: env.LLM_TIMEOUT_MS,
   });
@@ -108,8 +164,21 @@ async function main() {
         scanner: createConfiguredScanner(env),
         sender: { send: (name, payload, options) => queue.send(name, payload, options) },
         llmTimeoutMs: env.LLM_TIMEOUT_MS,
+        authorizeCandidateData,
       })
     : null;
+  const accountDeletion = createAccountDeletionWorker({
+    db,
+    storage,
+    sender: { send: (name, payload, options) => queue.send(name, payload, options) },
+  });
+  const onboardingRepository = createOnboardingRepository(db);
+  const onboardingProcessor = createOnboardingProcessor({
+    repository: onboardingRepository,
+    getGateway: () => createCandidateGateway("onboarding_conversation"),
+    authorizeCandidateData,
+    llmTimeoutMs: env.LLM_TIMEOUT_MS,
+  });
 
   const worker = createAnalysisWorker({
     queue,
@@ -154,6 +223,32 @@ async function main() {
             },
           ]
         : []),
+      {
+        label: "account-deletion",
+        queueName: ACCOUNT_DELETION_QUEUE_NAME,
+        queueSettings: {
+          policy: "short" as const,
+          retryLimit: ACCOUNT_DELETION_RETRY_LIMIT,
+          retryDelaySeconds: ACCOUNT_DELETION_RETRY_DELAY_SECONDS,
+          retryDelayMaxSeconds: ACCOUNT_DELETION_RETRY_DELAY_MAX_SECONDS,
+          expireInSeconds: 300,
+        },
+        processor: accountDeletion.processor,
+        recovery: accountDeletion.recovery,
+      },
+      {
+        label: "onboarding",
+        queueName: ONBOARDING_QUEUE_NAME,
+        queueSettings: {
+          policy: "short",
+          retryLimit: ONBOARDING_RETRY_LIMIT,
+          retryDelaySeconds: ONBOARDING_RETRY_DELAY_SECONDS,
+          retryDelayMaxSeconds: ONBOARDING_RETRY_DELAY_MAX_SECONDS,
+          expireInSeconds: ONBOARDING_EXPIRE_SECONDS,
+        },
+        processor: onboardingProcessor,
+        recovery: { recover: async () => 0 },
+      },
     ],
     logger: log,
   });

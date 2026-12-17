@@ -11,24 +11,38 @@ Section numbers are referenced from code comments (for example "section 6.2", "7
 
 ## 1. What exists
 
-| Area                    | State                                                                                                 | Where                                                             |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| AI gateway, providers   | `ollama` and `demo`; timeout, size limit, schema validation, no retry, no fallback                    | `src/lib/ai/`                                                     |
-| Requirements extraction | Prompt `extract-job-requirements.v2`, strict schema v2, grounding, dictionary `skills-v1` (44 skills) | `src/features/job-analysis/`                                      |
-| Analysis persistence    | `job_analysis` state machine, quota, one active run per job                                           | `src/features/job-analysis/`, migrations `0008`, `0009`           |
-| Queue and worker        | pg-boss, two queues, retry, stale recovery; web enqueues through `createProducerQueue`                | `src/lib/queue.ts`, `src/worker/`                                 |
-| Scoring                 | `match-v1`, deterministic, computed on read, never stored                                             | `src/features/job-analysis/domain/`, `src/features/job-matching/` |
-| Job drafts              | CV tailoring and cover letters; the only path that sends profile fields to a model                    | `src/features/job-drafts/`, migrations `0012`, `0013`             |
-| UI                      | Requirements section, match card, drafts, polling, failure and retry states                           | `src/app/(app)/jobs/[id]/_analysis/`, `_drafts/`                  |
+| Area                    | State                                                                                                        | Where                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| AI gateway, providers   | `ollama`, `gemini`, `groq` adapter and `demo`; timeout, size limit, schema validation, no retry, no fallback | `src/lib/ai/`                                                     |
+| Requirements extraction | Prompt `extract-job-requirements.v2`, strict schema v2, grounding, dictionary `skills-v1` (44 skills)        | `src/features/job-analysis/`                                      |
+| Analysis persistence    | `job_analysis` state machine, quota, one active run per job                                                  | `src/features/job-analysis/`, migrations `0008`, `0009`           |
+| Queue and worker        | pg-boss, two queues, retry, stale recovery; web enqueues through `createProducerQueue`                       | `src/lib/queue.ts`, `src/worker/`                                 |
+| Scoring                 | `match-v1`, deterministic, computed on read, never stored                                                    | `src/features/job-analysis/domain/`, `src/features/job-matching/` |
+| Job drafts              | CV tailoring and cover letters; the only path that sends profile fields to a model                           | `src/features/job-drafts/`, migrations `0012`, `0013`             |
+| UI                      | Requirements section, match card, drafts, polling, failure and retry states                                  | `src/app/(app)/jobs/[id]/_analysis/`, `_drafts/`                  |
 
 Not built: see section 14.
+
+## Candidate onboarding AI (cloud-routed; deployment approval required)
+
+Candidate onboarding now runs through the IDs-only queue and task-selected candidate gateway. Its model response
+uses a strict discriminated schema for
+`answer`, `clarification`, `review` and `completion`; generic values are not accepted. Evidence must
+identify a user message and pass deterministic normalized containment checks before a suggestion is
+stored. Unsupported qualifications, achievements, dates, years, seniority and outcomes are rejected or
+returned as clarification questions.
+
+Candidate routes are gated by deployment approval, provider eligibility and purpose-specific durable
+consent. No provider receives confirmed profile-write capability, tools, URLs or secrets. Real candidate
+cloud processing remains disabled until provider privacy conditions are verified. See ADRs 0021–0026 and
+`docs/features/candidate-onboarding.md`.
 
 ## 2. Principles
 
 1. **AI extracts, code decides.** The model turns text into a structured object. Scoring, normalization, grounding and every number shown are deterministic code.
 2. **Model output is untrusted input.** It is validated, bounded and checked against the source text before use or storage.
 3. **Unknown is not zero.** Missing information on either side is reported as missing and never lowers a score silently.
-4. **Data minimization.** Extraction receives the job description only. Only drafts receive profile fields, an allowlist, and only a verified-local Ollama (`docs/decisions/0004-local-only-ollama-for-candidate-data.md`).
+4. **Data minimization.** Extraction receives the job description only. Candidate-data tasks use feature-owned allowlists and may use Gemini or Groq only after deployment approval and purpose-specific consent.
 5. **No invention.** Nothing is added that the source text does not say; no candidate qualification is inferred.
 6. **Long work is asynchronous** (worker, never an HTTP request). **Ownership everywhere**, including in the worker.
 
@@ -63,14 +77,27 @@ Tasks: `extract_job_requirements`, `draft_cv_tailoring`, `draft_cover_letter`.
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ollama` | `POST {OLLAMA_URL}/api/chat`, `stream: false`, temperature 0 unless the request sets `temperature`, `num_ctx` 8192, `num_predict` only when the request sets `maxOutputTokens`, `format` = JSON Schema from `z.toJSONSchema`; the response is capped at 64 000 characters, redirects are refused, and the parsed result is re-validated with Zod                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `gemini` | Extraction only (ADR 0011). `src/lib/ai/gemini-provider.ts`, the only file that imports the Vercel AI SDK (`ai` 7.0.173, `@ai-sdk/google` 4.0.121, pinned; ADR 0010). `generateText` with `Output.object` and the gateway's JSON Schema, temperature 0 unless the request sets one, `maxRetries: 0`, telemetry off (on by default in the SDK), key passed explicitly. A guarded `fetch` allows one request per call, to `generativelanguage.googleapis.com/v1beta` only, redirects refused, so the provider's automatic `CONTINUATION` requests are refused (`invalid_output`). Any finish reason but `stop`, or an answer over 64 000 characters, is `invalid_output`; 429 is `rate_limited`, 404 `model_unavailable`, other HTTP and network errors `provider_unavailable`, an abort `timeout`. No token budget of its own (the gateway's character limit applies) |
+| `groq`   | Secondary cloud adapter (`src/lib/ai/groq-provider.ts`) using Groq's OpenAI-compatible `/chat/completions` endpoint. One direct `fetch` per call, redirects refused, key in the `Authorization` header, system and user prompts only, structured JSON Schema response format, temperature 0 unless requested, optional output cap, 64 000-character response cap, and the same sanitized status/error mapping as Gemini. Only documented strict-structured-output models are accepted. Job-analysis provider snapshots are persisted by migration `0027`.                                                                                                                                                                                                                                                                                                            |
 | `demo`   | Deterministic extraction with no model (dictionary skills, year phrases, language and work-mode words); always schema-valid; results carry `provider = "demo"` and the UI labels them "Demo extraction (no AI model)"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-- There is no automatic fallback between providers (`ollama`, `gemini`, `demo`): a failed provider fails the run visibly after the queue's bounded attempts on that same provider (ADR 0014).
+- There is no automatic fallback between providers (`ollama`, `gemini`, `groq`, `demo`): a failed provider fails the run visibly after the queue's bounded attempts on that same provider (ADR 0014). Groq receives public job text only while candidate-data authorization remains disabled.
 - With `gemini`, every analysis request needs the user's explicit approval: the form shows a notice and an unticked, required box; the action passes `confirmExternal` only for the exact value `yes`; the service refuses (`approval_required`) before writing anything; the run stores `requested_provider`; the worker fails a run as `provider_changed` when the configured provider is external and is not the one the run was requested for (ADR 0011, migration `0017`).
 - `demo` is accepted only when `NODE_ENV` is explicitly `development` or `test`. The worker does not inherit `NODE_ENV` from `tsx`, so run a demo worker as `NODE_ENV=development pnpm worker`.
-- Drafts never use the configured provider: `createLocalOllamaGateway` (`local-gateway.ts`) refuses unless the endpoint is loopback, checked statically (`local-endpoint.ts`) and on every connection (`local-fetch.ts`).
-- Gemini is the primary provider (ADR 0015): `LLM_PROVIDER` defaults to `gemini`, and without `GEMINI_API_KEY` and `GEMINI_MODEL` the app refuses to start rather than fall back. `ollama` remains available for extraction; drafts are always Ollama (ADR 0004; Gemini drafting is disabled, ADR 0012).
-- Configuration is `OLLAMA_URL`, `LLM_PROVIDER` (`gemini | ollama | demo`, default `gemini`, extraction only), `GEMINI_API_KEY` and `GEMINI_MODEL` (both required for `gemini`, no default model), `LLM_MODEL` (the Ollama model; required only for `ollama`, and used by drafts), `LLM_DRAFT_MODEL` (optional: the model for drafts only; unset means drafts use `LLM_MODEL`, chosen once by `draftModelName`, never as a fallback after a failure), `LLM_TIMEOUT_MS` and `EMBED_MODEL` (validated, unused). `.env.example`, `src/lib/env-schema.ts` and `src/lib/ai/factory.ts` must stay in sync: change one, change all three.
+- Candidate tasks resolve through `createCandidateGateway`; worker authorization checks consent, policy version and deployment approval before candidate data is loaded. Ollama is not enabled in production.
+- Gemini is the primary provider (ADR 0015), with Groq as the explicit secondary. Candidate task routes default to `disabled`; enabling one still requires provider credentials, cloud approval and durable consent. There is no automatic fallback.
+- Configuration retains the legacy `LLM_PROVIDER` (`gemini | ollama | demo`) for compatibility. Phase B adds `JOB_ANALYSIS_PROVIDER` and `JOB_ANALYSIS_MODEL`; job analysis resolves independently, with Gemini primary and Groq as the secondary. `CV_EXTRACTION_PROVIDER`, `CV_TAILORING_PROVIDER`, `COVER_LETTER_PROVIDER` and `ONBOARDING_PROVIDER` default to `disabled`. Their cloud routes are not connected, and no candidate data follows them. `GROQ_API_KEY` and `GROQ_MODEL` are server-only. `.env.example`, `src/lib/env-schema.ts` and `src/lib/ai/factory.ts` stay in sync.
+
+### 4.4 Task routing and provider snapshots
+
+`src/lib/ai/task-routing.ts` classifies job analysis as `public_job` and CV extraction, CV tailoring,
+cover letters and onboarding as `candidate_data`. Each task resolves its own provider, model and
+`cloud-routing-v1` policy version. Candidate-data routes default to `disabled`; Phase B does not activate
+cloud candidate processing; Phase D supplies the cloud execution paths but keeps real processing disabled until privacy conditions and deployment approval are satisfied.
+
+Queued work uses a persisted provider snapshot, not a mutable global setting. Migration `0027` adds
+the task, model, data-classification and policy-version fields and expands both provider constraints
+to include Groq. Historical rows remain readable with nullable snapshot fields; newly queued analysis
+runs record the selected route and the worker rejects configuration drift before reading job text.
 
 ### 4.2 Gateway errors
 
@@ -399,7 +426,7 @@ The only feature allowed to send candidate data to a model. Privacy rules and li
 ("Job drafts").
 
 - **Module:** `src/features/job-drafts/`. `domain/` and `application/` are pure; `repository.ts` and `schema.ts` are persistence; `sources.ts` is the one file that reads other modules (job title and company, latest completed analysis, profile). UI and actions are in `src/app/(app)/jobs/[id]/_drafts/`.
-- **Gateway:** tasks `draft_cv_tailoring` and `draft_cover_letter` run only through `createLocalDraftGateway`, never `LLM_PROVIDER`; the demo provider has no handler.
+- **Gateway:** tasks `draft_cv_tailoring` and `draft_cover_letter` run through `createCandidateGateway`, never a global provider; synthetic E2E uses a test-only stand-in.
 - **Flow:** Generate on the job page; the action checks the job, a completed analysis, a usable profile and the local endpoint; a `pending` row is inserted (one active run per job and kind by partial unique index, plus a daily limit); `{ draftId, userId }` is queued on `job-drafts.generate`. The worker claims the row, verifies the endpoint is local, reloads everything as that user, and runs `generateDraft` (`application/generate-draft.ts`): build the input, one draft call, validate and ground, and at most one correction call when it can change the result ([ADR 0007](decisions/0007-one-correction-call-for-drafts.md)). Then it completes or fails the row. Retry and recovery follow section 10.
 - **Correction call:** made only where it can change the result: nothing storable, a letter with fewer than two paragraphs or whose kept text names none of the candidate's skills, or a CV with no bullet left although the input has evidence. Not for a removed sentence, a lost bullet next to kept ones, or a CV that fell back to the own summary: on the tuning split those corrections added nothing, and each call costs as long as the draft (generation runs at about 9 tokens/s; `docs/ai-eval.md`). The same allowlisted user message and system rules plus fixed guidance per rejection code (`CORRECTIONS` in `domain/prompt.ts`); the rejected text is never sent back. Its answer is grounded again; a CV keeps a passing summary and adds new passing bullets from the other answer, a letter is one whole answer (one naming the candidate's skills, then more paragraphs, then fewer drops). `prompt_version` gets `+correction` when it contributed.
 - **Failures:** provider faults and `invalid_output` (malformed, cut off or schema-invalid) go back to the queue while attempts remain; `unsupported_content` (well-formed, nothing supported after the correction) and `local_only_required` end the run. The user may retry any of them by hand.
@@ -414,7 +441,7 @@ The only feature allowed to send candidate data to a model. Privacy rules and li
 
 The second use of candidate data. Privacy rules and limits: `docs/security.md` ("CV import").
 
-- **Module:** `src/features/cv-import/`; task `extract_cv_profile` runs only through `createLocalCvGateway` (the configured Ollama, verified local, `LLM_DRAFT_MODEL` or `LLM_MODEL`); there is no Gemini path and the processor refuses an answer whose provider is not `ollama`.
+- **Module:** `src/features/cv-import/`; task `extract_cv_profile` runs through the task-selected candidate gateway. Cloud providers remain disabled by default and the worker requires consent before parsing/model execution.
 - **Prompt:** `cv-extract.v1` (`domain/prompt.ts`): copy words exactly, leave out what the CV does not state, no contact details; the CV text is fenced and declared to be data.
 - **Output:** `extractionOutputSchema` (sizes bounded, unknown keys dropped), then `groundExtraction` (`domain/grounding.ts`): skills, titles, organisations, institutions, qualifications and project names must appear in the text as whole words; a summary only if every sentence appears; descriptions keep only their sentences that appear; a month only if its year appears ("present" means no end month). The stored `proposal` (`schemaVersion: 1`) counts what was dropped.
 - **Not measured:** extraction quality on real CVs. Grounding bounds what a model can add, not what it misses; the user reviews everything.

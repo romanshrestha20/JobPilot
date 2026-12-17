@@ -9,6 +9,7 @@ import {
   type FailureCode,
 } from "./domain/draft-state";
 import type { DraftContent } from "./domain/output";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 import { jobDraft } from "./schema";
 
 export type DraftRecord = typeof jobDraft.$inferSelect;
@@ -26,6 +27,9 @@ export type CompletedResult = {
   model: string;
   content: DraftContent;
   droppedUnsupported: number;
+  requestedTask?: string;
+  dataClassification?: string;
+  policyVersion?: string;
 };
 
 export type StaleRun = {
@@ -51,7 +55,7 @@ export interface DraftRepository {
   createPendingForUser(
     userId: string,
     jobId: string,
-    options: { kind: DraftKind; dailyLimit: number },
+    options: { kind: DraftKind; dailyLimit: number; snapshot?: ProviderSnapshot | null },
   ): Promise<CreatePendingOutcome>;
   findForUser(userId: string, draftId: string): Promise<DraftRecord | null>;
   /** The newest run and the newest completed run of each kind for one job. */
@@ -85,7 +89,7 @@ const QUOTA_WINDOW = sql`interval '24 hours'`;
 export function createDraftRepository(db: PostgresJsDatabase): DraftRepository {
   // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
   return guardRepository({
-    async createPendingForUser(userId, jobId, { kind, dailyLimit }) {
+    async createPendingForUser(userId, jobId, { kind, dailyLimit, snapshot }) {
       return db.transaction(async (tx) => {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`job_draft:${userId}`}, 0))`,
@@ -118,7 +122,21 @@ export function createDraftRepository(db: PostgresJsDatabase): DraftRepository {
           );
         if (used >= dailyLimit) return { kind: "quota_exceeded" };
 
-        const [record] = await tx.insert(jobDraft).values({ userId, jobId, kind }).returning();
+        const [record] = await tx
+          .insert(jobDraft)
+          .values({
+            userId,
+            jobId,
+            kind,
+            provider: snapshot?.provider ?? null,
+            model: snapshot?.model ?? null,
+            requestedTask:
+              snapshot?.task ??
+              (kind === "cv_tailoring" ? "draft_cv_tailoring" : "draft_cover_letter"),
+            dataClassification: snapshot?.dataClassification ?? "candidate_data",
+            policyVersion: snapshot?.policyVersion ?? "cloud-routing-v1",
+          })
+          .returning();
         return { kind: "created", record };
       });
     },
@@ -212,6 +230,9 @@ export function createDraftRepository(db: PostgresJsDatabase): DraftRepository {
           inputHash: result.inputHash,
           promptVersion: result.promptVersion,
           provider: result.provider,
+          requestedTask: result.requestedTask,
+          dataClassification: result.dataClassification,
+          policyVersion: result.policyVersion,
           model: result.model,
           content: result.content,
           droppedUnsupported: result.droppedUnsupported,

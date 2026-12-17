@@ -1,4 +1,4 @@
-import type { AiGateway } from "@/lib/ai/types";
+import type { AiGateway, ProviderAdapterName } from "@/lib/ai/types";
 import {
   type CorrectionReason,
   type GroundedPass,
@@ -38,6 +38,7 @@ export type DraftCall =
       output: CvOutput | CoverOutput;
       pass: GroundedPass;
       model: string;
+      provider: ProviderAdapterName;
       latencyMs: number;
     };
 
@@ -49,6 +50,7 @@ export type GenerateOutcome =
       /** Something of the correction call is in the result. */
       corrected: boolean;
       model: string;
+      provider: ProviderAdapterName;
       latencyMs: number;
       calls: DraftCall[];
       input: ModelInput;
@@ -73,6 +75,7 @@ export type GenerateDraftInput = {
   attempt: number;
   /** Called before the correction call, with codes only. */
   onCorrection?: (reasons: CorrectionReason[], dropped: number) => void;
+  allowedProviders?: readonly ProviderAdapterName[];
 };
 
 /**
@@ -113,7 +116,10 @@ export async function generateDraft(args: GenerateDraftInput): Promise<GenerateO
       };
     }
     // Candidate data only ever goes to Ollama; any other answer is not accepted.
-    else if (result.meta.provider !== "ollama" || !result.meta.model) {
+    else if (
+      !(args.allowedProviders ?? ["ollama"]).includes(result.meta.provider) ||
+      !result.meta.model
+    ) {
       made = { purpose, ok: false, code: "local_only_required" };
     } else {
       // The gateway already validated the shape; checking again keeps this function safe alone.
@@ -142,6 +148,7 @@ export async function generateDraft(args: GenerateDraftInput): Promise<GenerateO
               output,
               pass,
               model: result.meta.model,
+              provider: result.meta.provider,
               latencyMs: result.meta.latencyMs,
             }
           : { purpose, ok: false, code: "invalid_output" };
@@ -180,5 +187,14 @@ export async function generateDraft(args: GenerateDraftInput): Promise<GenerateO
   if (pass.kind === "cover_letter" && pass.grounded !== null) {
     pass = { ...pass, grounded: withOwnParagraph(pass.grounded, ctx, namesCandidateSkill) };
   }
-  return { ok: true, pass, corrected, model: first.model, latencyMs, calls, input };
+  return {
+    ok: true,
+    pass,
+    corrected,
+    model: first.model,
+    provider: first.provider,
+    latencyMs,
+    calls,
+    input,
+  };
 }

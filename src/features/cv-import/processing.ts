@@ -1,5 +1,5 @@
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { createLocalCvGateway } from "@/lib/ai";
+import { createCandidateGateway } from "@/lib/ai";
 import { createAuditRepository } from "@/lib/audit";
 import type { MalwareScanner } from "@/lib/malware-scan";
 import type { StorageProvider } from "@/lib/storage/types";
@@ -21,6 +21,7 @@ export function createCvImportWorker(deps: {
   scanner: MalwareScanner;
   sender: QueueSender;
   llmTimeoutMs: number;
+  authorizeCandidateData?: (userId: string, task: "extract_cv_profile") => Promise<void>;
 }) {
   const repository = createCvDocumentRepository(deps.db);
   const staleAfterMs = cvExpireInSeconds(deps.llmTimeoutMs) * 1000;
@@ -34,7 +35,8 @@ export function createCvImportWorker(deps: {
           maxPages: CV_LIMITS.maxPages,
           maxChars: CV_LIMITS.maxTextChars,
         }),
-      getGateway: createLocalCvGateway,
+      getGateway: () => createCandidateGateway("extract_cv_profile"),
+      authorizeCandidateData: deps.authorizeCandidateData,
       reclaimAfterMs: staleAfterMs,
     }),
     recovery: createCvRecovery({

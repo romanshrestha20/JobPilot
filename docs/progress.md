@@ -1,6 +1,6 @@
 # Progress
 
-Derived from the code, migrations and test runs, last reconciled **2026-12-03** (branch
+Derived from the code, migrations and test runs, last reconciled **2026-12-17** (branch
 `feat/mvp-completion`, the expanded-P0 pass). Update
 this file at the end of every task: move items between sections, change the date, and say what was
 actually run. If this file and the code disagree, the code is right. Architecture lives in
@@ -22,6 +22,35 @@ actually run. If this file and the code disagree, the code is right. Architectur
 | UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                             | `src/components`, `docs/DESIGN.md`                                           |
 | Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment)        | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health`                |
 | CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                             | `.github/workflows/ci.yml`                                                   |
+
+## Repository stabilization (2026-12-17)
+
+- Removed only the confirmed malformed log content from the local `.env`; a mode-600 backup is held
+  outside the repository. Valid credentials were not printed or changed. The local origin is now
+  documented as `http://localhost:3002`; provider consoles still need the matching Google and LinkedIn
+  callback URLs configured manually.
+- PostgreSQL 17 and ClamAV are healthy. The development database is reachable and its migration ledger
+  contains the hashes for `0025_nosy_snowbird` and `0026_mean_fat_cobra`, matching the local SQL files.
+  The expected expanded-profile, onboarding and account-deletion tables, columns, indexes and
+  constraints are present. No development migration or ledger repair was performed.
+- A mode-600 custom-format development backup was created and archive-verified at
+  `/private/tmp/jobpilot-development-20261217.dump`.
+- The isolated `jobpilot_test` database passed the migration-backed integration suite: 20 files and
+  272 tests. The E2E baseline was 109 passed and 39 failed; after stabilization, two consecutive full
+  native-Turbopack runs passed 148 of 148 tests each against the guarded test database and fake
+  Ollama/S3 services.
+- The E2E failures were grouped into outdated accessible-name/page-copy expectations, ambiguous test
+  locators, provider credentials leaking from the developer environment, and a CSS build-path issue.
+  The application’s mobile navigation, overflow handling, CV worker workflow, account settings and
+  profile behavior passed after the fixes; no assertions were weakened.
+- Production builds no longer fetch Google Fonts. The native Turbopack build passes in an isolated
+  `NEXT_DIST_DIR`; a default `.next` build conflicts with the active local dev server and is not a
+  valid concurrent verification path. The onboarding page remains explicitly blocking under Next 16
+  Cache Components because it reads authenticated runtime data.
+- `pnpm test` passed with 132 files and 1,709 tests; `pnpm typecheck`, `pnpm format:check`,
+  `pnpm exec drizzle-kit check`, and the isolated integration suite pass. Lint has four warnings in the
+  existing modernize hook and no errors. No development migrations or the live migration ledger were
+  modified.
 
 Last full runs (2026-10-29): `pnpm test` 1177 of 1179 passed (two worker preflight timeouts under heavy
 load; pass with a longer timeout); `pnpm test:integration` 16 files, 235 tests passed; lint and typecheck
@@ -101,8 +130,9 @@ database has all of them (the test harness applies them). No other database exis
 **P1 foundation (owner, 2026-12-13).** Portfolio import has a GitHub provider, review UI, provenance
 storage and user-edit-safe re-import code (`d94fb00`). The normalized job-discovery provider layer
 and an Arbeitnow adapter are implemented with tests. Dashboard metrics, saved searches, tags, bulk
-status/delete actions and CSV export are implemented (`1c5a91f`, `6ea9ec5`). Migrations `0020` and
-`0021` are generated but still need to be applied when the local PostgreSQL container is available.
+status/delete actions and CSV export are implemented (`1c5a91f`, `6ea9ec5`). Earlier notes said
+migrations `0020` and `0021` still needed application; the latest repository record states that
+migrations `0020`–`0024` are generated and applied to the local development database.
 The discovery UI is now opt-in via `JOB_DISCOVERY_PROVIDERS`, validates provider URLs, saves through the
 normal duplicate/provenance path and records an import audit event. It supports the Arbeitnow and
 Remotive public APIs; Remotive results retain the required source link and attribution. Dashboard
@@ -118,13 +148,37 @@ the `*_test` database.
 a stubbed LinkedIn token endpoint, a fake S3, a stand-in model, no scanner in e2e). **No capability
 counts as done, and P0 is not complete,** until the owner steps after the table are done.
 
-| Capability                      | Status                                                                                                                                                                                                         | Where                                                                                                                                  | Switched off / blocked                                                                 |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| Google sign-in, account linking | implemented: no implicit linking by e-mail, link and unlink from `/account` with a sign-in under 10 minutes old, no provider token or picture stored, audit rows                                               | `src/lib/auth*.ts`, `src/app/(app)/account/`, `src/components/auth/`                                                                   | real round trip needs the owner's Google OAuth client                                  |
-| CV upload and extraction        | implemented: consent, file gate, private storage (`local` dev/test, `s3` prod), ClamAV before parsing, bounded PDF/DOCX parsing, local Ollama extraction, grounding, review, deletion, 30-day retention, audit | `src/features/cv-import/`, `src/lib/storage/`, `src/lib/malware-scan.ts`, `src/app/(app)/profile/import/`, `src/app/api/cv-documents/` | Gemini CV extraction (no switch exists); off until `STORAGE_PROVIDER` is set           |
-| LinkedIn sign-in                | implemented: OIDC sign-in and linking, name and e-mail only                                                                                                                                                    | same as Google                                                                                                                         | professional-history import (ADR 0019); real round trip needs the owner's LinkedIn app |
-| Job import from a link          | implemented: Greenhouse and Lever adapters, link never fetched, hardened JSON fetch, plain text, review in the normal form, signed provenance, hourly limit                                                    | `src/features/job-intake/import/`, `src/lib/net/`                                                                                      | off until the owner confirms the API terms and sets `JOB_IMPORT_SOURCES`               |
-| Cross-cutting                   | `audit_event`, env contract, compose `clamav` profile (not deployed), docs                                                                                                                                     | `src/lib/audit*.ts`, `src/lib/env-schema.ts`, compose files                                                                            | none                                                                                   |
+| Capability                      | Status                                                                                                                                                                                                                                                         | Where                                                                                                                                  | Switched off / blocked                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Google sign-in, account linking | implemented: no implicit linking by e-mail, link and unlink from `/account` with a sign-in under 10 minutes old, no provider token or picture stored, audit rows                                                                                               | `src/lib/auth*.ts`, `src/app/(app)/account/`, `src/components/auth/`                                                                   | real round trip needs the owner's Google OAuth client                                                        |
+| CV upload and extraction        | implemented: consent, file gate, private storage (`local` dev/test, Cloudinary authenticated raw assets or `s3` in production), ClamAV before parsing, bounded PDF/DOCX parsing, local Ollama extraction, grounding, review, deletion, 30-day retention, audit | `src/features/cv-import/`, `src/lib/storage/`, `src/lib/malware-scan.ts`, `src/app/(app)/profile/import/`, `src/app/api/cv-documents/` | Gemini/Mistral CV extraction (no switch exists); production storage/scanner still need deployment validation |
+| LinkedIn sign-in                | implemented: OIDC sign-in and linking, name and e-mail only                                                                                                                                                                                                    | same as Google                                                                                                                         | professional-history import (ADR 0019); real round trip needs the owner's LinkedIn app                       |
+| Job import from a link          | implemented: Greenhouse and Lever adapters, link never fetched, hardened JSON fetch, plain text, review in the normal form, signed provenance, hourly limit                                                                                                    | `src/features/job-intake/import/`, `src/lib/net/`                                                                                      | off until the owner confirms the API terms and sets `JOB_IMPORT_SOURCES`                                     |
+| Cross-cutting                   | `audit_event`, env contract, compose `clamav` profile (not deployed), docs                                                                                                                                                                                     | `src/lib/audit*.ts`, `src/lib/env-schema.ts`, compose files                                                                            | none                                                                                                         |
+
+Cloudinary storage was added on 2026-12-17 as an alternative production backend (ADR 0027). It uses
+server-signed `raw/authenticated` assets and does not change the local-only CV extraction boundary.
+Focused storage and environment tests passed (38/38); the full unit suite passed (1,704/1,704).
+
+Account deletion was implemented on 2026-12-17 (ADR 0025): immediate deactivation and session removal,
+14-day scheduled purge, storage-first CV deletion, cascade deletion of operational rows, and an
+irreversible email-hash tombstone. The generated migration is `0025_nosy_snowbird.sql`; the full
+migration chain passed in a disposable Docker database, and the local Docker development database has
+the migration applied. The full PostgreSQL/pg-boss integration suite passed 272/272.
+The official multi-architecture `clamav/clamav-debian:stable` image replaced the Alpine tag, and a live
+clean/EICAR check returned `clean`/`infected`.
+
+CV import reliability follow-up: storage failures now attempt compensating object deletion and remove
+the database row when cleanup succeeds, so failed uploads do not accumulate visible records or consume
+the stored-file limit. The current Cloudinary credentials authenticate successfully, but the account
+rejects raw uploads with `403` because the API key lacks the `create` permission; deletion is allowed.
+Enable upload/create permission for the same key or provide a permitted key. SHA-256 duplicate detection
+still needs a schema change and migration approval. CV extraction remains verified-local Ollama under
+ADRs 0017 and 0020; Groq and Gemini are not enabled for CV text.
+
+CV product quotas were removed on 2026-12-17: users may retain and upload multiple CVs without the
+previous stored-document or rolling daily-upload cap. The 5 MB request bound and parser safety bounds
+remain to protect the service from untrusted files.
 
 Checks run on 2026-12-13 (all local, no paid model call and no job board contacted): `pnpm lint` and
 `pnpm typecheck` pass; `pnpm format:check` is blocked by a pre-existing `.github/modernize` file;
@@ -368,10 +422,60 @@ extraction; `.env.example` changed, the owner's `.env` still says `llama3.2`. Op
 being worked on: qwen's preferred recall 0.57, languages recall 0.75, and the safeguards are word lists
 (differently worded negations and injections get through).
 
+## Profile and onboarding implementation
+
+On 2026-12-16, ADRs 0021–0026 were accepted after review against the approved architecture. Phase 1A
+contracts were implemented in src/features/candidate-onboarding: expanded-profile validation, session
+states, strict discriminated AI response schemas, evidence validation, suggestion transitions, duplicate
+and conflict interfaces, profile revision checks, atomic confirmation ports, queue/recovery contracts,
+conversation deletion contracts, disabled-by-default candidate-data provider authorization, synthetic
+fixtures and fake-provider tests. No database tables, migrations, UI, environment changes or real
+provider calls were added.
+
+Focused checks: 13 files, 30 tests passed; typecheck passed; lint had no errors and four pre-existing
+warnings in .github/modernize. The full unit suite reached 1,698 of 1,699 tests; the known
+load-sensitive worker preflight test timed out. Running that worker file alone was blocked in this
+sandbox by tsx IPC pipe EPERM errors. Full format:check remains blocked by pre-existing
+.github/modernize/.runtime/agent-hooks/guardModernizeDelegation.mjs and
+src/features/candidate-profile/schema.ts; the new Phase 1A files are formatted.
+
+Expanded profile persistence and revision tracking are implemented in `0026_mean_fat_cobra.sql`. Manual
+onboarding is implemented at `/profile/onboarding` with resumable, owner-scoped sessions and section
+progress. The profile page now manages contact details, job preferences, certifications, achievements
+and professional links. Existing profile, skill and entry writes increment the profile revision.
+
+AI onboarding conversations now run through the IDs-only pg-boss queue and verified-local Ollama path;
+responses are schema-validated and evidence-grounded before reviewable suggestions are stored. Accepted
+suggestions have a profile-revision-checked transactional apply path. CV/GitHub imports still use their
+source-specific review paths and need to be adapted to this shared suggestion store. Cloud candidate-data
+processing remains disabled and requires separate privacy/product approval.
+
+## Architecture status
+
+### Milestone 2: Phase A complete, Phase B routing prepared
+
+Phase A provider verification is complete for the gateway, Gemini and Groq adapter contracts. Phase B
+now resolves job analysis independently from the legacy provider setting, persists task/provider/model/
+classification/policy snapshots through migration `0027_provider_snapshots`, and classifies candidate-
+data tasks with cloud routes defaulting to `disabled`. No candidate data is sent to Groq or Gemini by
+these routing changes.
+
+### Milestone 2: Phase C privacy enforcement
+
+Phase C is implemented behind fail-closed deployment gates. Migration `0028_tense_zzzax` adds durable
+purpose-specific consent records with revocation timestamps. Draft, CV and onboarding workers check
+the owner-scoped consent and policy snapshot before obtaining a gateway. Candidate cloud processing
+remains disabled by default; local Ollama is only an explicit synthetic/test compatibility path and
+is rejected in production. The onboarding UI preserves manual onboarding and explains why AI onboarding
+is unavailable when no approved route is configured.
+
+The Phase 0 architecture and ADRs 0021–0027 are accepted. Expanded profile persistence, manual onboarding
+and account deletion are implemented. AI onboarding processing, atomic suggestion application and
+CV/portfolio convergence remain unimplemented.
+
 ## Known issues
 
-- **Expanded P0 (2026-12-03):** deleting a user removes CV rows by cascade but not their stored files
-  (no account deletion flow exists yet); a provider-only account has no "set a password" or recovery
+- **Expanded P0 (2026-12-03):** a provider-only account has no "set a password" or recovery
   flow; CV extraction quality on real CVs is unmeasured; e2e runs the worker with `CV_SCANNER=none` and
   a fake S3, so a real ClamAV and bucket are untested; the LinkedIn provider in Better Auth does not use
   PKCE or an ID token (state is checked); the "Account" nav item reuses the user icon.
@@ -383,10 +487,9 @@ being worked on: qwen's preferred recall 0.57, languages recall 0.75, and the sa
   skill without evidence can be tied to another skill's work (GraphQL, 2 letters); one model call ran
   32 min past the 180 s timeout on holdout 2 (cause unknown, not seen on holdout 3).
 
-- **Dev port clash (local only):** another project on this machine listens on 3001. The working tree
-  carries an uncommitted `next dev -p 3002` in `package.json`; it is not committed because `.env`,
-  `.env.example`, CI and the auth origin tests all use 3001, and auth POSTs from another port fail
-  with 403. Run on 3001, or change all of them together.
+- **Development origin:** the local server is standardized on `http://localhost:3002`; `.env`,
+  `.env.example`, OAuth callback examples and Better Auth documentation must use the same origin.
+  Auth POSTs from another origin can fail with 403; do not widen trusted origins to work around it.
 - **Load-sensitive e2e (2026-11-03):** with the machine under heavy load, saving a new job can take
   longer than the 5 s `toHaveURL` wait in `e2e/jobs.spec.ts`, `drafts.spec.ts` and `analysis.spec.ts`
   (the page still shows "Saving…"); 2 to 11 tests failed per full run. The same specs on `ab49b73` (before
@@ -405,6 +508,23 @@ being worked on: qwen's preferred recall 0.57, languages recall 0.75, and the sa
 - **Long unbroken text** in job titles: an earlier fix was reverted in `d8b38a6`. The current code has `wrap-anywhere` on the list and detail pages and `e2e/jobs.spec.ts` has a `long text` block; not re-verified in this reconciliation.
 - `EMBED_MODEL` is validated but unused.
 
+## Phase D update (2026-12-17)
+
+- Task-specific candidate routing is implemented through `createCandidateGateway` for CV extraction,
+  CV tailoring, cover letters and onboarding. Gemini is primary and Groq is secondary; no automatic
+  fallback exists.
+- Durable consent and worker-side authorization remain fail-closed. Cloud candidate processing is
+  still disabled by default with `CANDIDATE_CLOUD_AI_APPROVED=false`; synthetic provider tests use
+  mocked responses only.
+- Migration `0029_fancy_tusk` adds provider/task/classification/policy metadata to candidate work
+  rows and expands historical draft/CV provider compatibility. It was applied to the local database
+  after structural validation; migration 0028 and prior history remain intact.
+- Regression baseline remains green: 1,730 unit, 272 integration and 148 E2E tests; lint,
+  formatting, typecheck, Drizzle validation and the Webpack production build pass.
+- Remaining acceptance work: populate and enforce immutable provider/model snapshots at enqueue time
+  for every candidate task, obtain verified Gemini/Groq privacy terms and owner approval, run real
+  provider quality/latency/cost evaluations, then remove obsolete Ollama compatibility code.
+
 ## Next (planned, not started)
 
 The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`). Each step is one
@@ -420,8 +540,10 @@ branch merged and nothing deployed without approval.
 5. **Drafting:** thin profiles (skills-only, and roles without descriptions, whose code-written
    paragraph reads like a form on holdout 6) and the open grounding issues in Known issues.
 6. **Tracking:** interview records done (see "In progress"); the six statuses are kept.
-7. **Quality assurance:** done for this run (see "In progress"): `format:check` in CI, dependency audit,
-   full e2e 142 of 142. Open: a real mobile device and a screen-reader pass.
+7. **Quality assurance:** repository stabilization is complete for the automated baseline: typecheck,
+   lint, formatting, unit, integration, Drizzle validation, isolated production build and two full E2E
+   runs (148 of 148 each). Open: real-provider OAuth callback verification, a real mobile device and a
+   screen-reader pass.
 8. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the
    `ollama` sidecar and a job through the containerised worker; worker recovery after a database
    outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter

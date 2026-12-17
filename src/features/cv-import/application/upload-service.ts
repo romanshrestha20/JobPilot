@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { StorageProvider } from "@/lib/storage/types";
+import { StorageError, type StorageProvider } from "@/lib/storage/types";
 import { type Logger, log as defaultLogger } from "@/lib/log";
-import { CV_LIMITS } from "../domain/document-state";
 import { checkUploadedFile, displayFileName } from "../domain/file-type";
 import type { CvDocumentRepository } from "../repository";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 import type { CvQueue } from "./cv-queue";
 import { type CvDocumentDto, toCvDocumentDto } from "./dto";
 
@@ -25,8 +25,6 @@ export type UploadResult =
         | "unsupported_file"
         | "too_large"
         | "empty_file"
-        | "too_many_stored"
-        | "daily_limit"
         | "storage_unavailable"
         | "enqueue_failed";
     };
@@ -38,6 +36,7 @@ export type UploadDeps = {
   queue: CvQueue;
   newId?: () => string;
   logger?: Logger;
+  snapshot?: ProviderSnapshot | null;
 };
 
 /**
@@ -59,24 +58,39 @@ export function createCvUploadService(deps: UploadDeps) {
 
       const id = newId();
       const storageKey = `cv/${user.id}/${id}`;
-      const created = await repository.createPending(
-        user.id,
-        {
-          id,
-          fileKind: check.kind,
-          displayName: displayFileName(input.fileName),
-          sizeBytes: input.bytes.byteLength,
-          storageKey,
-        },
-        { maxStored: CV_LIMITS.maxStoredDocuments, maxPerDay: CV_LIMITS.maxUploadsPerDay },
-      );
+      const created = await repository.createPending(user.id, {
+        id,
+        fileKind: check.kind,
+        displayName: displayFileName(input.fileName),
+        sizeBytes: input.bytes.byteLength,
+        storageKey,
+        provider: deps.snapshot?.provider,
+        requestedTask: deps.snapshot?.task,
+        dataClassification: deps.snapshot?.dataClassification,
+        policyVersion: deps.snapshot?.policyVersion,
+      });
       if (created.kind !== "created") return { ok: false, reason: created.kind };
 
       try {
         await storage.put(storageKey, input.bytes, check.mediaType);
-      } catch {
-        await repository.end(user.id, id, "storage_unavailable", { fileDeleted: true });
-        logger.warn({ event: "cv.upload_failed", code: "storage_unavailable", userId: user.id });
+      } catch (error) {
+        // A provider can fail after creating an object. A rejected request was not accepted by
+        // the provider, so it has no object; other failures need a compensating delete, and the
+        // row is retained only when that cleanup also fails so the worker can retry the purge.
+        let fileDeleted = error instanceof StorageError && error.reason === "rejected";
+        try {
+          await storage.delete(storageKey);
+          fileDeleted = true;
+        } catch {
+          // The failed row remains due immediately for the recovery sweep.
+        }
+        const row = await repository.end(user.id, id, "storage_unavailable", { fileDeleted });
+        if (fileDeleted && row) await repository.delete(user.id, id);
+        logger.warn({
+          event: "cv.upload_failed",
+          code: error instanceof StorageError ? `storage_${error.reason}` : "storage_unavailable",
+          userId: user.id,
+        });
         return { ok: false, reason: "storage_unavailable" };
       }
 
@@ -89,7 +103,8 @@ export function createCvUploadService(deps: UploadDeps) {
         } catch {
           fileDeleted = false;
         }
-        await repository.end(user.id, id, "enqueue_failed", { fileDeleted });
+        const row = await repository.end(user.id, id, "enqueue_failed", { fileDeleted });
+        if (fileDeleted && row) await repository.delete(user.id, id);
         logger.warn({ event: "cv.upload_failed", code: "enqueue_failed", userId: user.id });
         return { ok: false, reason: "enqueue_failed" };
       }

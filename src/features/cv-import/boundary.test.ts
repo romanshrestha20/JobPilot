@@ -38,12 +38,12 @@ describe("cv-import architecture (ADR 0017)", () => {
     }
   });
 
-  it("reaches a model only through the local-only CV gateway, never the configured provider", () => {
+  it("reaches a model only through the candidate gateway, never a feature-owned provider", () => {
     for (const file of files) {
       const source = read(file);
-      expect(source, file).not.toMatch(/createConfiguredGateway|gemini|createGeminiProvider/i);
+      expect(source, file).not.toMatch(/createConfiguredGateway|createGeminiProvider/i);
     }
-    expect(read(`${ROOT}/processing.ts`)).toMatch(/getGateway: createLocalCvGateway/);
+    expect(read(`${ROOT}/processing.ts`)).toMatch(/createCandidateGateway/);
   });
 
   it("keeps the PDF parser out of the web entry", () => {

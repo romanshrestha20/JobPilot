@@ -23,7 +23,12 @@ export type ProcessorDeps = {
   repository: DraftRepository;
   sources: DraftSources;
   /** The local-only gateway. Must throw `LocalModelRequiredError` unless the endpoint is local. */
-  getGateway: () => AiGateway;
+  getGateway: (task?: "draft_cv_tailoring" | "draft_cover_letter") => AiGateway;
+  /** Checked in the worker against durable, purpose-specific consent before profile data is read. */
+  authorizeCandidateData?: (
+    userId: string,
+    task: "draft_cv_tailoring" | "draft_cover_letter",
+  ) => Promise<void>;
   findSkillKeys: (text: string) => string[];
   llmTimeoutMs: number;
   maxAttempts?: number;
@@ -96,9 +101,16 @@ export function createDraftProcessor(deps: ProcessorDeps) {
       // 1. Local-only first. Nothing about the candidate has been read yet.
       let gateway: AiGateway;
       try {
-        gateway = getGateway();
+        await deps.authorizeCandidateData?.(
+          userId,
+          kind === "cv_tailoring" ? "draft_cv_tailoring" : "draft_cover_letter",
+        );
+        gateway = getGateway(kind === "cv_tailoring" ? "draft_cv_tailoring" : "draft_cover_letter");
       } catch (error) {
         if (error instanceof LocalModelRequiredError) return failRun("local_only_required");
+        if (error instanceof Error && error.message.startsWith("candidate_ai_")) {
+          return failRun("local_only_required");
+        }
         throw error;
       }
 
@@ -123,6 +135,7 @@ export function createDraftProcessor(deps: ProcessorDeps) {
             droppedUnsupported: dropped,
             ...ids,
           }),
+        allowedProviders: ["ollama", "gemini", "groq"],
       });
       if (!result.ok) {
         // A well-formed answer with nothing supported is final; so is a non-local answer.
@@ -146,7 +159,7 @@ export function createDraftProcessor(deps: ProcessorDeps) {
         sourceAnalysisId: analysisId,
         inputHash: hashModelInput(result.input),
         promptVersion,
-        provider: "ollama",
+        provider: result.provider === "demo" ? "ollama" : result.provider,
         model: result.model,
         content: pass.grounded.content,
         droppedUnsupported: pass.grounded.dropped,
@@ -154,7 +167,7 @@ export function createDraftProcessor(deps: ProcessorDeps) {
       if (!done) return { kind: "skipped", reason: "lost_race" };
       logger.info({
         event: "draft.completed",
-        provider: "ollama",
+        provider: result.provider,
         promptVersion,
         durationMs: result.latencyMs,
         droppedUnsupported: pass.grounded.dropped,

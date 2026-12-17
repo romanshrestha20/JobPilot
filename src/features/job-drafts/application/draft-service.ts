@@ -16,6 +16,7 @@ import { renderDraftText } from "../domain/render";
 import type { DraftRecord, DraftRepository } from "../repository";
 import { fingerprint, loadSource } from "./load-source";
 import type { DraftQueue, DraftSources, ModelAvailability } from "./ports";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 
 /** What callers receive. Omits `userId`, the input hash and the source analysis id. */
 export type DraftDto = {
@@ -98,6 +99,7 @@ export type DraftServiceDeps = {
   modelCheck: () => ModelAvailability;
   dailyLimit?: number;
   logger?: Logger;
+  snapshotForKind?: (kind: DraftKind) => ProviderSnapshot | null;
 };
 
 /**
@@ -179,6 +181,7 @@ export function createDraftService(deps: DraftServiceDeps) {
         outcome = await repository.createPendingForUser(user.id, parsedId.data, {
           kind: parsedKind.data,
           dailyLimit,
+          snapshot: deps.snapshotForKind?.(parsedKind.data),
         });
       } catch (error) {
         // The job vanished between the read and the insert; the composite foreign key refused.

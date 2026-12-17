@@ -20,12 +20,13 @@ export type NewCvDocument = {
   displayName: string;
   sizeBytes: number;
   storageKey: string;
+  provider?: string;
+  requestedTask?: string;
+  dataClassification?: string;
+  policyVersion?: string;
 };
 
-export type CreateOutcome =
-  | { kind: "created"; record: CvDocumentRecord }
-  | { kind: "too_many_stored" }
-  | { kind: "daily_limit" };
+export type CreateOutcome = { kind: "created"; record: CvDocumentRecord };
 
 export type StaleDocument = {
   id: string;
@@ -47,14 +48,9 @@ const RETENTION = sql.raw(`interval '${RETENTION_DAYS} days'`);
  */
 export interface CvDocumentRepository {
   /**
-   * Inserts a `pending` document and its `cv.uploaded` audit row, under a per-user lock, unless
-   * the user already stores the maximum or uploaded the daily maximum.
+   * Inserts a `pending` document and its `cv.uploaded` audit row under a per-user lock.
    */
-  createPending(
-    userId: string,
-    document: NewCvDocument,
-    limits: { maxStored: number; maxPerDay: number },
-  ): Promise<CreateOutcome>;
+  createPending(userId: string, document: NewCvDocument, limits?: never): Promise<CreateOutcome>;
   findForUser(userId: string, id: string): Promise<CvDocumentRecord | null>;
   /** Newest first; bounded (a user stores at most a handful). */
   listForUser(userId: string, limit: number): Promise<CvDocumentRecord[]>;
@@ -68,7 +64,7 @@ export interface CvDocumentRepository {
   complete(
     userId: string,
     id: string,
-    result: { proposal: Proposal; promptVersion: string; model: string },
+    result: { proposal: Proposal; promptVersion: string; model: string; provider?: string },
   ): Promise<CvDocumentRecord | null>;
   /**
    * Ends an active document as `rejected` or `failed`. With `fileDeleted` the stored file is
@@ -109,29 +105,11 @@ export function createCvDocumentRepository(db: PostgresJsDatabase): CvDocumentRe
     and(eq(cvDocument.id, id), eq(cvDocument.userId, userId));
 
   return guardRepository({
-    async createPending(userId, document, { maxStored, maxPerDay }) {
+    async createPending(userId, document) {
       return db.transaction(async (tx) => {
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`cv_document:${userId}`}, 0))`,
         );
-        const [{ stored }] = await tx
-          .select({ stored: sql<number>`count(*)::int` })
-          .from(cvDocument)
-          .where(eq(cvDocument.userId, userId));
-        if (stored >= maxStored) return { kind: "too_many_stored" as const };
-        // Uploads are counted from the audit trail, so deleting a CV does not reset the limit.
-        const [{ uploads }] = await tx
-          .select({ uploads: sql<number>`count(*)::int` })
-          .from(auditEvent)
-          .where(
-            and(
-              eq(auditEvent.userId, userId),
-              eq(auditEvent.event, "cv.uploaded"),
-              sql`${auditEvent.createdAt} > now() - interval '24 hours'`,
-            ),
-          );
-        if (uploads >= maxPerDay) return { kind: "daily_limit" as const };
-
         const [record] = await tx
           .insert(cvDocument)
           .values({ ...document, userId, consentedAt: sql`now()` })
@@ -212,6 +190,7 @@ export function createCvDocumentRepository(db: PostgresJsDatabase): CvDocumentRe
           .set({
             status: "ready",
             proposal: result.proposal,
+            provider: result.provider,
             promptVersion: result.promptVersion,
             model: result.model,
             readyAt: sql`now()`,
