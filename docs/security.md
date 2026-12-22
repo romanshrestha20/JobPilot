@@ -2,6 +2,20 @@
 
 Scope: authentication hardening (with Google and LinkedIn sign-in and account linking), job data handling and job import from approved APIs, CV upload and extraction, and the AI job analysis, match and draft features (see "AI features"). Planned areas are not covered until they are implemented.
 
+The Intelligent Candidate Onboarding and Profile Assistant is proposed only. Its threat model and
+controls are specified in `docs/features/candidate-onboarding.md` and proposed ADRs 0021–0026; these
+controls are not production claims until implementation and testing are complete.
+
+### Candidate-data AI authorization
+
+Candidate-data tasks are classified independently from public job analysis. Each task requires a
+matching provider, task purpose and routing-policy version in the durable `ai_consent` record. Workers
+reload that record by owner immediately before reading candidate data; a revoked, missing or stale
+record ends the task without obtaining a gateway. Cloud processing additionally requires the explicit
+`CANDIDATE_CLOUD_AI_APPROVED=true` deployment gate. Local Ollama compatibility is test/development-only
+(`LOCAL_CANDIDATE_AI_ENABLED=true`) and production startup rejects it. The default route is disabled,
+so manual profile and CV workflows remain available with a clear unavailable state for AI features.
+
 Authentication uses Better Auth. Do not add custom session or password handling. Authorization and ownership rules live in `src/lib/authz.ts`, `src/lib/api-auth.ts` and `src/features/identity/server.ts`; the proxy is an optimistic redirect only.
 
 Google and LinkedIn sign-in are optional (ADR 0016, 0019). Each is enabled only when its complete
@@ -10,7 +24,7 @@ server-only credential pair passes environment validation (`GOOGLE_CLIENT_ID`/`_
 owns the callbacks (`/api/auth/callback/google`, `/api/auth/callback/linkedin`), state, PKCE (Google)
 and the Google ID-token checks (issuer, audience, signature, age). Register the exact callback
 `${BETTER_AUTH_URL}/api/auth/callback/<provider>` with each provider (local development:
-`http://localhost:3001/...`). Only `openid email profile` is requested; no Drive, Gmail, Contacts or
+`http://localhost:3002/...`). Only `openid email profile` is requested; no Drive, Gmail, Contacts or
 LinkedIn member data. The UI passes only the validated relative `?next=` as the callback URL, and a
 failed sign-in returns to `/sign-in?error=<code>`, where only codes from a fixed list
 (`src/components/auth/oauth-errors.ts`) get a message and anything else gets a generic one.
@@ -39,7 +53,7 @@ LinkedIn needs the owner's OAuth clients and is not run in CI.
 | ---------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | OAuth callbacks  | login CSRF, code injection, replay, account takeover by e-mail | state bound to a cookie and used once, PKCE (Google), ID-token checks (Better Auth); no implicit linking; fresh session to link (ADR 0016)                       |
 | OAuth callbacks  | provider error text reflected into the page                    | only fixed codes get a message (`oauth-errors.ts`); the code itself is never shown                                                                               |
-| Uploads          | oversized or slow bodies, forged type, other users' files      | `Content-Length` and a capped read, magic-byte check, per-user daily and stored limits, owner in every `WHERE`, non-guessable keys, no download route            |
+| Uploads          | oversized or slow bodies, forged type, other users' files      | `Content-Length` and a capped read, magic-byte check, bounded parser/storage reads, owner in every `WHERE`, non-guessable keys, no download route                |
 | Uploads          | malware                                                        | ClamAV before any parsing; scanner down means `scan_unavailable`, never a skipped scan (`malware-scan.ts`)                                                       |
 | Parsers          | zip bombs, XXE, encrypted or huge PDFs, parser exploits        | bounded ZIP reader, no DTD or entities, page and text caps, pdf.js in a worker thread with a heap limit and a timeout (`cv-import/parsing`)                      |
 | Model output     | prompt injection in a CV, invented qualifications              | strict schema, size caps, grounding in the CV text, suggestions only, applied by the user through normal validation (ADR 0017, 0020)                             |
@@ -56,7 +70,7 @@ Configured in `src/lib/auth.ts` through `resolveTrustedOrigins` (`src/lib/auth-c
 - Nothing is added implicitly. A production `BETTER_AUTH_URL` does not trust `localhost`, and `localhost` and `127.0.0.1` are different origins.
 - `advanced.disableOriginCheck` and `advanced.disableCSRFCheck` are set to `false` explicitly. Better Auth skips the origin check by default when it detects a test runtime, so never rely on the default.
 
-Development origin: `pnpm dev` runs on port 3001 and `.env` must say `BETTER_AUTH_URL=http://localhost:3001` (port 3000 is often taken by Docker). Opening the app via another host or port makes auth POSTs fail with 403; change the config, do not widen trust.
+Development origin: `pnpm dev` runs on port 3002 and `.env` must say `BETTER_AUTH_URL=http://localhost:3002`. Opening the app via another host or port makes auth POSTs fail with 403; change the config, do not widen trust.
 
 ## Rate limits
 
@@ -135,12 +149,13 @@ only (`createLocalCvGateway`), no Gemini path, and the stored provider must be `
   against the trusted origins (route handlers get no Server Action origin check), declared
   `Content-Length` at most 5 MB plus envelope, the body read with a hard cap, an unticked consent box
   (`consent=yes`, time stored), and the file gate: extension, declared type and first bytes must all
-  say PDF or all say DOCX. Limits: 3 stored CVs per user, 10 uploads per rolling 24 hours (counted
-  from `audit_event`, under a per-user advisory lock). The answer carries fixed messages only.
+  say PDF or all say DOCX. There is no product-level stored-CV or daily-upload quota for now; bounded
+  byte/page/text limits remain safety controls, and the answer carries fixed messages only.
 - **Storage** (`src/lib/storage`): generated keys `cv/{userId}/{documentId}` (the user's file name is
-  display text only), `local` (development and tests; files `0600`; refused in production) or `s3`
-  (private bucket, SigV4 signed in code and checked against AWS's published example, path-style,
-  redirects refused, `https` except a loopback endpoint). Originals are never served back.
+  display text only), `local` (development and tests; files `0600`; refused in production), `s3`
+  (private bucket, SigV4 signed in code) or Cloudinary `raw/authenticated` assets accessed through
+  server-generated signed URLs. Credentials are server-only, redirects are refused and originals are
+  never served back directly to the browser.
 - **Worker order** (`process-document.ts`): claim as owner → read file → **ClamAV `INSTREAM` scan**
   before any parser (infected: file deleted at once, `rejected`; scanner down: retried, then failed
   closed) → local-only gateway obtained before any text exists → parse → one model call → Zod →
@@ -162,8 +177,14 @@ only (`createLocalCvGateway`), no Gemini path, and the stored provider must be `
   `cv.rejected`, `cv.applied`, `cv.dismissed`, `cv.deleted`, `cv.purged`.
 - **Logs:** ids, codes and counts only (`cvId` was added to the allowlist); never the file name,
   text, prompt or answer (tested with markers).
-- **Limit:** deleting a user removes the rows by cascade but not stored files; there is no account
-  deletion flow yet.
+
+**Account deletion (ADR 0025).** The account page requires a recent sign-in and an explicit `DELETE`
+confirmation. The request immediately marks the user `pending`, removes all sessions and blocks every
+protected read. A pg-boss job is scheduled 14 days ahead. At the deadline the worker deletes private CV
+objects first, then deletes the user row so all owned database rows cascade. It retains only an
+irreversible SHA-256 email hash and lifecycle timestamps in `account_deletion_tombstone`; the original
+email, name, provider identities, credentials, profile and application data are not retained. Storage
+failure leaves the account pending and the queue retries. A recovery sweep re-enqueues due deletions.
 
 ## Job import from a link (ADR 0018)
 

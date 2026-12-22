@@ -19,22 +19,24 @@ src/lib/            shared infrastructure (below)
 src/worker/         the worker process: wires queues to feature processors
 src/proxy.ts        optimistic redirect for signed-out visitors (not an authorization boundary)
 src/test/           test-database guard and integration helpers
-drizzle/            generated SQL migrations 0000 to 0019 (+ meta/; which are applied where: docs/progress.md)
+drizzle/            generated SQL migrations 0000 to 0024 (+ meta/; which are applied where: docs/progress.md)
 e2e/                Playwright specs, a fake Ollama and a fake S3 bucket
 scripts/            ai-eval.ts, ai-eval-drafts.ts, migrate.ts
 ```
 
 ## Modules
 
-| Module              | Layers it uses                                                                                                                                                                               | Tables                                                                                                                                                              |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identity`          | `server.ts` only (`requireUser()`)                                                                                                                                                           | none (Better Auth tables are in `src/lib/schema.ts`)                                                                                                                |
-| `candidate-profile` | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project`, `candidate_experience_skill`, `candidate_project_skill` |
-| `job-intake`        | flat, plus `tracking/` (notes, interviews, dates, history) and `import/` (approved job APIs)                                                                                                 | `job_posting`, `application_note`, `application_interview`, `application_event`                                                                                     |
-| `job-analysis`      | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                                                                                      |
-| `job-matching`      | `application/` and `domain/` (pure) and a composition root                                                                                                                                   | none: the score is computed on read                                                                                                                                 |
-| `job-drafts`        | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                                                                         |
-| `cv-import`         | `domain/`, `application/` (pure), `parsing/` (bounded PDF and DOCX readers), repository, schema; `index.ts` (web) and `processing.ts` (worker) are its two composition roots                 | `cv_document`                                                                                                                                                       |
+| Module                 | Layers it uses                                                                                                                                                                               | Tables                                                                                                                                                              |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity`             | `server.ts` only (`requireUser()`)                                                                                                                                                           | none (Better Auth tables are in `src/lib/schema.ts`)                                                                                                                |
+| `candidate-profile`    | flat, plus `skills/`, `experience/`, `education/`, `projects/` (each: validation, repository, actions, form); `entries.ts` holds the shared entry use cases, `completeness.ts` the checklist | `candidate_profile`, `candidate_skill`, `candidate_experience`, `candidate_education`, `candidate_project`, `candidate_experience_skill`, `candidate_project_skill` |
+| `job-intake`           | flat, plus `tracking/` (notes, interviews, dates, history) and `import/` (approved job APIs)                                                                                                 | `job_posting`, `application_note`, `application_interview`, `application_event`                                                                                     |
+| `job-analysis`         | `domain/` (pure), `application/` (pure), repository, schema                                                                                                                                  | `job_analysis`                                                                                                                                                      |
+| `job-matching`         | `application/` and `domain/` (pure) and a composition root                                                                                                                                   | none: the score is computed on read                                                                                                                                 |
+| `job-drafts`           | `domain/`, `application/`, repository, schema, `eval/`                                                                                                                                       | `job_draft`                                                                                                                                                         |
+| `cv-import`            | `domain/`, `application/` (pure), `parsing/` (bounded PDF and DOCX readers), repository, schema; `index.ts` (web) and `processing.ts` (worker) are its two composition roots                 | `cv_document`                                                                                                                                                       |
+| `account-deletion`     | 14-day lifecycle repository, anonymized tombstone, scheduled purge queue and worker processor                                                                                                | `account_deletion_tombstone`, user lifecycle columns                                                                                                                |
+| `candidate-onboarding` | persisted manual onboarding sessions and review contracts; AI turns remain provider-gated and suggestion application is not yet exposed in the UI                                            | `onboarding_session`, `onboarding_message`, `onboarding_turn`, `onboarding_suggestion`                                                                              |
 
 Each module's `index.ts` is its public surface and its composition root (it imports `server-only` and
 binds the real database to the use cases). `reader.ts` (`candidate-profile`, `job-intake`) is a narrow
@@ -103,6 +105,10 @@ to private storage → queue `cv-import.process` with `{ documentId, userId }` �
 ClamAV scan, local-only gateway, bounded parse, one model call, grounding → `ready` with suggestions →
 review action applies ticked items through candidate-profile → retention sweep purges after 30 days.
 
+**Account deletion (ADR 0025).** `/account` → recent-session confirmation → mark the user pending and
+delete sessions → pg-boss job with `{ userId }` and a 14-day `startAfter` → worker deletes external CV
+objects, then deletes the user in a transaction so owned rows cascade → anonymized tombstone remains.
+
 **Job import (ADR 0018).** `/jobs/new` → `previewJobImportAction` → `matchJobLink` (approved source and
 strict ids, or "not supported yet" with no request) → hardened JSON fetch from the fixed API host →
 plain-text form values and a signed provenance token → the user saves the normal form →
@@ -110,6 +116,14 @@ plain-text form values and a signed provenance token → the user saves the norm
 
 **Application tracking.** Plain Server Actions in `job-intake/tracking`; status changes and their history
 event are written in one transaction.
+
+**Candidate onboarding.** The current release provides an owner-scoped resumable manual session and profile
+navigation. AI turns remain provider-gated. The implemented flow is: an AI message
+creates a pending turn and queues `{ turnId, sessionId, userId }`; the worker claims it,
+reloads approved context, validates and grounds the response, and stores suggestions. A separate
+transactional candidate-profile operation applies confirmed suggestions after a profile-revision check.
+Manual onboarding and local-Ollama AI turns are implemented; cloud candidate-data processing still
+requires ADR 0022 approval. CV/GitHub convergence and broader suggestion review remain open.
 
 ## Shared code (`src/lib`)
 
@@ -131,3 +145,17 @@ event are written in one transaction.
 | `eval/`                                                                                | numeric and report helpers shared by the evaluation CLIs                |
 
 Keep `shared` code generic. Put code in a module until a second module needs it.
+
+## Onboarding boundary
+
+The `candidate-onboarding` module contains the Phase 1A contracts plus the current owner-scoped runtime,
+repository, queue and worker processor. It may import `identity/server` and `src/lib` and exposes a narrow
+runtime entry point to the app and worker. Its current transactional apply path uses candidate-profile
+schema objects; this is a deliberate stabilization exception that requires a follow-up boundary review,
+not a reason to add broader cross-feature imports. The module must not call cloud candidate-data providers.
+`cv-import` and `portfolio-import` remain source-specific and adapt into the shared suggestion contract
+only after their existing security checks.
+
+The profile now models certifications, achievements, preferences, contact details and professional links
+through additive owner-scoped tables. AI suggestion application is implemented but lacks complete
+integration/E2E acceptance; CV/portfolio convergence remains open.

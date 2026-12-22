@@ -444,11 +444,12 @@ onboarding is implemented at `/profile/onboarding` with resumable, owner-scoped 
 progress. The profile page now manages contact details, job preferences, certifications, achievements
 and professional links. Existing profile, skill and entry writes increment the profile revision.
 
-AI onboarding conversations now run through the IDs-only pg-boss queue and verified-local Ollama path;
-responses are schema-validated and evidence-grounded before reviewable suggestions are stored. Accepted
-suggestions have a profile-revision-checked transactional apply path. CV/GitHub imports still use their
-source-specific review paths and need to be adapted to this shared suggestion store. Cloud candidate-data
-processing remains disabled and requires separate privacy/product approval.
+AI onboarding conversations now run through the IDs-only pg-boss queue and task-specific provider
+authorization; responses are schema-validated and evidence-grounded before reviewable suggestions are
+stored. Accepted suggestions have a profile-revision-checked transactional apply path, and CV/GitHub
+imports adapt into the shared suggestion boundary while retaining source-specific provenance and
+idempotency. Cloud candidate-data processing remains disabled and requires separate privacy/product
+approval.
 
 ## Architecture status
 
@@ -469,9 +470,9 @@ remains disabled by default; local Ollama is only an explicit synthetic/test com
 is rejected in production. The onboarding UI preserves manual onboarding and explains why AI onboarding
 is unavailable when no approved route is configured.
 
-The Phase 0 architecture and ADRs 0021–0027 are accepted. Expanded profile persistence, manual onboarding
-and account deletion are implemented. AI onboarding processing, atomic suggestion application and
-CV/portfolio convergence remain unimplemented.
+The Phase 0 architecture and ADRs 0021–0027 are accepted. Expanded profile persistence, manual onboarding,
+account deletion, AI onboarding processing, atomic suggestion application and CV/portfolio convergence
+are implemented; production/provider acceptance remains open.
 
 ## Known issues
 
@@ -525,11 +526,293 @@ CV/portfolio convergence remain unimplemented.
   for every candidate task, obtain verified Gemini/Groq privacy terms and owner approval, run real
   provider quality/latency/cost evaluations, then remove obsolete Ollama compatibility code.
 
+## Token-efficient development workflow (2026-12-19)
+
+`AGENTS.md` now defines the repository workflow for targeted file reads and searches, documentation-led
+decisions, focused edits, staged testing, concise reporting, explicit progress/blocker recording, and
+condition-based handling of environment failures. Existing security, privacy, testing, migration, and
+approval safeguards remain unchanged.
+
+## Validation update (2026-12-18)
+
+- Onboarding persistence now validates the 8,000-character user-message limit before insertion,
+  serializes session creation per user, refuses new sessions after the 50-conversation limit, and
+  enforces one concurrent turn plus the 100-turn rolling-day limit. These checks are additive and
+  do not delete conversations when limits are reached.
+- CV processing now converts parser, gateway-construction and gateway-call exceptions into the
+  existing bounded retry state machine. Parser/provider failures therefore do not escape the worker
+  or leave an active document permanently claimed. Added regression coverage for both paths.
+- Focused validation: 15 files, 53 tests passed after the additional boundary and provider-harness
+  tests; typecheck passed.
+- The full repository test run remains subject to the sandbox loopback restriction: tests that bind
+  `127.0.0.1` fail with `listen EPERM` here. No cloud provider evaluation was run; Gemini account
+  terms/privacy approval and Groq credentials remain unverified, and candidate-data cloud processing
+  remains disabled.
+- Added `pnpm ai:eval:providers`, a repeatable synthetic Gemini/Groq adapter-pipeline harness. Its
+  report includes schema validity, precision/recall against synthetic job fixtures, deterministic
+  latency, estimated cost and reliability fields, and explicitly marks `measuresModelQuality: false`.
+  The run completed for both synthetic providers with 100% validity, precision, recall and reliability;
+  this is not evidence about real provider quality.
+- Added onboarding browser coverage for manual pause/resume, 375px overflow, AI conversation labels
+  and live-region semantics. It is present but not executed because the sandbox cannot bind the E2E
+  web server and has no test PostgreSQL service.
+- `drizzle-kit check` passes. Migration files `0025`–`0028` are present in the worktree and journal but
+  remain untracked and were not applied or generated during this run; their database state still needs
+  an isolated test-database rehearsal and explicit migration approval.
+
+## Phase 1B/1E audit (2026-12-18)
+
+- Expanded profile repositories validate ownership and increment the profile revision inside their
+  write transactions. Manual, CV and GitHub imports remain separate review/apply implementations;
+  the accepted convergence adapter and shared transactional apply path are not yet implemented.
+- Onboarding turn recovery is not production-complete: the worker registration still exposes a no-op
+  recovery callback, and `onboarding_turn` has no processing-start timestamp for safe stale-claim
+  recovery. Completing this requires an additive schema change and migration approval.
+- The current tree therefore does not meet all Phase 1E or 1F acceptance criteria, even though its
+  domain contracts and unit coverage are green.
+
+## Final backend closure update (2026-12-18)
+
+- Migration reconciliation is now explicit: Git tracks `0029`, while `0025`–`0028` and the newly
+  prepared `0030` and `0031` files are present but untracked. The Drizzle journal records entries
+  through `0031`; this is repository metadata, not proof that a database applied them. A read-only
+  ledger query was attempted with the configured connection and was blocked by PostgreSQL
+  `ECONNREFUSED`; no migration was applied in this run. Historical progress statements that
+  `0025`–`0029` were applied remain unverified against the live ledger.
+- Onboarding turn recovery now uses `attempts` and `processing_started_at`, conditional claiming,
+  bounded retries, singleton-key requeue and terminal `retries_exhausted` handling. `0030` is the
+  additive lease migration and remains unapplied.
+- `0031` prepares normalized, owner-scoped unique indexes for certifications, achievements and
+  professional links, plus the nonnegative attempt check. Existing duplicates are not deleted; the
+  read-only preflight must be reviewed before migration approval.
+- Focused onboarding tests pass, including recovery tests. Full database integration and Playwright
+  verification remain environment-blocked: the configured PostgreSQL service refused connections and
+  the sandbox could not bind the Playwright server port. The Webpack production build remains the
+  isolated build path that can run in this environment.
+- At the start of this milestone, CV, GitHub and manual profile imports did not share one transactional
+  application adapter. Their existing owner checks, provenance and source-specific review flows remain
+  intact while the shared boundary was added below.
+
+## Shared profile suggestion application (2026-12-19)
+
+- Added `candidate-profile/suggestion-application.ts` as the shared transactional profile-write
+  boundary. It validates strict target values, locks the owner profile, checks base revisions,
+  detects normalized duplicates/conflicts, increments revision once and rolls back atomically.
+- AI onboarding now adapts reviewed rows into the shared contract and finalizes suggestion statuses in
+  the same transaction. CV review adapts selected grounded proposal items into the same service.
+  GitHub acceptance uses the same service for project creation while retaining source fingerprint and
+  reimport provenance behavior.
+- Manual profile editing remains on its existing direct services and does not require suggestion review.
+- Added unit coverage for strict source/provenance contracts and prepared PostgreSQL integration
+  coverage for duplicate requests, stale revisions, ownership isolation and rollback behavior.
+- Focused validation passed: 4 files, 14 tests. Full unit validation remained environment-blocked by
+  loopback `EPERM` tests; 1,727 of 1,740 tests passed in the blocked run. No cloud candidate-data
+  provider was enabled or called.
+
+## Infrastructure and ledger verification (2026-12-19)
+
+- The live PostgreSQL ledger was queried read-only through the permitted host boundary. It contains 30
+  entries through `0029_fancy_tusk`; each hash matches the corresponding repository migration. This
+  confirms `0025`–`0029` are applied in the database even though `0025`–`0028` remain untracked in Git.
+- `0030_brave_mongoose` and `0031_curious_guardsmen` are not applied: the live `onboarding_turn` table
+  has neither lease column and none of the three proposed unique indexes exists.
+- The normalized duplicate preflight returned zero duplicate groups for certifications, achievements and
+  professional links. No records were changed.
+- Migration application was intentionally not attempted. `pg_dump`/`pg_restore` are unavailable and
+  Docker cannot access its daemon, so the required backup and isolated rehearsal safeguards cannot be
+  satisfied in this workspace.
+
+## Manual onboarding UI/UX milestone (2026-12-19)
+
+- Audited `/profile/onboarding` against `docs/features/onboarding-ui-handoff.md` and the Copper
+  Horizon tokens. The manual journey now uses reusable progress, section-navigation and submit-action
+  components, with a persistent responsive rail, semantic `Progress` heading, `aria-current="step"`,
+  visible progress percentage and keyboard-focusable controls.
+- Section navigation now submits through the existing `saveOnboardingSectionAction`, so the session's
+  current section is persisted for resume instead of changing only the URL. Start, save, pause, skip,
+  review, apply and finish actions expose pending labels and disabled controls through `useFormStatus`.
+- Manual onboarding remains local-only; no cloud candidate-data route or backend contract changed.
+- Targeted validation passed: onboarding feature tests `14 files / 33 tests`; `pnpm typecheck`; and
+  Prettier checks for the changed onboarding files.
+- Targeted Playwright onboarding verification remains blocked by the known environment: the web server
+  reported `db_unavailable`, then sandbox `listen EPERM` on `0.0.0.0:3100`. Desktop, 375px, keyboard,
+  loading and saved-progress browser acceptance therefore remains open.
+- `AGENTS.md` now identifies P1 as the current phase and clarifies that `.env.example` is the config
+  baseline, local `.env` may be stale, and candidate-data cloud processing stays fail-closed.
+
+## CV import onboarding UI/UX milestone (2026-12-19)
+
+- Improved `/profile/import` without changing the upload, malware-scan, storage, privacy or shared
+  suggestion-application contracts. The upload form now gives immediate PDF/DOCX and 5 MB guidance,
+  client-side feedback before the request, accessible error descriptions and an explicit busy state;
+  server validation remains authoritative.
+- Document cards now communicate pending, scanning, extracting, ready, rejected and failed states in
+  a live status summary. Rejected/failed documents provide an anchored "Upload another CV" recovery
+  action, while review conflicts expose a "Reload CV suggestions" path.
+- Suggestion review keeps explicit per-item selection and the existing shared transactional apply
+  service; its guidance and error recovery are now linked for assistive technology.
+- Focused validation passed: CV import tests `5 files / 42 tests`, `pnpm typecheck`, Prettier and
+  `git diff --check`. No cloud candidate-data processing was enabled and no migration was applied.
+- Browser verification was not repeated because the known database/port blockers remain unchanged;
+  desktop, 375px and interactive CV-flow acceptance still need an infrastructure-enabled run.
+
+## GitHub import and unified suggestion review milestone (2026-12-19)
+
+- GitHub repository review now uses the Copper Horizon form and field primitives, explicit opt-in
+  selection, editable project name/description/contribution fields, source links and update dates,
+  and responsive current-versus-suggested comparison panels.
+- Each repository is labeled as new, previously imported with an update available, or a possible
+  duplicate. The original signed suggestion proof and GitHub source URL remain immutable; edited
+  values are revalidated server-side before the existing shared transactional suggestion application
+  service runs.
+- Apply results now distinguish added, updated, skipped, duplicate and conflict outcomes. Unselected
+  repositories are explicitly skipped for that import session; CV and AI review boundaries remain
+  unchanged and candidate-data cloud processing stays disabled.
+- Focused validation passed: portfolio/shared-application tests `3 files / 8 tests`, `pnpm typecheck`, Prettier
+  and `git diff --check`. No browser tests or pending migrations were run.
+
+## AI-assisted onboarding and completion milestone (2026-12-19)
+
+- The onboarding workspace now exposes explicit Manual and AI-assisted mode controls, keeps the same
+  owner-scoped session and section progress, and explains when AI is unavailable without implying a
+  cloud fallback.
+- AI conversation now requires an explicit candidate-data consent checkbox before the first turn,
+  shows queued/processing/completed/failure states from persisted turns, refreshes active turns, and
+  gives retry/manual-fallback guidance for provider failures. Real cloud candidate-data processing
+  remains disabled.
+- AI suggestions now show a source badge, formatted proposed values and evidence, retain explicit
+  accept/reject/apply actions, and continue through the shared transactional profile application
+  service with revision and conflict safeguards.
+- Review now includes the computed profile-completeness checklist with links back to each onboarding
+  section. Completing onboarding hands the user to the dashboard with a confirmation message.
+- Focused synthetic-provider validation passed: 15 files / 36 tests, including onboarding contracts,
+  fake-provider paths and shared suggestion application; `pnpm typecheck` and Prettier passed. No
+  migration or blocked browser test was rerun.
+
+## Final onboarding UI/UX stabilization and acceptance (2026-12-19)
+
+- Fixed confirmed onboarding acceptance issues without changing backend contracts: the CV upload
+  form now receives its server-only size limit from the server page, the dashboard completion query
+  is dynamic, and AI onboarding opens directly on Review with the accessible `Your message` control.
+- Stabilized the responsive/theme acceptance test by waiting for the server-action session redirect
+  before reloading at 320px, 375px, 768px and 1440px. The focused onboarding suite passed `3 tests`,
+  including light/dark themes, keyboard focus and horizontal-overflow checks.
+- PostgreSQL was restored with `pnpm db:up` and Playwright was run with permitted port access. The
+  CV worker's isolated pdf.js parser now has a bounded 256 MB heap cap (up from 128 MB), preventing
+  valid documents from being terminated during parser startup. The review action now maps only the
+  strict shared-suggestion fields, and the ready-state summary no longer duplicates its badge label.
+- The two focused CV E2E tests passed, affected CV/profile unit tests passed `6 files / 45 tests`,
+  affected PostgreSQL integration tests passed `2 files / 10 tests`, and the full browser regression
+  completed with `151 passed / 151 tests`.
+- The default Turbopack build remains blocked by the sandbox port-binding restriction. The permitted
+  webpack production build passed, including TypeScript and static generation; `pnpm typecheck` and
+  `git diff --check` passed.
+- No migration was applied and real cloud candidate-data processing remains disabled; browser AI
+  coverage used the synthetic/local provider only.
+
+## CV worker verification and E2E closure (2026-12-22)
+
+- Reproduced the previously reported CV-import acceptance path after starting the existing local
+  PostgreSQL service. The two worker-dependent flows now reach **Ready for review**; the failures
+  are resolved in the current worktree, not still unresolved.
+- The worker changes under verification are bounded parser/provider exception handling through the
+  existing retry state machine and a 256 MB heap cap for the isolated pdf.js worker. No privacy,
+  storage, consent or migration behavior was widened, and real cloud candidate-data processing
+  remained disabled.
+- Targeted validation passed: CV unit/domain/parsing tests, `cv-import` and shared-suggestion
+  integration tests, 36 unit tests and 10 integration tests; focused `e2e/expanded-p0.spec.ts`
+  passed 6/6.
+- Full `pnpm test:e2e --workers=1` passed **151/151** tests, including both CV-import flows.
+  The local database was started with `pnpm db:up`; no migration was applied and no `.env` file was
+  edited.
+- Next unfinished milestone: complete the remaining P1 owner/production acceptance work for the
+  Intelligent Candidate Onboarding and Profile Assistant, beginning with migration approval and
+  production validation gates recorded above; do not enable cloud candidate-data processing without
+  the documented consent, provider-policy and owner-approval conditions.
+
+## Owner acceptance readiness: Intelligent Candidate Onboarding (2026-12-22)
+
+- Automated onboarding implementation and stabilization are accepted as the current owner-review
+  baseline; the preserved full browser baseline remains **151/151 E2E passed**. No full regression
+  suite was repeated for this readiness check.
+- Local startup verification passed: the existing Next app answered `GET /api/health` with
+  `{"status":"ok"}` on port 3002; PostgreSQL 17 and ClamAV were healthy in Docker; the worker
+  reached `worker.started` and stopped cleanly. The worker also logged `onboarding.recovery_failed`
+  because the live `onboarding_turn` table still lacks `processing_started_at` and `attempts` from
+  pending migration `0030`; this remains an explicit owner migration gate, not a migration applied
+  by this task.
+- Effective local candidate configuration is fail-closed: `ONBOARDING_PROVIDER=disabled`,
+  `CV_EXTRACTION_PROVIDER=disabled`, `CV_TAILORING_PROVIDER=disabled`,
+  `COVER_LETTER_PROVIDER=disabled`, `CANDIDATE_CLOUD_AI_APPROVED=false`,
+  `LOCAL_CANDIDATE_AI_ENABLED=false`, and `CANDIDATE_AI_SYNTHETIC_MODE=false`. Storage is
+  Cloudinary-configured and ClamAV is configured at `127.0.0.1:3310`; credentials were not printed.
+- Available for manual acceptance with synthetic data: resumable manual onboarding, section saves,
+  pause/resume, review and completeness links, manual profile edits, owner-scoped suggestion review
+  and accept/reject/apply safeguards, and the existing CV/GitHub review boundaries. AI onboarding
+  UI, queue contracts, evidence validation and transactional suggestion application are implemented
+  and covered by synthetic tests, but AI conversation execution is unavailable locally while its
+  provider route is disabled.
+- Restricted until privacy and provider gates are approved: any real candidate-data model call,
+  Gemini/Groq onboarding, cloud CV extraction or cloud drafting, and synthetic-mode bypass outside
+  isolated tests. No provider was enabled and no candidate data was sent to a cloud model.
+
+### Concise owner checklist (synthetic data only)
+
+1. Confirm `/api/health` is `ok`, PostgreSQL and ClamAV are healthy, and the worker starts.
+2. Create a disposable account and open `/profile/onboarding`; start a Manual session.
+3. Enter invented values only, save two sections, pause, reload, and confirm the session resumes at
+   the saved section without duplicate profile entries.
+4. Open Review; verify the completeness checklist links to the relevant sections, then finish and
+   confirm the dashboard hand-off.
+5. In a separate disposable run, exercise suggestion review with synthetic fixtures: inspect source
+   and evidence, reject one item, accept one, apply once, and verify a second apply is idempotent or
+   reports the expected conflict.
+6. Confirm the AI-assisted mode explains that no provider is available and offers manual fallback;
+   do not add real CV text, real profile data, provider keys, consent rows or cloud-processing flags.
+
+## Consolidated P0/P1 closure pass (2026-12-22)
+
+- Migration safeguards completed for `0030_brave_mongoose` and `0031_curious_guardsmen`: a
+  custom-format backup was created at `/private/tmp/jobpilot-pre-0030-0031-20261222.dump`, archive
+  validation passed, the backup restored into a disposable rehearsal database, duplicate preflight
+  found zero groups for achievements/certifications/professional links, and both SQL files succeeded
+  in rehearsal. `pnpm db:migrate` then applied only `0030` and `0031` to development. The live schema
+  now has both onboarding lease columns, the nonnegative-attempts constraint and all three unique
+  indexes; the rehearsal database was removed afterward.
+- Confirmed defect fixed: onboarding stale recovery bound a JavaScript `Date` in a postgres.js SQL
+  fragment, causing `ERR_INVALID_ARG_TYPE`. It now binds an ISO timestamp. A real PostgreSQL
+  integration regression test passes, and the worker lifecycle now logs `worker.started` and
+  `worker.stopped` without `onboarding.recovery_failed`.
+- Independent AI evaluation completed without live model calls: the strict grounding validator has
+  zero false acceptances and three faithful-corpus false rejections (`f16`–`f18`); the synthetic
+  Gemini/Groq adapter harness reports 100% validity/precision/recall/reliability but explicitly does
+  not measure model quality; draft fault-injection reliability is 36/36. Existing holdouts still
+  require the documented human audit, latency re-measurement, grounding review and thin-profile
+  quality work.
+- Service readiness: Google and LinkedIn OIDC discovery, Arbeitnow and Remotive API probes returned
+  HTTP 200; OAuth callback registration and real sign-in/link round trips remain unverified. ClamAV
+  passed synthetic clean and EICAR checks. Cloudinary authenticated-raw delete/cleanup works, but a
+  disposable upload is still rejected, so the API key's create permission remains an owner action.
+  Gemini key/model configuration and host reachability are present; Groq credentials/model are not
+  configured. `JOB_DISCOVERY_PROVIDERS` remains empty until the owner records terms approval.
+- **P0 verdict:** implementation and automated verification are closed, but release acceptance still
+  needs real OAuth, Cloudinary create permission, one real local CV scan/model/review, approved job
+  source terms and the documented human accessibility/deployment checks. Candidate-data cloud routes
+  remain disabled.
+- **P1 verdict:** onboarding, expanded profile persistence, shared suggestion application, GitHub
+  review, discovery adapters, dashboard insights and organization tools are implemented and covered
+  by automated/synthetic checks. Release remains gated by owner acceptance, production validation and
+  provider privacy approval; no P2 or new integration work was started.
+- Final milestone verification passed: `pnpm lint` (0 errors, four existing warnings), `pnpm typecheck`,
+  `pnpm format:check`, `pnpm exec drizzle-kit check`, `pnpm test` (138 files, 1,740 tests),
+  `pnpm test:integration` (22 files, 277 tests), `pnpm test:e2e --workers=1` (151/151), and the
+  isolated Webpack production build with `NEXT_DIST_DIR=.next-p0p1-closure`.
+
 ## Next (planned, not started)
 
-The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`). Each step is one
-feature: inspect, write requirements, implement, test, update docs, commit. No migration is applied, no
-branch merged and nothing deployed without approval.
+The owner set the P0 completion order on 2026-11-03 (phases in `docs/roadmap.md`). The implementation
+steps are complete; the remaining entries are release-acceptance gates. No further migration, branch
+merge or deployment occurs without the applicable owner approval.
 
 1. **Profile integration:** ADR 0008 phase 1b: committed and measured; the human audit and a latency
    re-run are open (see "In progress").
@@ -541,17 +824,16 @@ branch merged and nothing deployed without approval.
    paragraph reads like a form on holdout 6) and the open grounding issues in Known issues.
 6. **Tracking:** interview records done (see "In progress"); the six statuses are kept.
 7. **Quality assurance:** repository stabilization is complete for the automated baseline: typecheck,
-   lint, formatting, unit, integration, Drizzle validation, isolated production build and two full E2E
-   runs (148 of 148 each). Open: real-provider OAuth callback verification, a real mobile device and a
-   screen-reader pass.
+   lint, formatting, unit, integration, Drizzle validation, isolated production build and the latest
+   full E2E run (151/151 passed, including both CV-worker flows). Open: real-provider OAuth callback
+   verification, a real mobile device and a screen-reader pass.
 8. **Deployment:** verify behind a real reverse proxy with HTTPS and `AUTH_TRUSTED_PROXIES`; the
    `ollama` sidecar and a job through the containerised worker; worker recovery after a database
    outage; a rollback drill; an image scan; a CI job that builds the image; an external error reporter
    (needs approval).
 
-Postponed until P0 is done: LinkedIn professional-history import (needs LinkedIn's approval, ADR 0019),
-GitHub import, automated job discovery, interview preparation, career development,
-notifications and reminders, analytics and a dashboard, semantic matching with pgvector, drafts in other
-languages.
+Postponed until P0/P1 release acceptance: LinkedIn professional-history import (needs LinkedIn's
+approval, ADR 0019), interview preparation, career development, notifications and reminders, semantic
+matching with pgvector, and drafts in other languages.
 
 Not planned: automatic applications or external messages (project rule).

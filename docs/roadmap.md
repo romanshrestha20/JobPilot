@@ -18,10 +18,11 @@ breakdown, and no recommendation without the facts it came from.
 
 ## Current phase
 
-**P0: complete the core product**: profile, job management, analysis, matching, application drafts and
-tracking, each at the level listed under "Wanted" below, with the rest of P0 verified (accessibility,
-security, tests, production deployment). Work in P1–P3 starts only when the owner says so. Within a
-phase, the order of work is the "Next" list in `docs/progress.md` (set by the owner 2026-11-03).
+**Current work: P1 foundation and release acceptance.** The original and expanded P0 capabilities and
+the P1 foundation work are implemented and automated-stabilized. Human, provider, production and
+accessibility validation remains as recorded in `docs/progress.md`. Expanded profile persistence,
+manual onboarding and the AI onboarding contracts/UI are implemented locally; candidate-data AI
+execution remains fail-closed and gated.
 
 P0 is done when a user can build a complete profile, collect and organise jobs, understand each job's
 extracted requirements, see an explainable, evidence-based match, get CVs and letters that use only
@@ -41,11 +42,11 @@ drafting and Gemini CV extraction disabled, Ollama available for drafts and CV e
 
 Status of the expanded P0 (2026-12-03; details in `docs/progress.md`):
 
-- **Implemented, not yet accepted:** all four capabilities, with automated tests against stand-ins;
-  uncommitted, waiting for the owner's review.
-- **Blocked on the owner:** OAuth clients and a real sign-in with Google and LinkedIn; the Greenhouse
-  and Lever terms check (both sources stay off until then); a running ClamAV and a real CV through a
-  real local model; a private production bucket; applying migration `0019`.
+- **Implemented and automated-stabilized:** all four capabilities, with owner acceptance and real
+  provider/deployment checks still open.
+- **Blocked on the owner:** real sign-in and linking with Google and LinkedIn; the Greenhouse and Lever
+  terms check (both sources stay off until then); Cloudinary create permission and a real CV through a
+  real local model; production deployment and accessibility validation.
 - **Disabled on purpose:** Gemini CV extraction and Gemini drafting (ADR 0020); LinkedIn
   professional-history import (ADR 0019); every job source other than Greenhouse and Lever.
 - **Original P0 work still open** is unchanged by this: the "Next" list in `docs/progress.md`.
@@ -54,6 +55,12 @@ Status of the expanded P0 (2026-12-03; details in `docs/progress.md`):
 portfolio import (GitHub first, review before profile writes, provenance and safe re-import),
 additional job integrations (a normalized provider layer with Finland-first sources), dashboard and
 insights, and search/organization tools (saved searches, tags, bulk actions, export and freshness).
+
+**Next milestone: P0/P1 owner and release acceptance.** Intelligent Candidate Onboarding and Profile
+Assistant implementation, reviewable suggestions, transactional profile revision and CV/portfolio
+confirmation convergence are present. Remaining work is acceptance-only: real OAuth and storage/scanner
+checks, approved discovery terms, production/deployment validation, human accessibility review and
+separate privacy/provider approval before Gemini or Groq receives candidate data.
 
 ## Phases
 

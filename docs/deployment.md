@@ -40,6 +40,9 @@ verified production deployment.
    Migration `0018` adds the `application_interview` table.
    Migration `0019` (ADRs 0016 to 0018) adds the `audit_event` and `cv_document` tables and two
    nullable `job_posting` columns (`import_source`, `imported_at`) with a CHECK; it only adds.
+   Migrations `0030` and `0031` add onboarding turn lease/retry state and normalized owner-scoped
+   uniqueness constraints; run the backup, restore rehearsal and duplicate preflight described below
+   before applying them to a database with existing profile data.
 4. Gemini, the primary provider (ADR 0015): set `GEMINI_API_KEY` and `GEMINI_MODEL` in
    `.env.production` (runtime secrets, never in the image). With `LLM_PROVIDER=gemini` (the default) the
    web and worker containers refuse to start without them. The worker needs outbound HTTPS to
@@ -51,12 +54,14 @@ verified production deployment.
    `LINKEDIN_CLIENT_ID`/`_SECRET` from the owner's OAuth clients, and register
    `${BETTER_AUTH_URL}/api/auth/callback/google` and `.../callback/linkedin` exactly. LinkedIn needs only
    the self-service "Sign In with LinkedIn using OpenID Connect" product.
-   5b. CV import (ADR 0017), optional: a private S3-compatible bucket (block all public access, default
-   encryption on, no bucket policy granting reads, a key limited to `s3:PutObject`, `s3:GetObject` and
-   `s3:DeleteObject` on that bucket), then `STORAGE_PROVIDER=s3` and the five `S3_*` values. Start the
+   5b. CV import (ADR 0017), optional: use Cloudinary with a product environment configured for private
+   authenticated raw assets and an API key permitted to create and delete raw resources, then set
+   `STORAGE_PROVIDER=cloudinary`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and
+   `CLOUDINARY_API_SECRET`. Keep all three values server-only. Start the
    scanner with `--profile clamav` (signatures download on first start) and keep `CV_SCANNER=clamav`,
-   `CLAMAV_HOST=clamav`. The worker needs outbound HTTPS to the bucket and a local Ollama model (the
-   `ollama` profile), as drafts do. Without storage the CV page says upload is not set up.
+   `CLAMAV_HOST=clamav`. The worker needs outbound HTTPS to Cloudinary and a local Ollama model (the
+   `ollama` profile), as drafts do. Without storage the CV page says upload is not set up. S3 remains
+   supported as an alternative backend.
    5c. Job import (ADR 0018), optional: after confirming the source's API terms, set
    `JOB_IMPORT_SOURCES=greenhouse,lever` (or one of them). The web container then needs outbound HTTPS
    to `boards-api.greenhouse.io`, `api.lever.co` and `api.eu.lever.co`, and to nothing else for this.
@@ -130,15 +135,16 @@ Nothing here has been done on a real server; each item is an owner step. Tick th
 - **Backups and migration.** Take and restore-check a dump; read `drizzle/0019_*.sql` (additive: two
   tables, two nullable columns, CHECKs); run `migrate`. Rollback after `0019`: older code ignores the new
   tables and columns, so the previous tag runs as is; the tables only go with a restore.
-- **Secrets.** Google and LinkedIn client secrets, the S3 key and `BETTER_AUTH_SECRET` only in
+- **Secrets.** Google and LinkedIn client secrets, Cloudinary or S3 credentials and `BETTER_AUTH_SECRET` only in
   `.env.production`; none in the image, the repository or a log. Rotate any that were ever pasted
   elsewhere.
 - **Identity.** Callback URLs registered exactly; one real sign-in, link and unlink with each provider;
   an existing password user signing in with a provider is refused with the connect-from-Account message.
-- **CV import.** Bucket private (a public read of a known key fails); ClamAV running and healthy, and
-  the EICAR test file is refused as `malware_detected`; one real PDF and DOCX through a real local model
-  and reviewed; deletion removes the object; `CV_SCANNER=none` and `STORAGE_PROVIDER=local` are refused
-  by production env validation (they are).
+- **CV import.** Cloudinary assets must be `raw/authenticated` (or the S3 bucket must be private); a
+  public read of a known key fails. ClamAV must be running and healthy, and the EICAR test file is
+  refused as `malware_detected`; one real PDF and DOCX must pass through a real local model and review;
+  deletion must remove the object; `CV_SCANNER=none` and `STORAGE_PROVIDER=local` are refused by
+  production env validation.
 - **Job import.** The terms check recorded in `docs/security.md` before `JOB_IMPORT_SOURCES` lists a
   source; the egress allowlist limited to the three API hosts; an unsupported link answers "not
   supported yet".
@@ -152,6 +158,16 @@ Nothing here has been done on a real server; each item is an owner step. Tick th
   cover 375px layout and field names only.
 
 ## Security notes
+
+## Cloud AI routing status
+
+The target runtime is cloud-first: Gemini is primary and Groq is secondary behind the provider gateway.
+`JOB_ANALYSIS_PROVIDER` and `JOB_ANALYSIS_MODEL` provide independent public-job routing, including Groq
+after migration `0027`. Candidate
+data routes (`CV_EXTRACTION_PROVIDER`, `CV_TAILORING_PROVIDER`, `COVER_LETTER_PROVIDER` and
+`ONBOARDING_PROVIDER`) default to `disabled`; no cloud candidate-data processing is enabled. Ollama is
+not required by the target architecture, but existing local worker paths remain during the controlled
+migration. See `docs/migrations/phase-b-provider-snapshots.sql`.
 
 - PostgreSQL publishes no port; only `web` binds a port, to `127.0.0.1`. Put TLS in front of it.
 - Containers drop all capabilities, set `no-new-privileges`, and run as the `node` user. The root

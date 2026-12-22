@@ -1,6 +1,6 @@
 # JobPilot Design System
 
-Design reference for the JobPilot UI. Built for Next.js + Tailwind CSS v4 + shadcn/ui, with Geist and Geist Mono (already loaded in `src/app/layout.tsx`). Token names follow shadcn/ui and are implemented in `src/app/globals.css`, which is the executable source of truth (see _Implementation status_).
+Design reference for the JobPilot UI. Built for Next.js + Tailwind CSS v4 + shadcn/ui, with Geist and Geist Mono preferred when installed and close system fallbacks for network-independent builds. Token names follow shadcn/ui and are implemented in `src/app/globals.css`, which is the executable source of truth (see _Implementation status_).
 
 Principle: **the AI proposes, the user decides.** A warm, calm surface (Warm Ivory in light, Night Ink in dark), one confident Muted Copper for direction (`primary`), and Antique Gold (`beacon`) only where AI has been at work.
 
@@ -19,7 +19,7 @@ JobPilot is a calm co-pilot for a stressful task. The interface should feel like
 
 ## Type guidelines
 
-- Geist for everything, Geist Mono for data. In the repo they are already loaded through `next/font` as `--font-geist-sans` and `--font-geist-mono`; map them to `--font-sans` and `--font-mono`.
+- Geist for everything when available, with a system sans fallback; use a system monospace fallback for data. The tokens are `--font-sans` and `--font-mono` in `src/app/globals.css`.
 - Reading text is `body` (15/24). Dense lists and tables use `body-sm`. Controls use `label`.
 - Headings: `h1` page title, `h2` section, `h3` card title. `display` appears at most once per screen (dashboard greeting, empty states).
 - Numbers that users compare — scores, salaries, dates in tables, KPIs — are set in `score` or `mono` with tabular figures.

@@ -18,9 +18,10 @@ S3-compatible storage in production, and deletion 30 days after review.
 
 ### Files
 
-1. PDF and DOCX only, at most 5 MB. The upload is refused unless the extension, the declared type and
+1. PDF and DOCX only, at most 5 MB as a safety bound. The upload is refused unless the extension, the declared type and
    the file's own signature agree (`%PDF-` for PDF; a ZIP local header for DOCX).
-2. At most 3 stored CVs per user and 10 uploads per rolling 24 hours (per-user advisory lock).
+2. There is no product-level stored-CV or daily-upload quota for now. Retention still removes files,
+   extracted text and suggestions after the configured period.
 3. The upload is a route handler, `POST /api/cv-documents` (`withUser`), not a Server Action, so the size
    limit is enforced on this route only: `Content-Length` is checked first and the body is read with a
    hard cap. The user must tick an unticked consent box; the time of consent is stored.
@@ -29,9 +30,10 @@ S3-compatible storage in production, and deletion 30 days after review.
 
 4. A port with three operations, `put`, `get` (size-capped) and `delete`. No signed download URL: the
    original file is never served back to anyone.
-5. Adapters: `local` (a directory, development and test only; refused when `NODE_ENV=production`) and
+5. Adapters: `local` (a directory, development and test only; refused when `NODE_ENV=production`),
    `s3` (any S3-compatible service; private bucket; requests signed with AWS Signature V4 in code, no
-   SDK dependency; path-style; HTTPS required in production). Cloudinary is dropped.
+   SDK dependency; path-style; HTTPS required in production), and Cloudinary authenticated raw assets
+   for private production storage. Cloudinary credentials must be valid and belong to the same account.
 6. Object keys are generated: `cv/{userId}/{documentId}`. The file name the user gave is kept only as
    display text (control characters stripped, 200 characters), never as a path.
 
@@ -91,7 +93,8 @@ S3-compatible storage in production, and deletion 30 days after review.
 
 ## Consequences
 
-- CV import needs `pnpm worker`, a local Ollama with a model, and in production ClamAV and an S3 bucket.
+- CV import needs `pnpm worker`, a local Ollama with a model, and in production ClamAV plus a private S3
+  or Cloudinary storage configuration.
 - Extraction quality on real CVs is unmeasured. Grounding means a model can omit but not invent; what
   it omits the user types in.
 - Deleting a user (cascade) removes the rows but not the stored files; there is no account deletion
