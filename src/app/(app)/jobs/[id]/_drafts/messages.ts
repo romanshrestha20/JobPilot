@@ -20,7 +20,7 @@ export const FAILURE_MESSAGES: Record<FailureCode, string> = {
   too_long:
     "There is too much profile text to send in one request. Shorten some skill evidence and try again.",
   local_only_required:
-    "Drafts only run on an Ollama on this computer, and that could not be confirmed. Nothing was sent.",
+    "AI drafting is currently unavailable. Cloud processing is disabled until the required privacy authorization and consent are active. Nothing was sent.",
   insufficient_profile:
     "Your profile has nothing to write from yet. Add a headline, a summary or some skills first.",
   needs_analysis: "Analyse this job first, so the draft can use its requirements.",

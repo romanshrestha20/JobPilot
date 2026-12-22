@@ -17,12 +17,17 @@ const ID = "11111111-1111-4111-8111-111111111111";
 
 /** Modules that take the database and run queries. Each is exercised below. */
 const REPOSITORY_MODULES = [
+  "features/account-deletion/repository.ts",
   "features/candidate-profile/reader.ts",
   "features/candidate-profile/repository.ts",
   "features/candidate-profile/education/repository.ts",
   "features/candidate-profile/experience/repository.ts",
   "features/candidate-profile/projects/repository.ts",
   "features/candidate-profile/skills/repository.ts",
+  "features/candidate-profile/expanded-repository.ts",
+  "features/candidate-profile/suggestion-application.ts",
+  "features/candidate-onboarding/repository.ts",
+  "features/candidate-onboarding/apply.ts",
   "features/cv-import/repository.ts",
   "features/job-analysis/repository.ts",
   "features/job-drafts/repository.ts",
@@ -32,12 +37,14 @@ const REPOSITORY_MODULES = [
   "features/job-intake/tracking/repository.ts",
   "features/dashboard/repository.ts",
   "features/portfolio-import/repository.ts",
+  "lib/ai-consent-repository.ts",
   "lib/audit.ts",
   "lib/health-repository.ts",
 ];
 
 /** Static imports, so the bundler resolves them. Keep in step with REPOSITORY_MODULES. */
 const LOAD: Record<string, () => Promise<Record<string, unknown>>> = {
+  "features/account-deletion/repository.ts": () => import("@/features/account-deletion/repository"),
   "features/candidate-profile/reader.ts": () => import("@/features/candidate-profile/reader"),
   "features/job-drafts/repository.ts": () => import("@/features/job-drafts/repository"),
   "features/candidate-profile/repository.ts": () =>
@@ -60,17 +67,28 @@ const LOAD: Record<string, () => Promise<Record<string, unknown>>> = {
     import("@/features/job-intake/tracking/repository"),
   "features/dashboard/repository.ts": () => import("@/features/dashboard/repository"),
   "features/portfolio-import/repository.ts": () => import("@/features/portfolio-import/repository"),
+  "features/candidate-profile/expanded-repository.ts": () =>
+    import("@/features/candidate-profile/expanded-repository"),
+  "features/candidate-profile/suggestion-application.ts": () =>
+    import("@/features/candidate-profile/suggestion-application"),
+  "features/candidate-onboarding/repository.ts": () =>
+    import("@/features/candidate-onboarding/repository"),
+  "features/candidate-onboarding/apply.ts": () => import("@/features/candidate-onboarding/apply"),
+  "lib/ai-consent-repository.ts": () => import("@/lib/ai-consent-repository"),
   "lib/audit.ts": () => import("@/lib/audit"),
   "lib/health-repository.ts": () => import("@/lib/health-repository"),
 };
 
 /** Modules that only bind the database to repositories or to a library that needs it. */
 const COMPOSITION_ROOTS = [
+  "features/account-deletion/index.ts",
+  "features/account-deletion/processing.ts",
   "app/(app)/jobs/[id]/_analysis/server.ts",
   "app/(app)/jobs/[id]/_drafts/server.ts",
   "app/api/health/route.ts",
   "features/job-drafts/sources.ts",
   "features/candidate-profile/index.ts",
+  "features/candidate-onboarding/runtime.ts",
   "features/cv-import/index.ts",
   "features/cv-import/processing.ts",
   "features/job-intake/index.ts",

@@ -1,0 +1,4176 @@
+{
+  "id": "5e258a49-9a0a-4a24-9cf6-f7de540810fb",
+  "prevId": "f3a9317f-d474-42ab-a970-0ad01cbe316b",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.account": {
+      "name": "account",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider_id": {
+          "name": "provider_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "access_token": {
+          "name": "access_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token": {
+          "name": "refresh_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "id_token": {
+          "name": "id_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "access_token_expires_at": {
+          "name": "access_token_expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refresh_token_expires_at": {
+          "name": "refresh_token_expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "password": {
+          "name": "password",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "account_user_id_user_id_fk": {
+          "name": "account_user_id_user_id_fk",
+          "tableFrom": "account",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.audit_event": {
+      "name": "audit_event",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_event_user_id_event_created_at_idx": {
+          "name": "audit_event_user_id_event_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "audit_event_user_id_user_id_fk": {
+          "name": "audit_event_user_id_user_id_fk",
+          "tableFrom": "audit_event",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_event_event_allowed": {
+          "name": "audit_event_event_allowed",
+          "value": "\"audit_event\".\"event\" IN ('auth.account_linked', 'auth.account_unlinked', 'cv.uploaded', 'cv.ready', 'cv.rejected', 'cv.applied', 'cv.dismissed', 'cv.deleted', 'cv.purged', 'job.import_fetched', 'job.imported')"
+        },
+        "audit_event_provider_allowed": {
+          "name": "audit_event_provider_allowed",
+          "value": "\"audit_event\".\"provider\" IS NULL OR \"audit_event\".\"provider\" IN ('google', 'linkedin', 'greenhouse', 'lever', 'arbeitnow', 'remotive')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.rate_limit": {
+      "name": "rate_limit",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_request": {
+          "name": "last_request",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "rate_limit_key_unique": {
+          "name": "rate_limit_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.session": {
+      "name": "session",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ip_address": {
+          "name": "ip_address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_agent": {
+          "name": "user_agent",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_token_unique": {
+          "name": "session_token_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.user": {
+      "name": "user",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_verified": {
+          "name": "email_verified",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "image": {
+          "name": "image",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deletion_status": {
+          "name": "deletion_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "deletion_requested_at": {
+          "name": "deletion_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletion_purge_at": {
+          "name": "deletion_purge_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_email_unique": {
+          "name": "user_email_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "user_deletion_status_allowed": {
+          "name": "user_deletion_status_allowed",
+          "value": "\"user\".\"deletion_status\" IN ('active', 'pending')"
+        },
+        "user_deletion_dates_consistent": {
+          "name": "user_deletion_dates_consistent",
+          "value": "(\"user\".\"deletion_status\" = 'active' AND \"user\".\"deletion_requested_at\" IS NULL AND \"user\".\"deletion_purge_at\" IS NULL) OR (\"user\".\"deletion_status\" = 'pending' AND \"user\".\"deletion_requested_at\" IS NOT NULL AND \"user\".\"deletion_purge_at\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.verification": {
+      "name": "verification",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "identifier": {
+          "name": "identifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.account_deletion_tombstone": {
+      "name": "account_deletion_tombstone",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email_hash": {
+          "name": "email_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requested_at": {
+          "name": "requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purged_at": {
+          "name": "purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_created_at": {
+          "name": "original_created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "account_deletion_tombstone_purged_at_idx": {
+          "name": "account_deletion_tombstone_purged_at_idx",
+          "columns": [
+            {
+              "expression": "purged_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "account_deletion_tombstone_user_id_unique": {
+          "name": "account_deletion_tombstone_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.onboarding_message": {
+      "name": "onboarding_message",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "onboarding_message_user_session_idx": {
+          "name": "onboarding_message_user_session_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "onboarding_message_session_id_onboarding_session_id_fk": {
+          "name": "onboarding_message_session_id_onboarding_session_id_fk",
+          "tableFrom": "onboarding_message",
+          "tableTo": "onboarding_session",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "onboarding_message_user_id_user_id_fk": {
+          "name": "onboarding_message_user_id_user_id_fk",
+          "tableFrom": "onboarding_message",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "onboarding_message_session_sequence_unique": {
+          "name": "onboarding_message_session_sequence_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "session_id",
+            "sequence"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "onboarding_message_role_allowed": {
+          "name": "onboarding_message_role_allowed",
+          "value": "\"onboarding_message\".\"role\" IN ('user', 'assistant')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.onboarding_session": {
+      "name": "onboarding_session",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "current_section": {
+          "name": "current_section",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'personal'"
+        },
+        "privacy_consent_at": {
+          "name": "privacy_consent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "onboarding_session_user_status_idx": {
+          "name": "onboarding_session_user_status_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "onboarding_session_user_id_user_id_fk": {
+          "name": "onboarding_session_user_id_user_id_fk",
+          "tableFrom": "onboarding_session",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "onboarding_session_status_allowed": {
+          "name": "onboarding_session_status_allowed",
+          "value": "\"onboarding_session\".\"status\" IN ('active', 'paused', 'skipped', 'completed', 'deleted')"
+        },
+        "onboarding_session_method_allowed": {
+          "name": "onboarding_session_method_allowed",
+          "value": "\"onboarding_session\".\"method\" IN ('manual', 'ai', 'hybrid')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.onboarding_suggestion": {
+      "name": "onboarding_suggestion",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target": {
+          "name": "target",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "operation": {
+          "name": "operation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "identity_key": {
+          "name": "identity_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "base_revision": {
+          "name": "base_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "onboarding_suggestion_user_session_status_idx": {
+          "name": "onboarding_suggestion_user_session_status_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "onboarding_suggestion_user_id_user_id_fk": {
+          "name": "onboarding_suggestion_user_id_user_id_fk",
+          "tableFrom": "onboarding_suggestion",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "onboarding_suggestion_session_id_onboarding_session_id_fk": {
+          "name": "onboarding_suggestion_session_id_onboarding_session_id_fk",
+          "tableFrom": "onboarding_suggestion",
+          "tableTo": "onboarding_session",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "onboarding_suggestion_revision_nonnegative": {
+          "name": "onboarding_suggestion_revision_nonnegative",
+          "value": "\"onboarding_suggestion\".\"base_revision\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.onboarding_turn": {
+      "name": "onboarding_turn",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_message_id": {
+          "name": "user_message_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "onboarding_turn_session_id_onboarding_session_id_fk": {
+          "name": "onboarding_turn_session_id_onboarding_session_id_fk",
+          "tableFrom": "onboarding_turn",
+          "tableTo": "onboarding_session",
+          "columnsFrom": [
+            "session_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "onboarding_turn_user_id_user_id_fk": {
+          "name": "onboarding_turn_user_id_user_id_fk",
+          "tableFrom": "onboarding_turn",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "onboarding_turn_user_message_id_onboarding_message_id_fk": {
+          "name": "onboarding_turn_user_message_id_onboarding_message_id_fk",
+          "tableFrom": "onboarding_turn",
+          "tableTo": "onboarding_message",
+          "columnsFrom": [
+            "user_message_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_achievement": {
+      "name": "candidate_achievement",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "achieved_month": {
+          "name": "achieved_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "experience_id": {
+          "name": "experience_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_achievement_user_id_user_id_fk": {
+          "name": "candidate_achievement_user_id_user_id_fk",
+          "tableFrom": "candidate_achievement",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_certification": {
+      "name": "candidate_certification",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issuer": {
+          "name": "issuer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "issued_month": {
+          "name": "issued_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_month": {
+          "name": "expires_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "credential_url": {
+          "name": "credential_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "credential_id": {
+          "name": "credential_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_certification_user_id_user_id_fk": {
+          "name": "candidate_certification_user_id_user_id_fk",
+          "tableFrom": "candidate_certification",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_contact": {
+      "name": "candidate_contact",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'private'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_contact_user_id_user_id_fk": {
+          "name": "candidate_contact_user_id_user_id_fk",
+          "tableFrom": "candidate_contact",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "candidate_contact_visibility_allowed": {
+          "name": "candidate_contact_visibility_allowed",
+          "value": "\"candidate_contact\".\"visibility\" IN ('private', 'application')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.candidate_education": {
+      "name": "candidate_education",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "institution": {
+          "name": "institution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "qualification": {
+          "name": "qualification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "field_of_study": {
+          "name": "field_of_study",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_month": {
+          "name": "start_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_month": {
+          "name": "end_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "candidate_education_user_id_idx": {
+          "name": "candidate_education_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_education_user_id_user_id_fk": {
+          "name": "candidate_education_user_id_user_id_fk",
+          "tableFrom": "candidate_education",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "candidate_education_institution_valid": {
+          "name": "candidate_education_institution_valid",
+          "value": "char_length(\"candidate_education\".\"institution\") BETWEEN 1 AND 120 AND \"candidate_education\".\"institution\" = btrim(\"candidate_education\".\"institution\")"
+        },
+        "candidate_education_qualification_valid": {
+          "name": "candidate_education_qualification_valid",
+          "value": "\"candidate_education\".\"qualification\" IS NULL OR (char_length(\"candidate_education\".\"qualification\") BETWEEN 1 AND 120 AND \"candidate_education\".\"qualification\" = btrim(\"candidate_education\".\"qualification\"))"
+        },
+        "candidate_education_field_of_study_valid": {
+          "name": "candidate_education_field_of_study_valid",
+          "value": "\"candidate_education\".\"field_of_study\" IS NULL OR (char_length(\"candidate_education\".\"field_of_study\") BETWEEN 1 AND 120 AND \"candidate_education\".\"field_of_study\" = btrim(\"candidate_education\".\"field_of_study\"))"
+        },
+        "candidate_education_description_valid": {
+          "name": "candidate_education_description_valid",
+          "value": "\"candidate_education\".\"description\" IS NULL OR (char_length(\"candidate_education\".\"description\") BETWEEN 1 AND 500 AND btrim(\"candidate_education\".\"description\") <> '')"
+        },
+        "candidate_education_start_month_valid": {
+          "name": "candidate_education_start_month_valid",
+          "value": "\"candidate_education\".\"start_month\" IS NULL OR (extract(day from \"candidate_education\".\"start_month\") = 1 AND \"candidate_education\".\"start_month\" BETWEEN '1950-01-01' AND '2100-12-01')"
+        },
+        "candidate_education_end_month_valid": {
+          "name": "candidate_education_end_month_valid",
+          "value": "\"candidate_education\".\"end_month\" IS NULL OR (extract(day from \"candidate_education\".\"end_month\") = 1 AND \"candidate_education\".\"end_month\" BETWEEN '1950-01-01' AND '2100-12-01')"
+        },
+        "candidate_education_month_range": {
+          "name": "candidate_education_month_range",
+          "value": "\"candidate_education\".\"end_month\" IS NULL OR \"candidate_education\".\"start_month\" IS NULL OR \"candidate_education\".\"end_month\" >= \"candidate_education\".\"start_month\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.candidate_experience": {
+      "name": "candidate_experience",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "organisation": {
+          "name": "organisation",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "start_month": {
+          "name": "start_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "end_month": {
+          "name": "end_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "candidate_experience_user_id_idx": {
+          "name": "candidate_experience_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_experience_user_id_user_id_fk": {
+          "name": "candidate_experience_user_id_user_id_fk",
+          "tableFrom": "candidate_experience",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "candidate_experience_id_user_id_unique": {
+          "name": "candidate_experience_id_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "candidate_experience_kind_allowed": {
+          "name": "candidate_experience_kind_allowed",
+          "value": "\"candidate_experience\".\"kind\" IN ('job', 'internship', 'volunteer')"
+        },
+        "candidate_experience_title_valid": {
+          "name": "candidate_experience_title_valid",
+          "value": "char_length(\"candidate_experience\".\"title\") BETWEEN 1 AND 120 AND \"candidate_experience\".\"title\" = btrim(\"candidate_experience\".\"title\")"
+        },
+        "candidate_experience_organisation_valid": {
+          "name": "candidate_experience_organisation_valid",
+          "value": "char_length(\"candidate_experience\".\"organisation\") BETWEEN 1 AND 120 AND \"candidate_experience\".\"organisation\" = btrim(\"candidate_experience\".\"organisation\")"
+        },
+        "candidate_experience_description_valid": {
+          "name": "candidate_experience_description_valid",
+          "value": "\"candidate_experience\".\"description\" IS NULL OR (char_length(\"candidate_experience\".\"description\") BETWEEN 1 AND 1000 AND btrim(\"candidate_experience\".\"description\") <> '')"
+        },
+        "candidate_experience_start_month_valid": {
+          "name": "candidate_experience_start_month_valid",
+          "value": "\"candidate_experience\".\"start_month\" IS NULL OR (extract(day from \"candidate_experience\".\"start_month\") = 1 AND \"candidate_experience\".\"start_month\" BETWEEN '1950-01-01' AND '2100-12-01')"
+        },
+        "candidate_experience_end_month_valid": {
+          "name": "candidate_experience_end_month_valid",
+          "value": "\"candidate_experience\".\"end_month\" IS NULL OR (extract(day from \"candidate_experience\".\"end_month\") = 1 AND \"candidate_experience\".\"end_month\" BETWEEN '1950-01-01' AND '2100-12-01')"
+        },
+        "candidate_experience_month_range": {
+          "name": "candidate_experience_month_range",
+          "value": "\"candidate_experience\".\"end_month\" IS NULL OR \"candidate_experience\".\"start_month\" IS NULL OR \"candidate_experience\".\"end_month\" >= \"candidate_experience\".\"start_month\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.candidate_experience_skill": {
+      "name": "candidate_experience_skill",
+      "schema": "",
+      "columns": {
+        "experience_id": {
+          "name": "experience_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_id": {
+          "name": "skill_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "candidate_experience_skill_skill_idx": {
+          "name": "candidate_experience_skill_skill_idx",
+          "columns": [
+            {
+              "expression": "skill_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_experience_skill_user_id_user_id_fk": {
+          "name": "candidate_experience_skill_user_id_user_id_fk",
+          "tableFrom": "candidate_experience_skill",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "candidate_experience_skill_entry_fk": {
+          "name": "candidate_experience_skill_entry_fk",
+          "tableFrom": "candidate_experience_skill",
+          "tableTo": "candidate_experience",
+          "columnsFrom": [
+            "experience_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "candidate_experience_skill_skill_fk": {
+          "name": "candidate_experience_skill_skill_fk",
+          "tableFrom": "candidate_experience_skill",
+          "tableTo": "candidate_skill",
+          "columnsFrom": [
+            "skill_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "candidate_experience_skill_experience_id_skill_id_pk": {
+          "name": "candidate_experience_skill_experience_id_skill_id_pk",
+          "columns": [
+            "experience_id",
+            "skill_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_preference": {
+      "name": "candidate_preference",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "preferred_job_titles": {
+          "name": "preferred_job_titles",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "preferred_industries": {
+          "name": "preferred_industries",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "employment_types": {
+          "name": "employment_types",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "preferred_locations": {
+          "name": "preferred_locations",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "availability": {
+          "name": "availability",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notice_period_days": {
+          "name": "notice_period_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "available_from": {
+          "name": "available_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "salary_min": {
+          "name": "salary_min",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "salary_max": {
+          "name": "salary_max",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "salary_currency": {
+          "name": "salary_currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "salary_period": {
+          "name": "salary_period",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_preference_user_id_user_id_fk": {
+          "name": "candidate_preference_user_id_user_id_fk",
+          "tableFrom": "candidate_preference",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_professional_link": {
+      "name": "candidate_professional_link",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_professional_link_user_id_user_id_fk": {
+          "name": "candidate_professional_link_user_id_user_id_fk",
+          "tableFrom": "candidate_professional_link",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_profile": {
+      "name": "candidate_profile",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "headline": {
+          "name": "headline",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "years_of_experience": {
+          "name": "years_of_experience",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "languages": {
+          "name": "languages",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "work_modes": {
+          "name": "work_modes",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
+        },
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_profile_user_id_user_id_fk": {
+          "name": "candidate_profile_user_id_user_id_fk",
+          "tableFrom": "candidate_profile",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "candidate_profile_user_id_unique": {
+          "name": "candidate_profile_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "candidate_profile_years_of_experience_range": {
+          "name": "candidate_profile_years_of_experience_range",
+          "value": "\"candidate_profile\".\"years_of_experience\" IS NULL OR \"candidate_profile\".\"years_of_experience\" BETWEEN 0 AND 60"
+        },
+        "candidate_profile_work_modes_allowed": {
+          "name": "candidate_profile_work_modes_allowed",
+          "value": "\"candidate_profile\".\"work_modes\" <@ ARRAY['remote', 'hybrid', 'onsite']::text[]"
+        },
+        "candidate_profile_revision_nonnegative": {
+          "name": "candidate_profile_revision_nonnegative",
+          "value": "\"candidate_profile\".\"revision\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.candidate_project": {
+      "name": "candidate_project",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contribution": {
+          "name": "contribution",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "url": {
+          "name": "url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "start_month": {
+          "name": "start_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "end_month": {
+          "name": "end_month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "candidate_project_user_id_idx": {
+          "name": "candidate_project_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_project_user_id_user_id_fk": {
+          "name": "candidate_project_user_id_user_id_fk",
+          "tableFrom": "candidate_project",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "candidate_project_id_user_id_unique": {
+          "name": "candidate_project_id_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "candidate_project_name_valid": {
+          "name": "candidate_project_name_valid",
+          "value": "char_length(\"candidate_project\".\"name\") BETWEEN 1 AND 120 AND \"candidate_project\".\"name\" = btrim(\"candidate_project\".\"name\")"
+        },
+        "candidate_project_contribution_valid": {
+          "name": "candidate_project_contribution_valid",
+          "value": "\"candidate_project\".\"contribution\" IS NULL OR (char_length(\"candidate_project\".\"contribution\") BETWEEN 1 AND 500 AND btrim(\"candidate_project\".\"contribution\") <> '')"
+        },
+        "candidate_project_description_valid": {
+          "name": "candidate_project_description_valid",
+          "value": "\"candidate_project\".\"description\" IS NULL OR (char_length(\"candidate_project\".\"description\") BETWEEN 1 AND 1000 AND btrim(\"candidate_project\".\"description\") <> '')"
+        },
+        "candidate_project_url_valid": {
+          "name": "candidate_project_url_valid",
+          "value": "\"candidate_project\".\"url\" IS NULL OR (char_length(\"candidate_project\".\"url\") <= 2048 AND \"candidate_project\".\"url\" ~ '^https?://')"
+        },
+        "candidate_project_start_month_valid": {
+          "name": "candidate_project_start_month_valid",
+          "value": "\"candidate_project\".\"start_month\" IS NULL OR (extract(day from \"candidate_project\".\"start_month\") = 1 AND \"candidate_project\".\"start_month\" BETWEEN '1950-01-01' AND '2100-12-01')"
+        },
+        "candidate_project_end_month_valid": {
+          "name": "candidate_project_end_month_valid",
+          "value": "\"candidate_project\".\"end_month\" IS NULL OR (extract(day from \"candidate_project\".\"end_month\") = 1 AND \"candidate_project\".\"end_month\" BETWEEN '1950-01-01' AND '2100-12-01')"
+        },
+        "candidate_project_month_range": {
+          "name": "candidate_project_month_range",
+          "value": "\"candidate_project\".\"end_month\" IS NULL OR \"candidate_project\".\"start_month\" IS NULL OR \"candidate_project\".\"end_month\" >= \"candidate_project\".\"start_month\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.candidate_project_import": {
+      "name": "candidate_project_import",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_updated_at": {
+          "name": "source_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "imported_at": {
+          "name": "imported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_imported_fingerprint": {
+          "name": "last_imported_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_imported_payload": {
+          "name": "last_imported_payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "candidate_project_import_user_id_idx": {
+          "name": "candidate_project_import_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_project_import_user_id_user_id_fk": {
+          "name": "candidate_project_import_user_id_user_id_fk",
+          "tableFrom": "candidate_project_import",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "candidate_project_import_project_fk": {
+          "name": "candidate_project_import_project_fk",
+          "tableFrom": "candidate_project_import",
+          "tableTo": "candidate_project",
+          "columnsFrom": [
+            "project_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "candidate_project_import_user_source_unique": {
+          "name": "candidate_project_import_user_source_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "source",
+            "source_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "candidate_project_import_source_allowed": {
+          "name": "candidate_project_import_source_allowed",
+          "value": "\"candidate_project_import\".\"source\" IN ('github')"
+        },
+        "candidate_project_import_source_id_valid": {
+          "name": "candidate_project_import_source_id_valid",
+          "value": "char_length(\"candidate_project_import\".\"source_id\") BETWEEN 1 AND 200"
+        },
+        "candidate_project_import_source_url_valid": {
+          "name": "candidate_project_import_source_url_valid",
+          "value": "\"candidate_project_import\".\"source_url\" ~ '^https://'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.candidate_project_skill": {
+      "name": "candidate_project_skill",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_id": {
+          "name": "skill_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "candidate_project_skill_skill_idx": {
+          "name": "candidate_project_skill_skill_idx",
+          "columns": [
+            {
+              "expression": "skill_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "candidate_project_skill_user_id_user_id_fk": {
+          "name": "candidate_project_skill_user_id_user_id_fk",
+          "tableFrom": "candidate_project_skill",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "candidate_project_skill_entry_fk": {
+          "name": "candidate_project_skill_entry_fk",
+          "tableFrom": "candidate_project_skill",
+          "tableTo": "candidate_project",
+          "columnsFrom": [
+            "project_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "candidate_project_skill_skill_fk": {
+          "name": "candidate_project_skill_skill_fk",
+          "tableFrom": "candidate_project_skill",
+          "tableTo": "candidate_skill",
+          "columnsFrom": [
+            "skill_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "candidate_project_skill_project_id_skill_id_pk": {
+          "name": "candidate_project_skill_project_id_skill_id_pk",
+          "columns": [
+            "project_id",
+            "skill_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.candidate_skill": {
+      "name": "candidate_skill",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "skill_key": {
+          "name": "skill_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "level": {
+          "name": "level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "years_of_experience": {
+          "name": "years_of_experience",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "evidence": {
+          "name": "evidence",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "candidate_skill_user_id_user_id_fk": {
+          "name": "candidate_skill_user_id_user_id_fk",
+          "tableFrom": "candidate_skill",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "candidate_skill_user_id_skill_key_unique": {
+          "name": "candidate_skill_user_id_skill_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "skill_key"
+          ]
+        },
+        "candidate_skill_id_user_id_unique": {
+          "name": "candidate_skill_id_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "candidate_skill_skill_key_valid": {
+          "name": "candidate_skill_skill_key_valid",
+          "value": "char_length(\"candidate_skill\".\"skill_key\") BETWEEN 1 AND 80 AND \"candidate_skill\".\"skill_key\" = btrim(\"candidate_skill\".\"skill_key\")"
+        },
+        "candidate_skill_display_name_valid": {
+          "name": "candidate_skill_display_name_valid",
+          "value": "char_length(\"candidate_skill\".\"display_name\") BETWEEN 1 AND 80 AND \"candidate_skill\".\"display_name\" = btrim(\"candidate_skill\".\"display_name\")"
+        },
+        "candidate_skill_level_allowed": {
+          "name": "candidate_skill_level_allowed",
+          "value": "\"candidate_skill\".\"level\" IS NULL OR \"candidate_skill\".\"level\" IN ('beginner', 'intermediate', 'advanced', 'expert')"
+        },
+        "candidate_skill_years_range": {
+          "name": "candidate_skill_years_range",
+          "value": "\"candidate_skill\".\"years_of_experience\" IS NULL OR \"candidate_skill\".\"years_of_experience\" BETWEEN 0 AND 60"
+        },
+        "candidate_skill_evidence_valid": {
+          "name": "candidate_skill_evidence_valid",
+          "value": "\"candidate_skill\".\"evidence\" IS NULL OR (char_length(\"candidate_skill\".\"evidence\") BETWEEN 1 AND 500 AND btrim(\"candidate_skill\".\"evidence\") <> '')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.cv_document": {
+      "name": "cv_document",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "file_kind": {
+          "name": "file_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "size_bytes": {
+          "name": "size_bytes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "extracted_text": {
+          "name": "extracted_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "proposal": {
+          "name": "proposal",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prompt_version": {
+          "name": "prompt_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "review_outcome": {
+          "name": "review_outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "consented_at": {
+          "name": "consented_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ready_at": {
+          "name": "ready_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reviewed_at": {
+          "name": "reviewed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "purge_after": {
+          "name": "purge_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "cv_document_user_id_created_at_idx": {
+          "name": "cv_document_user_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cv_document_purge_after_idx": {
+          "name": "cv_document_purge_after_idx",
+          "columns": [
+            {
+              "expression": "purge_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cv_document\".\"purge_after\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "cv_document_active_updated_at_idx": {
+          "name": "cv_document_active_updated_at_idx",
+          "columns": [
+            {
+              "expression": "updated_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"cv_document\".\"status\" IN ('pending', 'scanning', 'extracting')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "cv_document_user_id_user_id_fk": {
+          "name": "cv_document_user_id_user_id_fk",
+          "tableFrom": "cv_document",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "cv_document_status_allowed": {
+          "name": "cv_document_status_allowed",
+          "value": "\"cv_document\".\"status\" IN ('pending', 'scanning', 'extracting', 'ready', 'rejected', 'failed')"
+        },
+        "cv_document_failure_code_allowed": {
+          "name": "cv_document_failure_code_allowed",
+          "value": "\"cv_document\".\"failure_code\" IS NULL OR \"cv_document\".\"failure_code\" IN ('malware_detected', 'unsupported_file', 'password_protected', 'too_many_pages', 'too_much_text', 'no_text', 'unreadable_file', 'scan_unavailable', 'storage_unavailable', 'file_missing', 'local_only_required', 'model_unavailable', 'extraction_failed', 'nothing_found', 'retries_exhausted', 'enqueue_failed')"
+        },
+        "cv_document_failure_code_iff_ended": {
+          "name": "cv_document_failure_code_iff_ended",
+          "value": "(\"cv_document\".\"status\" IN ('rejected', 'failed')) = (\"cv_document\".\"failure_code\" IS NOT NULL)"
+        },
+        "cv_document_file_kind_allowed": {
+          "name": "cv_document_file_kind_allowed",
+          "value": "\"cv_document\".\"file_kind\" IN ('pdf', 'docx')"
+        },
+        "cv_document_review_outcome_allowed": {
+          "name": "cv_document_review_outcome_allowed",
+          "value": "\"cv_document\".\"review_outcome\" IS NULL OR (\"cv_document\".\"status\" = 'ready' AND \"cv_document\".\"review_outcome\" IN ('applied', 'dismissed') AND \"cv_document\".\"reviewed_at\" IS NOT NULL)"
+        },
+        "cv_document_proposal_only_when_ready": {
+          "name": "cv_document_proposal_only_when_ready",
+          "value": "\"cv_document\".\"proposal\" IS NULL OR (\"cv_document\".\"status\" = 'ready' AND jsonb_typeof(\"cv_document\".\"proposal\") = 'object' AND pg_column_size(\"cv_document\".\"proposal\") <= 200000)"
+        },
+        "cv_document_text_bounds": {
+          "name": "cv_document_text_bounds",
+          "value": "char_length(\"cv_document\".\"display_name\") BETWEEN 1 AND 200 AND (\"cv_document\".\"extracted_text\" IS NULL OR char_length(\"cv_document\".\"extracted_text\") <= 20000) AND (\"cv_document\".\"storage_key\" IS NULL OR \"cv_document\".\"storage_key\" ~ '^cv/[A-Za-z0-9_-]+/[0-9a-f-]{36}$')"
+        },
+        "cv_document_size_bounds": {
+          "name": "cv_document_size_bounds",
+          "value": "\"cv_document\".\"size_bytes\" BETWEEN 1 AND 5242880 AND \"cv_document\".\"attempts\" >= 0"
+        },
+        "cv_document_metadata_lengths": {
+          "name": "cv_document_metadata_lengths",
+          "value": "(\"cv_document\".\"prompt_version\" IS NULL OR char_length(\"cv_document\".\"prompt_version\") <= 50) AND (\"cv_document\".\"model\" IS NULL OR char_length(\"cv_document\".\"model\") <= 200)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.job_analysis": {
+      "name": "job_analysis",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "description_hash": {
+          "name": "description_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prompt_version": {
+          "name": "prompt_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_provider": {
+          "name": "requested_provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_task": {
+          "name": "requested_task",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_model": {
+          "name": "requested_model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_data_classification": {
+          "name": "requested_data_classification",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requested_policy_version": {
+          "name": "requested_policy_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requirements": {
+          "name": "requirements",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dropped_ungrounded": {
+          "name": "dropped_ungrounded",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "job_analysis_one_active_per_job": {
+          "name": "job_analysis_one_active_per_job",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"job_analysis\".\"status\" IN ('pending', 'processing')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_analysis_user_id_job_id_created_at_idx": {
+          "name": "job_analysis_user_id_job_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_analysis_user_id_created_at_idx": {
+          "name": "job_analysis_user_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "job_analysis_user_id_user_id_fk": {
+          "name": "job_analysis_user_id_user_id_fk",
+          "tableFrom": "job_analysis",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "job_analysis_job_id_user_id_fk": {
+          "name": "job_analysis_job_id_user_id_fk",
+          "tableFrom": "job_analysis",
+          "tableTo": "job_posting",
+          "columnsFrom": [
+            "job_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "job_analysis_status_allowed": {
+          "name": "job_analysis_status_allowed",
+          "value": "\"job_analysis\".\"status\" IN ('pending', 'processing', 'completed', 'failed')"
+        },
+        "job_analysis_failure_code_allowed": {
+          "name": "job_analysis_failure_code_allowed",
+          "value": "\"job_analysis\".\"failure_code\" IS NULL OR \"job_analysis\".\"failure_code\" IN ('provider_unavailable', 'model_unavailable', 'timeout', 'invalid_output', 'too_long', 'enqueue_failed', 'job_missing', 'empty_input', 'retries_exhausted', 'rate_limited', 'provider_changed')"
+        },
+        "job_analysis_provider_allowed": {
+          "name": "job_analysis_provider_allowed",
+          "value": "\"job_analysis\".\"provider\" IS NULL OR \"job_analysis\".\"provider\" IN ('ollama', 'gemini', 'groq', 'demo')"
+        },
+        "job_analysis_requested_provider_allowed": {
+          "name": "job_analysis_requested_provider_allowed",
+          "value": "\"job_analysis\".\"requested_provider\" IS NULL OR \"job_analysis\".\"requested_provider\" IN ('ollama', 'gemini', 'groq', 'demo')"
+        },
+        "job_analysis_requested_task_allowed": {
+          "name": "job_analysis_requested_task_allowed",
+          "value": "\"job_analysis\".\"requested_task\" IS NULL OR \"job_analysis\".\"requested_task\" = 'extract_job_requirements'"
+        },
+        "job_analysis_requested_data_classification_allowed": {
+          "name": "job_analysis_requested_data_classification_allowed",
+          "value": "\"job_analysis\".\"requested_data_classification\" IS NULL OR \"job_analysis\".\"requested_data_classification\" = 'public_job'"
+        },
+        "job_analysis_failure_code_iff_failed": {
+          "name": "job_analysis_failure_code_iff_failed",
+          "value": "(\"job_analysis\".\"status\" = 'failed') = (\"job_analysis\".\"failure_code\" IS NOT NULL)"
+        },
+        "job_analysis_requirements_iff_completed": {
+          "name": "job_analysis_requirements_iff_completed",
+          "value": "(\"job_analysis\".\"status\" = 'completed') = (\"job_analysis\".\"requirements\" IS NOT NULL)"
+        },
+        "job_analysis_completed_has_provenance": {
+          "name": "job_analysis_completed_has_provenance",
+          "value": "\"job_analysis\".\"status\" <> 'completed' OR (\"job_analysis\".\"description_hash\" IS NOT NULL AND \"job_analysis\".\"prompt_version\" IS NOT NULL AND \"job_analysis\".\"provider\" IS NOT NULL AND \"job_analysis\".\"completed_at\" IS NOT NULL)"
+        },
+        "job_analysis_description_hash_format": {
+          "name": "job_analysis_description_hash_format",
+          "value": "\"job_analysis\".\"description_hash\" IS NULL OR \"job_analysis\".\"description_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "job_analysis_requirements_object": {
+          "name": "job_analysis_requirements_object",
+          "value": "\"job_analysis\".\"requirements\" IS NULL OR (jsonb_typeof(\"job_analysis\".\"requirements\") = 'object' AND pg_column_size(\"job_analysis\".\"requirements\") <= 100000)"
+        },
+        "job_analysis_text_lengths": {
+          "name": "job_analysis_text_lengths",
+          "value": "(\"job_analysis\".\"prompt_version\" IS NULL OR char_length(\"job_analysis\".\"prompt_version\") BETWEEN 1 AND 50) AND (\"job_analysis\".\"model\" IS NULL OR char_length(\"job_analysis\".\"model\") BETWEEN 1 AND 200)"
+        },
+        "job_analysis_requested_snapshot_text_lengths": {
+          "name": "job_analysis_requested_snapshot_text_lengths",
+          "value": "(\"job_analysis\".\"requested_model\" IS NULL OR char_length(\"job_analysis\".\"requested_model\") BETWEEN 1 AND 200) AND (\"job_analysis\".\"requested_policy_version\" IS NULL OR char_length(\"job_analysis\".\"requested_policy_version\") BETWEEN 1 AND 50)"
+        },
+        "job_analysis_counters_non_negative": {
+          "name": "job_analysis_counters_non_negative",
+          "value": "\"job_analysis\".\"attempts\" >= 0 AND \"job_analysis\".\"dropped_ungrounded\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.job_draft": {
+      "name": "job_draft",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "source_analysis_id": {
+          "name": "source_analysis_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "input_hash": {
+          "name": "input_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "prompt_version": {
+          "name": "prompt_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content": {
+          "name": "content",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dropped_unsupported": {
+          "name": "dropped_unsupported",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "edited_text": {
+          "name": "edited_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "job_draft_one_active_per_job_kind": {
+          "name": "job_draft_one_active_per_job_kind",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"job_draft\".\"status\" IN ('pending', 'processing')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_draft_user_id_job_id_kind_created_at_idx": {
+          "name": "job_draft_user_id_job_id_kind_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_draft_user_id_created_at_idx": {
+          "name": "job_draft_user_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "job_draft_user_id_user_id_fk": {
+          "name": "job_draft_user_id_user_id_fk",
+          "tableFrom": "job_draft",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "job_draft_job_id_user_id_fk": {
+          "name": "job_draft_job_id_user_id_fk",
+          "tableFrom": "job_draft",
+          "tableTo": "job_posting",
+          "columnsFrom": [
+            "job_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "job_draft_kind_allowed": {
+          "name": "job_draft_kind_allowed",
+          "value": "\"job_draft\".\"kind\" IN ('cv_tailoring', 'cover_letter')"
+        },
+        "job_draft_status_allowed": {
+          "name": "job_draft_status_allowed",
+          "value": "\"job_draft\".\"status\" IN ('pending', 'processing', 'completed', 'failed')"
+        },
+        "job_draft_failure_code_allowed": {
+          "name": "job_draft_failure_code_allowed",
+          "value": "\"job_draft\".\"failure_code\" IS NULL OR \"job_draft\".\"failure_code\" IN ('provider_unavailable', 'model_unavailable', 'timeout', 'invalid_output', 'unsupported_content', 'too_long', 'local_only_required', 'insufficient_profile', 'needs_analysis', 'job_missing', 'enqueue_failed', 'retries_exhausted')"
+        },
+        "job_draft_provider_allowed": {
+          "name": "job_draft_provider_allowed",
+          "value": "\"job_draft\".\"provider\" IS NULL OR \"job_draft\".\"provider\" IN ('ollama')"
+        },
+        "job_draft_failure_code_iff_failed": {
+          "name": "job_draft_failure_code_iff_failed",
+          "value": "(\"job_draft\".\"status\" = 'failed') = (\"job_draft\".\"failure_code\" IS NOT NULL)"
+        },
+        "job_draft_content_iff_completed": {
+          "name": "job_draft_content_iff_completed",
+          "value": "(\"job_draft\".\"status\" = 'completed') = (\"job_draft\".\"content\" IS NOT NULL)"
+        },
+        "job_draft_completed_has_provenance": {
+          "name": "job_draft_completed_has_provenance",
+          "value": "\"job_draft\".\"status\" <> 'completed' OR (\"job_draft\".\"input_hash\" IS NOT NULL AND \"job_draft\".\"prompt_version\" IS NOT NULL AND \"job_draft\".\"provider\" IS NOT NULL AND \"job_draft\".\"model\" IS NOT NULL AND \"job_draft\".\"source_analysis_id\" IS NOT NULL AND \"job_draft\".\"completed_at\" IS NOT NULL)"
+        },
+        "job_draft_input_hash_format": {
+          "name": "job_draft_input_hash_format",
+          "value": "\"job_draft\".\"input_hash\" IS NULL OR \"job_draft\".\"input_hash\" ~ '^[0-9a-f]{64}$'"
+        },
+        "job_draft_content_object": {
+          "name": "job_draft_content_object",
+          "value": "\"job_draft\".\"content\" IS NULL OR (jsonb_typeof(\"job_draft\".\"content\") = 'object' AND pg_column_size(\"job_draft\".\"content\") <= 100000)"
+        },
+        "job_draft_edited_text": {
+          "name": "job_draft_edited_text",
+          "value": "\"job_draft\".\"edited_text\" IS NULL OR (\"job_draft\".\"status\" = 'completed' AND char_length(\"job_draft\".\"edited_text\") BETWEEN 1 AND 12000)"
+        },
+        "job_draft_text_lengths": {
+          "name": "job_draft_text_lengths",
+          "value": "(\"job_draft\".\"prompt_version\" IS NULL OR char_length(\"job_draft\".\"prompt_version\") BETWEEN 1 AND 50) AND (\"job_draft\".\"model\" IS NULL OR char_length(\"job_draft\".\"model\") BETWEEN 1 AND 200)"
+        },
+        "job_draft_counters_non_negative": {
+          "name": "job_draft_counters_non_negative",
+          "value": "\"job_draft\".\"attempts\" >= 0 AND \"job_draft\".\"dropped_unsupported\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.application_event": {
+      "name": "application_event",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "from_status": {
+          "name": "from_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "to_status": {
+          "name": "to_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "application_event_job_id_created_at_idx": {
+          "name": "application_event_job_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "application_event_user_id_user_id_fk": {
+          "name": "application_event_user_id_user_id_fk",
+          "tableFrom": "application_event",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "application_event_job_id_user_id_fk": {
+          "name": "application_event_job_id_user_id_fk",
+          "tableFrom": "application_event",
+          "tableTo": "job_posting",
+          "columnsFrom": [
+            "job_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "application_event_statuses_allowed": {
+          "name": "application_event_statuses_allowed",
+          "value": "\"application_event\".\"from_status\" IN ('saved', 'applied', 'interviewing', 'offered', 'rejected', 'withdrawn') AND \"application_event\".\"to_status\" IN ('saved', 'applied', 'interviewing', 'offered', 'rejected', 'withdrawn')"
+        },
+        "application_event_status_changed": {
+          "name": "application_event_status_changed",
+          "value": "\"application_event\".\"from_status\" <> \"application_event\".\"to_status\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.application_interview": {
+      "name": "application_interview",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scheduled_on": {
+          "name": "scheduled_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "notes": {
+          "name": "notes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "application_interview_job_id_scheduled_on_idx": {
+          "name": "application_interview_job_id_scheduled_on_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scheduled_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "application_interview_user_id_user_id_fk": {
+          "name": "application_interview_user_id_user_id_fk",
+          "tableFrom": "application_interview",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "application_interview_job_id_user_id_fk": {
+          "name": "application_interview_job_id_user_id_fk",
+          "tableFrom": "application_interview",
+          "tableTo": "job_posting",
+          "columnsFrom": [
+            "job_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "application_interview_scheduled_on_range": {
+          "name": "application_interview_scheduled_on_range",
+          "value": "\"application_interview\".\"scheduled_on\" BETWEEN '2000-01-01' AND '2100-12-31'"
+        },
+        "application_interview_kind_allowed": {
+          "name": "application_interview_kind_allowed",
+          "value": "\"application_interview\".\"kind\" IN ('screening', 'technical', 'behavioural', 'assessment', 'final', 'other')"
+        },
+        "application_interview_outcome_allowed": {
+          "name": "application_interview_outcome_allowed",
+          "value": "\"application_interview\".\"outcome\" IN ('pending', 'passed', 'not_passed', 'cancelled')"
+        },
+        "application_interview_notes_length": {
+          "name": "application_interview_notes_length",
+          "value": "\"application_interview\".\"notes\" IS NULL OR (\"application_interview\".\"notes\" ~ '[^[:space:]]' AND char_length(\"application_interview\".\"notes\") <= 2000)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.application_note": {
+      "name": "application_note",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "application_note_job_id_created_at_idx": {
+          "name": "application_note_job_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "application_note_user_id_user_id_fk": {
+          "name": "application_note_user_id_user_id_fk",
+          "tableFrom": "application_note",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "application_note_job_id_user_id_fk": {
+          "name": "application_note_job_id_user_id_fk",
+          "tableFrom": "application_note",
+          "tableTo": "job_posting",
+          "columnsFrom": [
+            "job_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "application_note_body_length": {
+          "name": "application_note_body_length",
+          "value": "\"application_note\".\"body\" ~ '[^[:space:]]' AND char_length(\"application_note\".\"body\") <= 4000"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.job_posting": {
+      "name": "job_posting",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "company": {
+          "name": "company",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_url": {
+          "name": "source_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'saved'"
+        },
+        "applied_on": {
+          "name": "applied_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "follow_up_on": {
+          "name": "follow_up_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deadline_on": {
+          "name": "deadline_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "import_source": {
+          "name": "import_source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "imported_at": {
+          "name": "imported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "job_posting_user_id_created_at_idx": {
+          "name": "job_posting_user_id_created_at_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_posting_user_id_follow_up_on_idx": {
+          "name": "job_posting_user_id_follow_up_on_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "follow_up_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_posting\".\"follow_up_on\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "job_posting_user_id_deadline_on_idx": {
+          "name": "job_posting_user_id_deadline_on_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "deadline_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"job_posting\".\"deadline_on\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "job_posting_user_id_user_id_fk": {
+          "name": "job_posting_user_id_user_id_fk",
+          "tableFrom": "job_posting",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "job_posting_id_user_id_unique": {
+          "name": "job_posting_id_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "job_posting_title_length": {
+          "name": "job_posting_title_length",
+          "value": "\"job_posting\".\"title\" ~ '[^[:space:]]' AND char_length(\"job_posting\".\"title\") <= 200"
+        },
+        "job_posting_company_length": {
+          "name": "job_posting_company_length",
+          "value": "\"job_posting\".\"company\" ~ '[^[:space:]]' AND char_length(\"job_posting\".\"company\") <= 200"
+        },
+        "job_posting_description_length": {
+          "name": "job_posting_description_length",
+          "value": "\"job_posting\".\"description\" ~ '[^[:space:]]' AND char_length(\"job_posting\".\"description\") <= 20000"
+        },
+        "job_posting_location_length": {
+          "name": "job_posting_location_length",
+          "value": "\"job_posting\".\"location\" IS NULL OR (\"job_posting\".\"location\" ~ '[^[:space:]]' AND char_length(\"job_posting\".\"location\") <= 200)"
+        },
+        "job_posting_status_allowed": {
+          "name": "job_posting_status_allowed",
+          "value": "\"job_posting\".\"status\" IN ('saved', 'applied', 'interviewing', 'offered', 'rejected', 'withdrawn')"
+        },
+        "job_posting_applied_on_range": {
+          "name": "job_posting_applied_on_range",
+          "value": "\"job_posting\".\"applied_on\" IS NULL OR \"job_posting\".\"applied_on\" BETWEEN '2000-01-01' AND '2100-12-31'"
+        },
+        "job_posting_follow_up_on_range": {
+          "name": "job_posting_follow_up_on_range",
+          "value": "\"job_posting\".\"follow_up_on\" IS NULL OR \"job_posting\".\"follow_up_on\" BETWEEN '2000-01-01' AND '2100-12-31'"
+        },
+        "job_posting_category_length": {
+          "name": "job_posting_category_length",
+          "value": "\"job_posting\".\"category\" IS NULL OR (\"job_posting\".\"category\" ~ '[^[:space:]]' AND char_length(\"job_posting\".\"category\") <= 60)"
+        },
+        "job_posting_deadline_on_range": {
+          "name": "job_posting_deadline_on_range",
+          "value": "\"job_posting\".\"deadline_on\" IS NULL OR \"job_posting\".\"deadline_on\" BETWEEN '2000-01-01' AND '2100-12-31'"
+        },
+        "job_posting_import_provenance": {
+          "name": "job_posting_import_provenance",
+          "value": "(\"job_posting\".\"import_source\" IS NULL) = (\"job_posting\".\"imported_at\" IS NULL) AND (\"job_posting\".\"import_source\" IS NULL OR \"job_posting\".\"import_source\" IN ('greenhouse', 'lever', 'arbeitnow', 'remotive'))"
+        },
+        "job_posting_source_url_http": {
+          "name": "job_posting_source_url_http",
+          "value": "\"job_posting\".\"source_url\" IS NULL OR (char_length(\"job_posting\".\"source_url\") <= 2048 AND \"job_posting\".\"source_url\" ~* '^https?://')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.job_tag": {
+      "name": "job_tag",
+      "schema": "",
+      "columns": {
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "job_tag_user_id_idx": {
+          "name": "job_tag_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "job_tag_user_id_user_id_fk": {
+          "name": "job_tag_user_id_user_id_fk",
+          "tableFrom": "job_tag",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "job_tag_job_id_user_id_fk": {
+          "name": "job_tag_job_id_user_id_fk",
+          "tableFrom": "job_tag",
+          "tableTo": "job_posting",
+          "columnsFrom": [
+            "job_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "job_tag_job_id_label_pk": {
+          "name": "job_tag_job_id_label_pk",
+          "columns": [
+            "job_id",
+            "label"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "job_tag_label_valid": {
+          "name": "job_tag_label_valid",
+          "value": "\"job_tag\".\"label\" ~ '[^[:space:]]' AND char_length(\"job_tag\".\"label\") BETWEEN 1 AND 60"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.saved_job_search": {
+      "name": "saved_job_search",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "query": {
+          "name": "query",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "follow_up": {
+          "name": "follow_up",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deadline": {
+          "name": "deadline",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "company": {
+          "name": "company",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "location": {
+          "name": "location",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "category": {
+          "name": "category",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "saved_job_search_user_id_idx": {
+          "name": "saved_job_search_user_id_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "saved_job_search_user_id_user_id_fk": {
+          "name": "saved_job_search_user_id_user_id_fk",
+          "tableFrom": "saved_job_search",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "saved_job_search_user_name_unique": {
+          "name": "saved_job_search_user_name_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "user_id",
+            "name"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "saved_job_search_name_valid": {
+          "name": "saved_job_search_name_valid",
+          "value": "\"saved_job_search\".\"name\" ~ '[^[:space:]]' AND char_length(\"saved_job_search\".\"name\") <= 80"
+        },
+        "saved_job_search_status_valid": {
+          "name": "saved_job_search_status_valid",
+          "value": "\"saved_job_search\".\"status\" IS NULL OR \"saved_job_search\".\"status\" IN ('saved', 'applied', 'interviewing', 'offered', 'rejected', 'withdrawn')"
+        },
+        "saved_job_search_follow_up_valid": {
+          "name": "saved_job_search_follow_up_valid",
+          "value": "\"saved_job_search\".\"follow_up\" IS NULL OR \"saved_job_search\".\"follow_up\" = 'due'"
+        },
+        "saved_job_search_deadline_valid": {
+          "name": "saved_job_search_deadline_valid",
+          "value": "\"saved_job_search\".\"deadline\" IS NULL OR \"saved_job_search\".\"deadline\" = 'soon'"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

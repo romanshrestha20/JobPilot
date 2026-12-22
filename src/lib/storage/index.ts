@@ -1,15 +1,19 @@
 import { createLocalStorage } from "./local";
 import { createS3Storage } from "./s3";
+import { createCloudinaryStorage } from "./cloudinary";
 import type { StorageProvider } from "./types";
 
 export type StorageSettings = {
-  STORAGE_PROVIDER?: "local" | "s3";
+  STORAGE_PROVIDER?: "local" | "s3" | "cloudinary";
   STORAGE_LOCAL_DIR: string;
   S3_ENDPOINT?: string;
   S3_REGION?: string;
   S3_BUCKET?: string;
   S3_ACCESS_KEY_ID?: string;
   S3_SECRET_ACCESS_KEY?: string;
+  CLOUDINARY_CLOUD_NAME?: string;
+  CLOUDINARY_API_KEY?: string;
+  CLOUDINARY_API_SECRET?: string;
 };
 
 /**
@@ -32,6 +36,18 @@ export function createConfiguredStorage(settings: StorageSettings): StorageProvi
       bucket: settings.S3_BUCKET,
       accessKeyId: settings.S3_ACCESS_KEY_ID,
       secretAccessKey: settings.S3_SECRET_ACCESS_KEY,
+    });
+  }
+  if (
+    settings.STORAGE_PROVIDER === "cloudinary" &&
+    settings.CLOUDINARY_CLOUD_NAME &&
+    settings.CLOUDINARY_API_KEY &&
+    settings.CLOUDINARY_API_SECRET
+  ) {
+    return createCloudinaryStorage({
+      cloudName: settings.CLOUDINARY_CLOUD_NAME,
+      apiKey: settings.CLOUDINARY_API_KEY,
+      apiSecret: settings.CLOUDINARY_API_SECRET,
     });
   }
   return null;

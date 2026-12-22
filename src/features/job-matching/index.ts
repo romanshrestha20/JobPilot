@@ -25,6 +25,8 @@ const analyses = createAnalysisService({
     },
   },
   // Only reads are used here; requesting a run is impossible (the queue refuses).
+  // Matching is read-only and cannot enqueue or call a provider. Keep this legacy value only for
+  // the analysis service's type-level dependency; task routing is resolved by the analysis path.
   provider: env.LLM_PROVIDER,
 });
 

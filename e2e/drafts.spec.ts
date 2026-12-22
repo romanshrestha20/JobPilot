@@ -272,7 +272,7 @@ test.describe("job drafts", () => {
     await expect(panel.getByText("Draft failed")).toBeVisible();
     await expect(
       panel.getByText(
-        "Drafts only run on an Ollama on this computer, and that could not be confirmed. Nothing was sent.",
+        "AI drafting is currently unavailable. Cloud processing is disabled until the required privacy authorization and consent are active. Nothing was sent.",
       ),
     ).toBeVisible();
     await expect(panel.getByRole("button", { name: "Tailor my CV text" })).toBeVisible();

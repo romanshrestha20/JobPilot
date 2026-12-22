@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
   check,
   date,
   foreignKey,
@@ -12,6 +13,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { user } from "@/lib/schema";
@@ -37,6 +39,9 @@ export const candidateProfile = pgTable(
       .array()
       .notNull()
       .default(sql`'{}'::text[]`),
+    revision: bigint("revision", { mode: "bigint" })
+      .notNull()
+      .default(sql`0`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -48,6 +53,128 @@ export const candidateProfile = pgTable(
     check(
       "candidate_profile_work_modes_allowed",
       sql`${table.workModes} <@ ARRAY['remote', 'hybrid', 'onsite']::text[]`,
+    ),
+    check("candidate_profile_revision_nonnegative", sql`${table.revision} >= 0`),
+  ],
+);
+
+export const candidateContact = pgTable(
+  "candidate_contact",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    phone: text("phone"),
+    visibility: text("visibility").notNull().default("private"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "candidate_contact_visibility_allowed",
+      sql`${table.visibility} IN ('private', 'application')`,
+    ),
+  ],
+);
+
+export const candidatePreference = pgTable("candidate_preference", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  preferredJobTitles: text("preferred_job_titles")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  preferredIndustries: text("preferred_industries")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  employmentTypes: text("employment_types")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  preferredLocations: text("preferred_locations")
+    .array()
+    .notNull()
+    .default(sql`'{}'::text[]`),
+  availability: text("availability"),
+  noticePeriodDays: integer("notice_period_days"),
+  availableFrom: date("available_from"),
+  salaryMin: integer("salary_min"),
+  salaryMax: integer("salary_max"),
+  salaryCurrency: text("salary_currency"),
+  salaryPeriod: text("salary_period"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const candidateCertification = pgTable(
+  "candidate_certification",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    issuer: text("issuer"),
+    issuedMonth: date("issued_month"),
+    expiresMonth: date("expires_month"),
+    credentialUrl: text("credential_url"),
+    credentialId: text("credential_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("candidate_certification_user_name_issuer_unique").on(
+      table.userId,
+      sql`lower(btrim(${table.name}))`,
+      sql`lower(btrim(coalesce(${table.issuer}, '')))`,
+    ),
+  ],
+);
+
+export const candidateAchievement = pgTable(
+  "candidate_achievement",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    achievedMonth: date("achieved_month"),
+    experienceId: uuid("experience_id"),
+    projectId: uuid("project_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("candidate_achievement_user_identity_unique").on(
+      table.userId,
+      sql`lower(btrim(${table.title}))`,
+      sql`lower(btrim(${table.description}))`,
+      sql`coalesce(${table.achievedMonth}, DATE '0001-01-01')`,
+    ),
+  ],
+);
+
+export const candidateProfessionalLink = pgTable(
+  "candidate_professional_link",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    label: text("label"),
+    url: text("url").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("candidate_professional_link_user_url_unique").on(
+      table.userId,
+      sql`lower(btrim(${table.url}))`,
     ),
   ],
 );
@@ -294,7 +421,10 @@ export const candidateProjectImport = pgTable(
     }).onDelete("cascade"),
     index("candidate_project_import_user_id_idx").on(table.userId),
     check("candidate_project_import_source_allowed", sql`${table.source} IN ('github')`),
-    check("candidate_project_import_source_id_valid", sql`char_length(${table.sourceId}) BETWEEN 1 AND 200`),
+    check(
+      "candidate_project_import_source_id_valid",
+      sql`char_length(${table.sourceId}) BETWEEN 1 AND 200`,
+    ),
     check("candidate_project_import_source_url_valid", sql`${table.sourceUrl} ~ '^https://'`),
   ],
 );

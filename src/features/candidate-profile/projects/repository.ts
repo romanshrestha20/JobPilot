@@ -7,7 +7,12 @@ import {
   fromStoredMonth,
   toStoredMonth,
 } from "../entry-fields";
-import { candidateProject, candidateProjectSkill, candidateSkill } from "../schema";
+import {
+  candidateProject,
+  candidateProjectSkill,
+  candidateProfile,
+  candidateSkill,
+} from "../schema";
 import { type CandidateProjectDto, PROJECT_LIMITS, type ProjectInput } from "./validation";
 import { guardRepository } from "@/lib/db-error";
 
@@ -23,6 +28,13 @@ const toColumns = (data: ProjectInput) => ({
   startMonth: toStoredMonth(data.startMonth),
   endMonth: toStoredMonth(data.endMonth),
 });
+
+async function bumpRevision(tx: Transaction, userId: string) {
+  await tx
+    .update(candidateProfile)
+    .set({ revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` })
+    .where(eq(candidateProfile.userId, userId));
+}
 
 export function toProjectDto(record: CandidateProjectRecord): CandidateProjectDto {
   return {
@@ -165,6 +177,7 @@ export function createProjectRepository(
           .values({ userId, ...toColumns(data) })
           .returning();
         await replaceSkillLinks(tx, userId, row.id, data.skillIds);
+        await bumpRevision(tx, userId);
         return { ok: true, entry: await withSkills(tx, userId, row) } as const;
       });
     },
@@ -179,16 +192,20 @@ export function createProjectRepository(
           .returning();
         if (!row) return null;
         await replaceSkillLinks(tx, userId, row.id, data.skillIds);
+        await bumpRevision(tx, userId);
         return withSkills(tx, userId, row);
       });
     },
 
     async delete(userId, id) {
-      const rows = await db
-        .delete(candidateProject)
-        .where(and(eq(candidateProject.id, id), eq(candidateProject.userId, userId)))
-        .returning({ id: candidateProject.id });
-      return rows.length > 0;
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .delete(candidateProject)
+          .where(and(eq(candidateProject.id, id), eq(candidateProject.userId, userId)))
+          .returning({ id: candidateProject.id });
+        if (rows.length) await bumpRevision(tx, userId);
+        return rows.length > 0;
+      });
     },
   });
 }

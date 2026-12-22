@@ -7,7 +7,12 @@ import {
   fromStoredMonth,
   toStoredMonth,
 } from "../entry-fields";
-import { candidateExperience, candidateExperienceSkill, candidateSkill } from "../schema";
+import {
+  candidateExperience,
+  candidateExperienceSkill,
+  candidateProfile,
+  candidateSkill,
+} from "../schema";
 import {
   type CandidateExperienceDto,
   EXPERIENCE_LIMITS,
@@ -28,6 +33,13 @@ const toColumns = (data: ExperienceInput) => ({
   endMonth: toStoredMonth(data.endMonth),
   description: data.description,
 });
+
+async function bumpRevision(tx: Transaction, userId: string) {
+  await tx
+    .update(candidateProfile)
+    .set({ revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` })
+    .where(eq(candidateProfile.userId, userId));
+}
 
 export function toExperienceDto(record: CandidateExperienceRecord): CandidateExperienceDto {
   return {
@@ -173,6 +185,7 @@ export function createExperienceRepository(
           .values({ userId, ...toColumns(data) })
           .returning();
         await replaceSkillLinks(tx, userId, row.id, data.skillIds);
+        await bumpRevision(tx, userId);
         return { ok: true, entry: await withSkills(tx, userId, row) } as const;
       });
     },
@@ -187,16 +200,20 @@ export function createExperienceRepository(
           .returning();
         if (!row) return null;
         await replaceSkillLinks(tx, userId, row.id, data.skillIds);
+        await bumpRevision(tx, userId);
         return withSkills(tx, userId, row);
       });
     },
 
     async delete(userId, id) {
-      const rows = await db
-        .delete(candidateExperience)
-        .where(and(eq(candidateExperience.id, id), eq(candidateExperience.userId, userId)))
-        .returning({ id: candidateExperience.id });
-      return rows.length > 0;
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .delete(candidateExperience)
+          .where(and(eq(candidateExperience.id, id), eq(candidateExperience.userId, userId)))
+          .returning({ id: candidateExperience.id });
+        if (rows.length) await bumpRevision(tx, userId);
+        return rows.length > 0;
+      });
     },
   });
 }

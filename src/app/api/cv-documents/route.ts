@@ -2,6 +2,7 @@ import { CV_LIMITS, uploadErrorMessage, uploadMyCv } from "@/features/cv-import"
 import { hasTrustedOrigin, withUser } from "@/lib/api-auth";
 import { resolveTrustedOrigins } from "@/lib/auth-config";
 import { env } from "@/lib/env";
+import { log } from "@/lib/log";
 
 /** Room for the multipart envelope and the consent field around the file. */
 const MAX_BODY_BYTES = CV_LIMITS.maxBytes + 64 * 1024;
@@ -42,6 +43,7 @@ export const POST = withUser(async (request, user) => {
   }
   const file = form.get("file");
   if (!(file instanceof File)) {
+    log.warn({ event: "cv.upload_rejected", code: "file_missing", userId: user.id });
     return reply(400, { ok: false, message: "Choose a file to upload." });
   }
   const result = await uploadMyCv(user, {
@@ -51,14 +53,13 @@ export const POST = withUser(async (request, user) => {
     consent: form.get("consent") === "yes",
   });
   if (!result.ok) {
+    log.warn({ event: "cv.upload_rejected", code: result.reason, userId: user.id });
     const status =
       result.reason === "not_configured" ||
       result.reason === "storage_unavailable" ||
       result.reason === "enqueue_failed"
         ? 503
-        : result.reason === "too_many_stored" || result.reason === "daily_limit"
-          ? 429
-          : 400;
+        : 400;
     return reply(status, { ok: false, message: uploadErrorMessage(result.reason) });
   }
   return reply(201, { ok: true, id: result.document.id });

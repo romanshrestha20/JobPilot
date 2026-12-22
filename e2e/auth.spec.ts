@@ -21,7 +21,9 @@ test.describe("sign-up", () => {
     await page.getByRole("button", { name: "Create account" }).click();
 
     await expect(page).toHaveURL("/");
-    await expect(page.getByRole("heading", { level: 1, name: "JobPilot" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Job search dashboard" }),
+    ).toBeVisible();
 
     const session = await page.request.get("/api/auth/get-session");
     expect((await session.json()).user.email).toBe(user.email);
@@ -69,7 +71,9 @@ test.describe("sign-in", () => {
     await signInThroughForm(page, registeredUser);
 
     await expect(page).toHaveURL("/");
-    await expect(page.getByRole("heading", { level: 1, name: "JobPilot" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Job search dashboard" }),
+    ).toBeVisible();
   });
 
   test("shows an error for a wrong password and stays on the page", async ({

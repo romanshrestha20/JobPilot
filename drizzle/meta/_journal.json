@@ -176,6 +176,55 @@
       "when": 1797171833558,
       "tag": "0024_superb_falcon",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797514755620,
+      "tag": "0025_nosy_snowbird",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797520860291,
+      "tag": "0026_mean_fat_cobra",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797529691689,
+      "tag": "0027_provider_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797530543087,
+      "tag": "0028_tense_zzzax",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797532346858,
+      "tag": "0029_fancy_tusk",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797630888392,
+      "tag": "0030_brave_mongoose",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797630994779,
+      "tag": "0031_curious_guardsmen",
+      "breakpoints": true
     }
   ]
 }

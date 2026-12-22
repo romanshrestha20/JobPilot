@@ -154,7 +154,7 @@ describe("CV import against PostgreSQL, the real parsers and local storage", () 
     });
   });
 
-  it("enforces the per-user limit under a lock, and another user's limit is separate", async () => {
+  it("allows repeated uploads for one owner and keeps another owner isolated", async () => {
     const t = services();
     const results = await Promise.all(
       Array.from({ length: 3 }, () =>
@@ -166,9 +166,7 @@ describe("CV import against PostgreSQL, the real parsers and local storage", () 
         }),
       ),
     );
-    // Alice already stores 2 from the tests above: exactly one more fits.
-    expect(results.filter((r) => r.ok)).toHaveLength(1);
-    expect(results.filter((r) => !r.ok && r.reason === "too_many_stored")).toHaveLength(2);
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
     const bobs = await t.upload.uploadMyCv(bob, {
       fileName: "cv.pdf",
       declaredType: "application/pdf",

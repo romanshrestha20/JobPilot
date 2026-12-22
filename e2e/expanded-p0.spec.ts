@@ -19,7 +19,7 @@ test.describe("CV import", () => {
       page.getByRole("heading", { level: 1, name: "Import from your CV" }),
     ).toBeVisible();
 
-    await page.getByLabel("CV file (PDF or Word .docx, up to 5 MB)").setInputFiles({
+    await page.getByLabel("CV file (PDF or Word .docx, 5 MB safety bound)").setInputFiles({
       name: "alex-cv.pdf",
       mimeType: "application/pdf",
       buffer: Buffer.from(makePdf([SAMPLE_CV_LINES])),
@@ -32,7 +32,7 @@ test.describe("CV import", () => {
     ).toBeVisible();
 
     const card = page.getByRole("region", { name: "alex-cv.pdf" });
-    await expect(card.getByText("Suggestions ready")).toBeVisible({ timeout: 60_000 });
+    await expect(card.getByText("Ready for review")).toBeVisible({ timeout: 60_000 });
     // COBOL is in the model's answer but not in the CV: grounding left it out.
     await expect(card.getByText(/1 suggested item was left out/)).toBeVisible();
     await expect(card.getByLabel("Add skill COBOL")).toHaveCount(0);
@@ -80,7 +80,7 @@ test.describe("CV import", () => {
       test.setTimeout(90_000);
       await signIn(page, registeredUser, origin);
       await page.goto("/profile/import");
-      await page.getByLabel("CV file (PDF or Word .docx, up to 5 MB)").setInputFiles({
+      await page.getByLabel("CV file (PDF or Word .docx, 5 MB safety bound)").setInputFiles({
         name: "cv.pdf",
         mimeType: "application/pdf",
         buffer: Buffer.from("<html><script>alert(1)</script></html>"),
@@ -89,7 +89,7 @@ test.describe("CV import", () => {
       await page.getByRole("button", { name: "Upload CV" }).click();
       await expect(page.getByText(/Choose a PDF or Word \(\.docx\) file/)).toBeVisible();
 
-      await page.getByLabel("CV file (PDF or Word .docx, up to 5 MB)").setInputFiles({
+      await page.getByLabel("CV file (PDF or Word .docx, 5 MB safety bound)").setInputFiles({
         name: "to-delete.pdf",
         mimeType: "application/pdf",
         buffer: Buffer.from(makePdf([SAMPLE_CV_LINES])),
@@ -97,7 +97,7 @@ test.describe("CV import", () => {
       await page.getByLabel("I understand how my CV is handled").check();
       await page.getByRole("button", { name: "Upload CV" }).click();
       const card = page.getByRole("region", { name: "to-delete.pdf" });
-      await expect(card.getByText("Suggestions ready")).toBeVisible({ timeout: 60_000 });
+      await expect(card.getByText("Ready for review")).toBeVisible({ timeout: 60_000 });
       await card
         .getByRole("button", { name: "Delete to-delete.pdf and everything read from it" })
         .click();

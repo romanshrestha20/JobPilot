@@ -8,6 +8,8 @@ import {
 import { createJobTextReader } from "@/features/job-intake/reader";
 import { db } from "@/lib/db";
 import { env } from "@/lib/env";
+import { resolvePersistedJobAnalysisRoute } from "@/lib/ai/task-routing";
+import { snapshotForTask } from "@/lib/ai/provider-snapshot";
 import { log } from "@/lib/log";
 import { createProducerQueue } from "@/lib/queue";
 
@@ -22,6 +24,15 @@ const cache = globalThis as typeof globalThis & {
 };
 
 export function getAnalysisService() {
+  const route = resolvePersistedJobAnalysisRoute({
+    legacyProvider: env.LLM_PROVIDER,
+    legacyModel: env.LLM_MODEL,
+    jobAnalysisProvider: env.JOB_ANALYSIS_PROVIDER,
+    jobAnalysisModel: env.JOB_ANALYSIS_MODEL,
+    geminiModel: env.GEMINI_MODEL,
+    groqModel: env.GROQ_MODEL,
+    ollamaModel: env.LLM_MODEL,
+  });
   cache.__jobpilotAnalysisService ??= createAnalysisService({
     repository: createAnalysisRepository(db),
     jobs: createJobTextReader(db),
@@ -33,12 +44,22 @@ export function getAnalysisService() {
         onError: () => log.error({ event: "queue.error", code: "queue_error" }),
       }),
     ),
-    provider: env.LLM_PROVIDER,
+    provider: route.provider,
+    snapshot: snapshotForTask(route),
   });
   return cache.__jobpilotAnalysisService;
 }
 
 /** Whether analysing sends the job text to Google, so each request needs the user's approval. */
 export function analysisSendsJobTextExternally(): boolean {
-  return isExternalProvider(env.LLM_PROVIDER);
+  const route = resolvePersistedJobAnalysisRoute({
+    legacyProvider: env.LLM_PROVIDER,
+    legacyModel: env.LLM_MODEL,
+    jobAnalysisProvider: env.JOB_ANALYSIS_PROVIDER,
+    jobAnalysisModel: env.JOB_ANALYSIS_MODEL,
+    geminiModel: env.GEMINI_MODEL,
+    groqModel: env.GROQ_MODEL,
+    ollamaModel: env.LLM_MODEL,
+  });
+  return isExternalProvider(route.provider);
 }

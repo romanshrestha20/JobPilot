@@ -4,7 +4,7 @@
  * a provider message into an error; they throw `StorageError` with a fixed reason.
  */
 export interface StorageProvider {
-  readonly name: "local" | "s3";
+  readonly name: "local" | "s3" | "cloudinary";
   put(key: string, body: Uint8Array, contentType: string): Promise<void>;
   /** The object's bytes, or null when it does not exist. Refuses an object above `maxBytes`. */
   get(key: string, maxBytes: number): Promise<Uint8Array | null>;

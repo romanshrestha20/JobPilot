@@ -11,6 +11,9 @@ import { createProfileRepository } from "./repository";
 import { createProfileService } from "./service";
 import { createSkillRepository } from "./skills/repository";
 import { createSkillService } from "./skills/service";
+import { createExpandedProfileRepository } from "./expanded-repository";
+import { createExpandedProfileService } from "./expanded-service";
+import { createSharedProfileSuggestionApplication } from "./suggestion-application";
 
 // Composition root: the only place the concrete database is bound to the use cases.
 const service = createProfileService(createProfileRepository(db));
@@ -30,6 +33,8 @@ const projects = createEntryService({
   repository: createProjectRepository(db),
   toDto: toProjectDto,
 });
+const expanded = createExpandedProfileService(createExpandedProfileRepository(db));
+const suggestionApplication = createSharedProfileSuggestionApplication(db);
 
 export const getMyProfile = service.getMyProfile;
 export const updateMyProfile = service.updateMyProfile;
@@ -49,6 +54,17 @@ export const listMyProjects = projects.list;
 export const addMyProject = projects.add;
 export const updateMyProject = projects.update;
 export const removeMyProject = projects.remove;
+export const getMyExpandedProfile = expanded.getMyExpandedProfile;
+export const saveMyContact = expanded.saveContact;
+export const saveMyPreferences = expanded.savePreferences;
+export const addMyCertification = expanded.addCertification;
+export const removeMyCertification = expanded.removeCertification;
+export const addMyAchievement = expanded.addAchievement;
+export const removeMyAchievement = expanded.removeAchievement;
+export const addMyProfessionalLink = expanded.addProfessionalLink;
+export const removeMyProfessionalLink = expanded.removeProfessionalLink;
+export const applySharedProfileSuggestions = suggestionApplication.apply;
+export const getMyProfileRevision = suggestionApplication.getRevision;
 
 export { toFormValues } from "./form";
 export type { ProfileFormState, ProfileFormValues } from "./form";
@@ -59,6 +75,11 @@ export type { CandidateSkillDto, SkillInput, SkillLevel } from "./skills/validat
 export { SKILL_LEVELS, SKILL_LEVEL_LABELS, SKILL_LIMITS } from "./skills/validation";
 export { profileCompleteness } from "./completeness";
 export type { ProfileCompleteness } from "./completeness";
+export { sharedProfileSuggestionSchema, sharedSuggestionSources } from "./suggestion-application";
+export type {
+  SharedProfileSuggestion,
+  SuggestionApplicationResult,
+} from "./suggestion-application";
 export type { AddEntryResult, UpdateEntryResult } from "./entries";
 export type { CandidateEducationDto } from "./education/validation";
 export type { CandidateExperienceDto } from "./experience/validation";

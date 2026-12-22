@@ -51,6 +51,10 @@ export const jobAnalysis = pgTable(
     // written only after the user approved sending the job text (ADR 0011); the worker refuses
     // to run the row with any other provider. Null on rows from before migration 0017.
     requestedProvider: text("requested_provider"),
+    requestedTask: text("requested_task"),
+    requestedModel: text("requested_model"),
+    requestedDataClassification: text("requested_data_classification"),
+    requestedPolicyVersion: text("requested_policy_version"),
     requirements: jsonb("requirements"),
     droppedUngrounded: integer("dropped_ungrounded").notNull().default(0),
     failureCode: text("failure_code"),
@@ -94,6 +98,14 @@ export const jobAnalysis = pgTable(
       "job_analysis_requested_provider_allowed",
       sql`${table.requestedProvider} IS NULL OR ${table.requestedProvider} IN (${literals(ANALYSIS_PROVIDERS)})`,
     ),
+    check(
+      "job_analysis_requested_task_allowed",
+      sql`${table.requestedTask} IS NULL OR ${table.requestedTask} = 'extract_job_requirements'`,
+    ),
+    check(
+      "job_analysis_requested_data_classification_allowed",
+      sql`${table.requestedDataClassification} IS NULL OR ${table.requestedDataClassification} = 'public_job'`,
+    ),
     // A failure code exists if and only if the run failed; requirements if and only if it completed.
     check(
       "job_analysis_failure_code_iff_failed",
@@ -118,6 +130,10 @@ export const jobAnalysis = pgTable(
     check(
       "job_analysis_text_lengths",
       sql`(${table.promptVersion} IS NULL OR char_length(${table.promptVersion}) BETWEEN 1 AND 50) AND (${table.model} IS NULL OR char_length(${table.model}) BETWEEN 1 AND 200)`,
+    ),
+    check(
+      "job_analysis_requested_snapshot_text_lengths",
+      sql`(${table.requestedModel} IS NULL OR char_length(${table.requestedModel}) BETWEEN 1 AND 200) AND (${table.requestedPolicyVersion} IS NULL OR char_length(${table.requestedPolicyVersion}) BETWEEN 1 AND 50)`,
     ),
     check(
       "job_analysis_counters_non_negative",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 import { type Logger, log as defaultLogger } from "@/lib/log";
 import {
   ANALYSIS_DAILY_LIMIT,
@@ -80,6 +81,8 @@ export type AnalysisServiceDeps = {
   queue: AnalysisQueue;
   /** The configured extraction provider (`LLM_PROVIDER`). Required: it decides consent. */
   provider: AnalysisProvider;
+  /** Immutable routing facts captured with each newly queued run. */
+  snapshot?: ProviderSnapshot;
   dailyLimit?: number;
   logger?: Logger;
 };
@@ -92,6 +95,7 @@ export type AnalysisServiceDeps = {
  */
 export function createAnalysisService(deps: AnalysisServiceDeps) {
   const { repository, jobs, queue, provider } = deps;
+  const snapshot = deps.snapshot;
   const dailyLimit = deps.dailyLimit ?? ANALYSIS_DAILY_LIMIT;
   const logger = deps.logger ?? defaultLogger;
 
@@ -157,6 +161,7 @@ export function createAnalysisService(deps: AnalysisServiceDeps) {
         outcome = await repository.createPendingForUser(user.id, parsedId.data, {
           dailyLimit,
           requestedProvider: provider,
+          snapshot,
         });
       } catch (error) {
         // The job vanished between the read and the insert; the composite foreign key refused.

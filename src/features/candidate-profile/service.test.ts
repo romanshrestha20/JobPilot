@@ -11,6 +11,7 @@ const record = (overrides: Partial<CandidateProfileRecord> = {}): CandidateProfi
   yearsOfExperience: 3,
   languages: ["English"],
   workModes: ["remote"],
+  revision: BigInt(0),
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-02T00:00:00Z"),
   ...overrides,

@@ -23,7 +23,7 @@ pnpm install
 cp .env.example .env     # then fill in the values; never commit .env
 pnpm db:up               # PostgreSQL 17 + pgvector on port 5433
 pnpm db:migrate          # apply migrations
-pnpm dev                 # http://localhost:3001
+pnpm dev                 # http://localhost:3002
 pnpm worker              # second terminal: runs queued analysis and draft jobs
 ```
 
@@ -40,7 +40,7 @@ AI providers (ADR 0015):
 ### Optional Google sign-in
 
 Create a **Web application** OAuth client in Google Cloud, then register the exact callback URI
-`http://localhost:3001/api/auth/callback/google` for local development. In production, register
+`http://localhost:3002/api/auth/callback/google` for local development. In production, register
 `https://your-public-origin/api/auth/callback/google`, where the origin exactly matches
 `BETTER_AUTH_URL`. Set both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the deployment environment;
 the credentials stay server-only and must never use a `NEXT_PUBLIC_` name. JobPilot keeps Google sign-in

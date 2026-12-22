@@ -24,7 +24,9 @@ export function extractPdfText(bytes: Uint8Array, limits: PdfLimits): Promise<Pa
         maxPages: limits.maxPages,
         maxChars: limits.maxChars,
       },
-      resourceLimits: { maxOldGenerationSizeMb: limits.maxHeapMb ?? 128 },
+      // pdf.js 6 has a larger startup heap on the worker runtime than earlier releases. Keep the
+      // parser isolated and bounded, but leave enough headroom for valid PDFs to reach extraction.
+      resourceLimits: { maxOldGenerationSizeMb: limits.maxHeapMb ?? 256 },
       stdout: true,
       stderr: true,
     });

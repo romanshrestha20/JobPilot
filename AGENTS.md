@@ -22,12 +22,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Next.js 16 App Router (Cache Components), React 19, strict TypeScript, Tailwind v4, PostgreSQL 17 +
 pgvector (extension only, no vector columns), Drizzle, Better Auth, Zod 4, pg-boss, Gemini through the
-Vercel AI SDK (the primary provider, extraction only; ADR 0011, 0015), Ollama (drafts, and extraction
-when chosen), Vitest, Playwright, pnpm, Node >= 22.12.
+Vercel AI SDK for job extraction (ADR 0011, 0015), and Ollama only through an explicit local/test
+compatibility route for drafts or extraction. Candidate-data cloud routes remain disabled by default.
+Vitest, Playwright, pnpm, Node >= 22.12.
 
 | Task                                | Command                                                       |
 | ----------------------------------- | ------------------------------------------------------------- |
-| Dev server (port 3001) / worker     | `pnpm dev` / `pnpm worker`                                    |
+| Dev server (port 3002) / worker     | `pnpm dev` / `pnpm worker`                                    |
 | Database up / down                  | `pnpm db:up` / `pnpm db:down`                                 |
 | Lint, types, format                 | `pnpm lint` · `pnpm typecheck` · `pnpm format:check`          |
 | Unit tests (no DB, no model)        | `pnpm test`                                                   |
@@ -35,6 +36,10 @@ when chosen), Vitest, Playwright, pnpm, Node >= 22.12.
 | End-to-end (builds and serves)      | `pnpm test:e2e`                                               |
 | AI evaluation (manual, local model) | `pnpm ai:eval` · `pnpm ai:eval:drafts`                        |
 | Migrations                          | `pnpm db:generate` (writes SQL) · `pnpm db:migrate` (applies) |
+
+The checked-in `.env.example` is the configuration baseline; a local `.env` is an uncommitted
+deployment override and may be stale. Candidate-data cloud processing must remain disabled unless the
+documented consent, provider-policy and owner-approval gates are all satisfied.
 
 ## Hard rules
 
@@ -69,9 +74,11 @@ status` first and stop if the tree changes under you.
   (`DraftProfile`) decides what the module can read, and `src/features/job-drafts/domain/model-input.ts`
   decides what is sent. `cv-import` sends the text of the user's own uploaded CV, after a malware scan
   and the user's consent, and stores only grounded suggestions the user reviews (ADR 0017).
-- That model is a verified-local Ollama (`createLocalOllamaGateway`). No cloud fallback. No demo fallback
-  outside development and test; failure ends the run. Gemini drafting and Gemini CV extraction are
-  disabled until a privacy review and the owner's approval (ADR 0012, 0017, 0020).
+- Candidate-data model calls are fail-closed behind task-specific provider routing, durable
+  purpose-specific consent and provider eligibility checks (`src/lib/ai/consent.ts`). Cloud candidate
+  processing remains disabled until the applicable provider privacy review and owner's approval.
+  Local Ollama is only an explicit development/test compatibility path; it is not a production
+  fallback or runtime requirement. No demo fallback outside development and test; failure ends the run.
 - Extraction sees job text only. Matching (`job-matching`) is deterministic, in-process, computed on read.
 - Nothing is applied for, sent or submitted automatically. Anything external needs explicit user approval.
 - Queue payloads carry ids only (`{ analysisId, userId }`, `{ draftId, userId }`, `{ documentId, userId }`). The worker reloads
@@ -108,10 +115,23 @@ Import graph, exceptions and data model: `docs/architecture.md`.
 - What is done, half-built, next, known issues: `docs/progress.md`
 - Product plan, phases P0–P3 and the current phase: `docs/roadmap.md`
 
+## Efficient development workflow
+
+Use the existing documentation as the source of truth, then read and search only the files relevant to
+the current task. Prefer targeted searches over repository-wide exploration. Treat completed audits and
+architecture reviews as closed unless the code or requirements changed. Load skills, plugins, MCP tools,
+or subagents only when the task needs them; routine implementation stays single-agent. Keep changes
+focused and avoid unrelated refactoring. Run targeted tests while developing and reserve full regression
+for meaningful milestone boundaries. Keep progress reports, diffs, and test output concise rather than
+printing complete files or verbose logs. Record completed work and blockers in `docs/progress.md`, and
+do not retry a reproducible environment failure until the conditions have changed. All existing security,
+privacy, testing, migration, and approval safeguards remain in force.
+
 ## Roadmap
 
-Current phase: **P0**, completing the core product in the order of the "Next" list in
-`docs/progress.md` (`docs/roadmap.md` has the phases and the definition of done). Do not start P1–P3 work unless the owner asks. Every AI recommendation must rest on
+Current phase: **P1 foundation and architecture preparation**, following the active milestone in
+`docs/roadmap.md` and the status in `docs/progress.md`. Do not start a later phase unless the owner
+asks. Every AI recommendation must rest on
 the user's actual profile and the specific job, and must show why. The rules above still win over the
 roadmap: for example, "import jobs from URLs" means public APIs only, never scraping.
 

@@ -57,7 +57,16 @@ function stubGateway(
 }
 
 function setup(
-  options: { scanner?: MalwareScanner; gateway?: AiGateway | (() => AiGateway) } = {},
+  options: {
+    scanner?: MalwareScanner;
+    gateway?: AiGateway | (() => AiGateway);
+    parse?: (
+      kind: "pdf" | "docx",
+      bytes: Uint8Array,
+    ) => Promise<
+      Awaited<ReturnType<NonNullable<Parameters<typeof createCvProcessor>[0]["parse"]>>>
+    >;
+  } = {},
 ) {
   const { repository, rows, audit } = createMemoryCvRepository();
   const memory = createMemoryStorage();
@@ -76,7 +85,8 @@ function setup(
     repository,
     storage: memory.storage,
     scanner: options.scanner ?? { name: "none", scan: async () => "clean" },
-    parse: async (kind) => ({ ok: true, text: kind === "pdf" ? CV_TEXT : CV_TEXT }),
+    parse:
+      options.parse ?? (async (kind) => ({ ok: true, text: kind === "pdf" ? CV_TEXT : CV_TEXT })),
     getGateway: typeof gateway === "function" ? gateway : () => gateway,
     reclaimAfterMs: 60_000,
     logger,
@@ -248,6 +258,30 @@ describe("the CV processor", () => {
     expect(await t.processor.process(payload)).toEqual({ kind: "retry", code: "scan_unavailable" });
     expect(await t.processor.process(payload)).toEqual({ kind: "ended", code: "scan_unavailable" });
     expect(t.rows[0]).toMatchObject({ status: "failed", storageKey: null });
+  });
+
+  it("retries parser and gateway exceptions instead of escaping the worker", async () => {
+    const parser = setup({
+      parse: async () => {
+        throw new Error("parser unavailable");
+      },
+    });
+    const parserId = await uploaded(parser);
+    expect(await parser.processor.process({ documentId: parserId, userId: USER.id })).toEqual({
+      kind: "retry",
+      code: "extraction_failed",
+    });
+
+    const gateway = setup({
+      gateway: () => {
+        throw new Error("provider unavailable");
+      },
+    });
+    const gatewayId = await uploaded(gateway);
+    expect(await gateway.processor.process({ documentId: gatewayId, userId: USER.id })).toEqual({
+      kind: "retry",
+      code: "extraction_failed",
+    });
   });
 
   it("sends nothing when the model is not verified local", async () => {

@@ -9,6 +9,7 @@ import { log } from "@/lib/log";
 import { createSuggestionApplication } from "./apply";
 import { resolveTaskRouting } from "@/lib/ai/task-routing";
 import { snapshotForTask } from "@/lib/ai/provider-snapshot";
+import { onboardingUserMessageSchema } from "./conversation";
 
 const service = createOnboardingService(createOnboardingRepository(db));
 const repository = createOnboardingRepository(db);
@@ -26,6 +27,8 @@ export const getMyOnboarding = service.get;
 export const setMyOnboardingSection = service.setSection;
 export const transitionMyOnboarding = service.transition;
 export const listMyOnboardingMessages = service.listMessages;
+export const listMyOnboardingTurns = (user: { id: string }, sessionId: string) =>
+  repository.listTurns(user.id, sessionId);
 export const listMyOnboardingSuggestions = (user: { id: string }, sessionId: string) =>
   repository.listSuggestions(user.id, sessionId);
 export const reviewMyOnboardingSuggestion = (
@@ -44,12 +47,14 @@ export async function consentAndSubmitOnboardingTurn(
   sessionId: string,
   content: string,
 ) {
+  const parsedContent = onboardingUserMessageSchema.safeParse(content);
+  if (!parsedContent.success) return null;
   const session = await repository.consent(user.id, sessionId);
   if (!session) return null;
   const created = await repository.createTurn(
     user.id,
     sessionId,
-    content,
+    parsedContent.data,
     snapshotForTask(
       resolveTaskRouting({
         legacyProvider: env.LLM_PROVIDER,

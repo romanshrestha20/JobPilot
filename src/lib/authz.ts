@@ -20,7 +20,9 @@ export class NotFoundError extends Error {
 export async function getSessionUser(headers: Headers): Promise<User | null> {
   try {
     const session = await auth.api.getSession({ headers });
-    return session?.user ?? null;
+    if (!session) return null;
+    const lifecycle = session.user as User & { deletionStatus?: string };
+    return lifecycle.deletionStatus === "pending" ? null : session.user;
   } catch (error) {
     // The session lookup binds the session token as a query parameter.
     throw sanitizeDbError(error);

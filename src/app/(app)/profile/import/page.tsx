@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getMyProfile, listMySkills } from "@/features/candidate-profile";
 import {
   CV_STATUS_LABELS,
+  CV_LIMITS,
   RETENTION_DAYS,
   type CvDocumentDto,
   cvErrorMessage,
@@ -56,13 +57,15 @@ async function CvImportContent() {
   return (
     <div className="flex flex-col gap-6">
       {active ? <CvPoller /> : null}
-      <Card role="region" aria-labelledby="upload-heading">
+      <Card id="cv-upload" role="region" aria-labelledby="upload-heading">
         <CardHeader>
           <CardTitle id="upload-heading">Upload a CV</CardTitle>
-          <CardDescription>You can keep up to 3 CVs here at a time.</CardDescription>
+          <CardDescription>
+            CV files only (PDF or Word .docx). Cover letters belong with a job draft.
+          </CardDescription>
         </CardHeader>
         <CardContent>
-          <CvUploadForm retentionDays={RETENTION_DAYS} />
+          <CvUploadForm retentionDays={RETENTION_DAYS} maxBytes={CV_LIMITS.maxBytes} />
         </CardContent>
       </Card>
 
@@ -126,8 +129,11 @@ async function DocumentCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        <CvStatusSummary status={document.status} displayName={document.displayName} />
         {document.failureCode ? (
-          <Alert variant="warning">{cvErrorMessage(document.failureCode)}</Alert>
+          <Alert variant={document.status === "rejected" ? "warning" : "destructive"}>
+            {cvErrorMessage(document.failureCode)}
+          </Alert>
         ) : null}
         {suggestions ? (
           <CvReviewForm
@@ -140,8 +146,42 @@ async function DocumentCard({
           documentId={document.id}
           displayName={document.displayName}
           canDismiss={Boolean(suggestions)}
+          showRetry={document.status === "failed" || document.status === "rejected"}
         />
       </CardContent>
     </Card>
+  );
+}
+
+function CvStatusSummary({
+  status,
+  displayName,
+}: {
+  status: CvDocumentDto["status"];
+  displayName: string;
+}) {
+  const copy = {
+    pending: "Upload received. Waiting to start the safety check.",
+    scanning: "Checking this file for malware before it is opened.",
+    extracting: "Reading the CV locally and preparing suggestions. This can take a few minutes.",
+    ready: "Suggestions are ready. Review each item before adding anything to your profile.",
+    rejected:
+      "This file could not be accepted. Review the reason below and upload a corrected copy.",
+    failed: "Reading this CV did not complete. You can upload a corrected copy or try again later.",
+  }[status];
+  const active = ["pending", "scanning", "extracting"].includes(status);
+  return (
+    <div
+      className={`rounded-md border px-3 py-3 text-body-sm ${active ? "border-info/40 bg-info-soft text-info" : "border-border bg-muted/40 text-muted-foreground"}`}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      <p className="font-medium text-foreground">
+        {status === "ready" ? "Suggestions ready" : CV_STATUS_LABELS[status]}
+      </p>
+      <p className="mt-1">{copy}</p>
+      <span className="sr-only">Document: {displayName}</span>
+    </div>
   );
 }

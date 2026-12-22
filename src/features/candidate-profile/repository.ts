@@ -34,7 +34,7 @@ export function createProfileRepository(db: PostgresJsDatabase): ProfileReposito
         .onConflictDoUpdate({
           target: candidateProfile.userId,
           // Only the keys the caller provided change; `userId` is never in the SET list.
-          set: { ...data, updatedAt: sql`now()` },
+          set: { ...data, revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` },
         })
         .returning();
       return row;

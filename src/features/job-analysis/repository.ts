@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { ACTIVE_STATUSES, type AnalysisProvider, type FailureCode } from "./domain/analysis-state";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 import type { GroundedRequirements } from "./domain/requirements";
 import { jobAnalysis } from "./schema";
 import { guardRepository } from "@/lib/db-error";
@@ -44,7 +45,11 @@ export interface AnalysisRepository {
   createPendingForUser(
     userId: string,
     jobId: string,
-    options: { dailyLimit: number; requestedProvider: AnalysisProvider },
+    options: {
+      dailyLimit: number;
+      requestedProvider: AnalysisProvider;
+      snapshot?: ProviderSnapshot;
+    },
   ): Promise<CreatePendingOutcome>;
   findForUser(userId: string, analysisId: string): Promise<AnalysisRecord | null>;
   /** The newest run and the newest completed run of one job (they may be the same row). */
@@ -106,7 +111,7 @@ const QUOTA_WINDOW = sql`interval '24 hours'`;
 export function createAnalysisRepository(db: PostgresJsDatabase): AnalysisRepository {
   // Database failures are replaced by sanitized errors (see src/lib/db-error.ts).
   return guardRepository({
-    async createPendingForUser(userId, jobId, { dailyLimit, requestedProvider }) {
+    async createPendingForUser(userId, jobId, { dailyLimit, requestedProvider, snapshot }) {
       return db.transaction(async (tx) => {
         // Serializes this user's requests for the rest of the transaction. One user owns the
         // job, so this also serializes requests for the same job. The partial unique index
@@ -143,7 +148,15 @@ export function createAnalysisRepository(db: PostgresJsDatabase): AnalysisReposi
 
         const [record] = await tx
           .insert(jobAnalysis)
-          .values({ userId, jobId, requestedProvider })
+          .values({
+            userId,
+            jobId,
+            requestedProvider,
+            requestedTask: snapshot?.task,
+            requestedModel: snapshot?.model,
+            requestedDataClassification: snapshot?.dataClassification,
+            requestedPolicyVersion: snapshot?.policyVersion,
+          })
           .returning();
         return { kind: "created", record };
       });

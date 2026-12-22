@@ -1,9 +1,14 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { guardRepository } from "@/lib/db-error";
 import { toStoredMonth } from "@/features/candidate-profile/entry-fields";
-import { candidateProject, candidateProjectImport } from "@/features/candidate-profile/schema";
+import { applySharedProfileSuggestionsInTransaction } from "@/features/candidate-profile/suggestion-application";
+import {
+  candidateProfile,
+  candidateProject,
+  candidateProjectImport,
+} from "@/features/candidate-profile/schema";
 import type { PortfolioSuggestion } from "./types";
 
 export type ImportedProjectPayload = Pick<
@@ -61,18 +66,52 @@ export function createPortfolioImportRepository(db: Db) {
           .limit(1);
         if (existing) return { ok: false as const, reason: "already_imported" as const };
 
+        const [profile] = await tx
+          .select({ revision: candidateProfile.revision })
+          .from(candidateProfile)
+          .where(eq(candidateProfile.userId, userId))
+          .for("update");
+        const applied = await applySharedProfileSuggestionsInTransaction(tx, userId, [
+          {
+            source: "github",
+            idempotencyKey: `github:${suggestion.source}:${suggestion.sourceId}`,
+            operation: "add",
+            baseRevision: profile?.revision ?? BigInt(0),
+            provenance: {
+              sourceId: suggestion.sourceId,
+              sourceUrl: suggestion.sourceUrl,
+              evidence: `Reviewed GitHub repository ${suggestion.sourceId}`,
+            },
+            target: "project",
+            value: {
+              name: suggestion.name,
+              contribution: suggestion.contribution,
+              description: suggestion.description,
+              url: suggestion.sourceUrl,
+              startMonth: suggestion.startMonth,
+              endMonth: suggestion.endMonth,
+            },
+          },
+        ]);
+        if (applied.duplicates.length > 0) {
+          return { ok: false as const, reason: "duplicate_project" as const };
+        }
+        if (applied.kind !== "applied" || applied.applied.length === 0) {
+          return { ok: false as const, reason: "profile_changed" as const };
+        }
         const [project] = await tx
-          .insert(candidateProject)
-          .values({
-            userId,
-            name: suggestion.name,
-            contribution: suggestion.contribution,
-            description: suggestion.description,
-            url: suggestion.sourceUrl,
-            startMonth: toStoredMonth(suggestion.startMonth),
-            endMonth: toStoredMonth(suggestion.endMonth),
-          })
-          .returning();
+          .select()
+          .from(candidateProject)
+          .where(
+            and(
+              eq(candidateProject.userId, userId),
+              eq(candidateProject.name, suggestion.name),
+              eq(candidateProject.url, suggestion.sourceUrl),
+            ),
+          )
+          .orderBy(desc(candidateProject.createdAt))
+          .limit(1);
+        if (!project) return { ok: false as const, reason: "not_found" as const };
         const [record] = await tx
           .insert(candidateProjectImport)
           .values({

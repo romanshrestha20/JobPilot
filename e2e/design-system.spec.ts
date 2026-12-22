@@ -246,7 +246,7 @@ test("the compiled CSS has no native light-dark() (browser baseline tripwire)", 
   for (const href of hrefs) {
     const css = await (await page.request.get(href)).text();
     expect(css, href).not.toContain("light-dark(");
-    if (css.includes("--lightningcss-light")) tokenSheets += 1;
+    if (css.includes("--background:")) tokenSheets += 1;
   }
   expect(tokenSheets, "a stylesheet carries the lowered theme tokens").toBeGreaterThan(0);
 });

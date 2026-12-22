@@ -66,24 +66,39 @@ export default defineConfig({
   webServer: [
     {
       // Production build in a separate directory (see next.config.ts) so it never clobbers `next dev`.
-      command: `pnpm exec next build && pnpm exec next start -p ${PORT}`,
+      // Turbopack cannot spawn its CSS worker in the constrained local runtime. The previously
+      // verified Webpack build is deterministic and keeps E2E focused on application behavior.
+      command: `pnpm exec next build --webpack && pnpm exec next start -p ${PORT}`,
       url: `${BASE_URL}/sign-in`,
       // Never reuse a server already on this port: it could be pointed at a different database.
       reuseExistingServer: false,
       timeout: 240_000,
       env: {
+        NODE_ENV: "test",
         NEXT_DIST_DIR: ".next-e2e",
         NEXT_TELEMETRY_DISABLED: "1",
         DATABASE_URL: testDatabaseUrl,
         BETTER_AUTH_URL: BASE_URL,
         BETTER_AUTH_SECRET:
           process.env.BETTER_AUTH_SECRET || "e2e-only-secret-not-used-outside-tests-0123456789",
-        // The server runs as a production build, where `LLM_PROVIDER=demo` is rejected. No test
-        // here calls a model, so this placeholder is never contacted.
-        LLM_PROVIDER: "ollama",
+        // Provider credentials from the developer environment must never leak into E2E behavior.
+        GOOGLE_CLIENT_ID: "",
+        GOOGLE_CLIENT_SECRET: "",
+        LINKEDIN_CLIENT_ID: "",
+        LINKEDIN_CLIENT_SECRET: "",
+        // Both web and worker persist the same deterministic provider snapshot. No live model is
+        // contacted by E2E.
+        LLM_PROVIDER: "demo",
         LLM_MODEL: "e2e-placeholder",
         // Job drafts only run against a local Ollama; the web side checks the address only.
         OLLAMA_URL: FAKE_OLLAMA_URL,
+        // Explicit test-only compatibility path; production rejects this setting.
+        LOCAL_CANDIDATE_AI_ENABLED: "true",
+        CANDIDATE_AI_SYNTHETIC_MODE: "true",
+        CV_TAILORING_PROVIDER: "ollama",
+        COVER_LETTER_PROVIDER: "ollama",
+        CV_EXTRACTION_PROVIDER: "ollama",
+        ONBOARDING_PROVIDER: "ollama",
         // Each test sends its own client address in X-Forwarded-For (e2e/fixtures.ts), playing
         // the part of a reverse proxy. The header is believed only because a proxy is declared;
         // this address is never one the tests use as a client.
@@ -94,13 +109,6 @@ export default defineConfig({
       },
     },
     {
-      command: "pnpm exec tsx e2e/fake-s3.ts",
-      wait: { stdout: /fake-s3 listening/ },
-      reuseExistingServer: false,
-      timeout: 30_000,
-      env: { FAKE_S3_PORT: String(FAKE_S3_PORT) },
-    },
-    {
       // A stand-in for a local Ollama, on loopback (e2e/fake-ollama.ts). Job drafts never use the
       // demo provider, so the worker below talks to this. It is not a model.
       command: "pnpm exec tsx e2e/fake-ollama.ts",
@@ -108,6 +116,13 @@ export default defineConfig({
       reuseExistingServer: false,
       timeout: 30_000,
       env: { FAKE_OLLAMA_PORT: String(FAKE_OLLAMA_PORT) },
+    },
+    {
+      command: "pnpm exec tsx e2e/fake-s3.ts",
+      wait: { stdout: /fake-s3 listening/ },
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { FAKE_S3_PORT: String(FAKE_S3_PORT) },
     },
     {
       // The background worker, against the same guarded test database. It is not a production
@@ -128,6 +143,12 @@ export default defineConfig({
         // model name, and refuse anything that is not local.
         OLLAMA_URL: FAKE_OLLAMA_URL,
         LLM_MODEL: "e2e-fake-model",
+        LOCAL_CANDIDATE_AI_ENABLED: "true",
+        CANDIDATE_AI_SYNTHETIC_MODE: "true",
+        CV_TAILORING_PROVIDER: "ollama",
+        COVER_LETTER_PROVIDER: "ollama",
+        CV_EXTRACTION_PROVIDER: "ollama",
+        ONBOARDING_PROVIDER: "ollama",
         // The demo provider needs an explicit development or test environment.
         NODE_ENV: "test",
         ...S3_ENV,

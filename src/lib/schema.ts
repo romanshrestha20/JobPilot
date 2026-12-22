@@ -9,19 +9,33 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { AUDIT_EVENTS, AUDIT_PROVIDERS } from "./audit-events";
 
-export const user = pgTable("user", {
-  id: text("id").primaryKey(),
-  name: text("name").notNull(),
-  email: text("email").notNull().unique(),
-  emailVerified: boolean("email_verified").notNull(),
-  image: text("image"),
-  createdAt: timestamp("created_at").notNull(),
-  updatedAt: timestamp("updated_at").notNull(),
-});
+export const user = pgTable(
+  "user",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    email: text("email").notNull().unique(),
+    emailVerified: boolean("email_verified").notNull(),
+    image: text("image"),
+    createdAt: timestamp("created_at").notNull(),
+    updatedAt: timestamp("updated_at").notNull(),
+    deletionStatus: text("deletion_status").notNull().default("active"),
+    deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true }),
+    deletionPurgeAt: timestamp("deletion_purge_at", { withTimezone: true }),
+  },
+  (table) => [
+    check("user_deletion_status_allowed", sql`${table.deletionStatus} IN ('active', 'pending')`),
+    check(
+      "user_deletion_dates_consistent",
+      sql`(${table.deletionStatus} = 'active' AND ${table.deletionRequestedAt} IS NULL AND ${table.deletionPurgeAt} IS NULL) OR (${table.deletionStatus} = 'pending' AND ${table.deletionRequestedAt} IS NOT NULL AND ${table.deletionPurgeAt} IS NOT NULL)`,
+    ),
+  ],
+);
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -115,6 +129,43 @@ export const auditEvent = pgTable(
         AUDIT_PROVIDERS.map((provider) => sql.raw(`'${provider}'`)),
         sql.raw(", "),
       )})`,
+    ),
+  ],
+);
+
+/**
+ * Purpose-specific authorization for candidate-data model processing. A revoked row remains in
+ * place so workers can reject an already-queued task without relying on process-local state.
+ */
+export const aiConsent = pgTable(
+  "ai_consent",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    purpose: text("purpose").notNull(),
+    provider: text("provider").notNull(),
+    policyVersion: text("policy_version").notNull(),
+    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("ai_consent_user_purpose_unique").on(table.userId, table.purpose),
+    index("ai_consent_user_provider_idx").on(table.userId, table.provider),
+    check(
+      "ai_consent_purpose_allowed",
+      sql`${table.purpose} IN ('extract_cv_profile', 'draft_cv_tailoring', 'draft_cover_letter', 'onboarding_conversation')`,
+    ),
+    check("ai_consent_provider_allowed", sql`${table.provider} IN ('gemini', 'groq', 'ollama')`),
+    check(
+      "ai_consent_policy_version_length",
+      sql`char_length(${table.policyVersion}) BETWEEN 1 AND 80`,
+    ),
+    check(
+      "ai_consent_dates_consistent",
+      sql`${table.revokedAt} IS NULL OR ${table.revokedAt} >= ${table.grantedAt}`,
     ),
   ],
 );

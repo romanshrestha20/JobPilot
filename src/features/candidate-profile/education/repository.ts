@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type { EntryRepository } from "../entries";
 import { fromStoredMonth, toStoredMonth } from "../entry-fields";
-import { candidateEducation } from "../schema";
+import { candidateEducation, candidateProfile } from "../schema";
 import { type CandidateEducationDto, EDUCATION_LIMITS, type EducationInput } from "./validation";
 import { guardRepository } from "@/lib/db-error";
 
@@ -28,6 +28,13 @@ export function toEducationDto(record: CandidateEducationRecord): CandidateEduca
     description: record.description,
     updatedAt: record.updatedAt,
   };
+}
+
+async function bumpRevision(tx: Transaction, userId: string) {
+  await tx
+    .update(candidateProfile)
+    .set({ revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` })
+    .where(eq(candidateProfile.userId, userId));
 }
 
 type Transaction = Parameters<Parameters<PostgresJsDatabase["transaction"]>[0]>[0];
@@ -79,26 +86,32 @@ export function createEducationRepository(
           .insert(candidateEducation)
           .values({ userId, ...toColumns(data) })
           .returning();
+        await bumpRevision(tx, userId);
         return { ok: true, entry: row } as const;
       });
     },
 
     async update(userId, id, data) {
-      const [row] = await db
-        .update(candidateEducation)
-        .set({ ...toColumns(data), updatedAt: sql`now()` })
-        // The owner is part of the WHERE clause: someone else's id matches nothing.
-        .where(and(eq(candidateEducation.id, id), eq(candidateEducation.userId, userId)))
-        .returning();
-      return row ?? null;
+      return db.transaction(async (tx) => {
+        const [row] = await tx
+          .update(candidateEducation)
+          .set({ ...toColumns(data), updatedAt: sql`now()` })
+          .where(and(eq(candidateEducation.id, id), eq(candidateEducation.userId, userId)))
+          .returning();
+        if (row) await bumpRevision(tx, userId);
+        return row ?? null;
+      });
     },
 
     async delete(userId, id) {
-      const rows = await db
-        .delete(candidateEducation)
-        .where(and(eq(candidateEducation.id, id), eq(candidateEducation.userId, userId)))
-        .returning({ id: candidateEducation.id });
-      return rows.length > 0;
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .delete(candidateEducation)
+          .where(and(eq(candidateEducation.id, id), eq(candidateEducation.userId, userId)))
+          .returning({ id: candidateEducation.id });
+        if (rows.length) await bumpRevision(tx, userId);
+        return rows.length > 0;
+      });
     },
   });
 }

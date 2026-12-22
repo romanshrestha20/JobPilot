@@ -11,6 +11,7 @@ import {
   ProjectsSection,
   SkillsSection,
   getMyProfile,
+  getMyExpandedProfile,
   listMyEducation,
   listMyExperience,
   listMyProjects,
@@ -21,6 +22,7 @@ import {
 import { requireUser } from "@/features/identity/server";
 import Link from "next/link";
 import { linkClass } from "@/components/ui/link";
+import { ExpandedProfileSection } from "./expanded-section";
 
 export const metadata = { title: "Your profile · JobPilot" };
 
@@ -38,12 +40,13 @@ export default function ProfilePage() {
 // Reads the session, so it streams in behind the Suspense boundary (Cache Components).
 async function ProfileContent() {
   const user = await requireUser();
-  const [profile, skills, experience, projects, education] = await Promise.all([
+  const [profile, skills, experience, projects, education, expanded] = await Promise.all([
     getMyProfile(user),
     listMySkills(user),
     listMyExperience(user),
     listMyProjects(user),
     listMyEducation(user),
+    getMyExpandedProfile(user),
   ]);
   const skillOptions = skills.map(({ id, name }) => ({ id, name }));
   const completeness = profileCompleteness({ profile, skills, experience, projects, education });
@@ -51,7 +54,10 @@ async function ProfileContent() {
     <div className="flex flex-col gap-6">
       <ProfileChecklist completeness={completeness} />
       <p className="text-body-sm text-muted-foreground">
-        Have a CV?{" "}
+        <Link href="/profile/onboarding" className={linkClass}>
+          Start or resume onboarding
+        </Link>{" "}
+        · Have a CV?{" "}
         <Link href="/profile/import" className={linkClass}>
           Import details from your CV
         </Link>{" "}
@@ -74,6 +80,7 @@ async function ProfileContent() {
       <ProjectsSection entries={projects} skills={skillOptions} />
       <EducationSection entries={education} />
       <SkillsSection skills={skills} />
+      <ExpandedProfileSection data={expanded} />
     </div>
   );
 }

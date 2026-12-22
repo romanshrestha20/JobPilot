@@ -128,6 +128,47 @@ describe("AI environment rules", () => {
     );
   });
 
+  it("validates an explicit Groq job-analysis route without exposing its key", () => {
+    expect(() =>
+      parseEnv({
+        ...base,
+        LLM_PROVIDER: "ollama",
+        LLM_MODEL: "local",
+        JOB_ANALYSIS_PROVIDER: "groq",
+      }),
+    ).toThrow(/GROQ_API_KEY/);
+    const env = parseEnv({
+      ...base,
+      LLM_PROVIDER: "ollama",
+      LLM_MODEL: "local",
+      JOB_ANALYSIS_PROVIDER: "groq",
+      JOB_ANALYSIS_MODEL: "openai/gpt-oss-20b",
+      GROQ_API_KEY: "SECRET-GROQ-KEY",
+    });
+    expect(env.JOB_ANALYSIS_PROVIDER).toBe("groq");
+    expect(env.JOB_ANALYSIS_MODEL).toBe("openai/gpt-oss-20b");
+    try {
+      parseEnv({
+        ...base,
+        LLM_PROVIDER: "ollama",
+        LLM_MODEL: "local",
+        JOB_ANALYSIS_PROVIDER: "groq",
+        GROQ_API_KEY: "SECRET-GROQ-KEY",
+      });
+      expect.unreachable();
+    } catch (error) {
+      expect(String(error)).not.toContain("SECRET-GROQ-KEY");
+    }
+  });
+
+  it("defaults all candidate-data cloud routes to disabled", () => {
+    const env = parseEnv({ ...base, LLM_PROVIDER: "ollama", LLM_MODEL: "local" });
+    expect(env.CV_EXTRACTION_PROVIDER).toBe("disabled");
+    expect(env.CV_TAILORING_PROVIDER).toBe("disabled");
+    expect(env.COVER_LETTER_PROVIDER).toBe("disabled");
+    expect(env.ONBOARDING_PROVIDER).toBe("disabled");
+  });
+
   it("never echoes the Gemini key in an error", () => {
     try {
       parseEnv({ ...base, LLM_PROVIDER: "gemini", GEMINI_API_KEY: "SECRET-KEY-VALUE" });
@@ -274,6 +315,20 @@ describe("Expanded P0 settings (ADR 0016 to 0019)", () => {
     );
     expect(parseEnv({ ...s3, S3_ENDPOINT: "http://127.0.0.1:9000" }).S3_ENDPOINT).toBe(
       "http://127.0.0.1:9000",
+    );
+  });
+
+  it("requires the complete Cloudinary configuration", () => {
+    const cloudinary = {
+      ...ollama,
+      STORAGE_PROVIDER: "cloudinary",
+      CLOUDINARY_CLOUD_NAME: "jobpilot",
+      CLOUDINARY_API_KEY: "123456",
+      CLOUDINARY_API_SECRET: "secret",
+    };
+    expect(parseEnv(cloudinary).CLOUDINARY_CLOUD_NAME).toBe("jobpilot");
+    expect(() => parseEnv({ ...cloudinary, CLOUDINARY_API_SECRET: "" })).toThrow(
+      /CLOUDINARY_API_SECRET/,
     );
   });
 

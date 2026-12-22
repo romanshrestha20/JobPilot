@@ -16,6 +16,7 @@
     "format:check": "prettier --check .",
     "ai:eval": "tsx scripts/ai-eval.ts",
     "ai:eval:drafts": "tsx scripts/ai-eval-drafts.ts",
+    "ai:eval:providers": "node --import tsx scripts/ai-eval-providers.ts",
     "db:up": "docker compose up -d --wait",
     "db:down": "docker compose down",
     "db:generate": "drizzle-kit generate",

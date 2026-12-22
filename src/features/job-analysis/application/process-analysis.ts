@@ -1,7 +1,9 @@
 import { type Logger, log as defaultLogger } from "@/lib/log";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 import {
   type AnalysisProvider,
   type FailureCode,
+  isAnalysisProvider,
   isExternalProvider,
   isRetryableFailure,
 } from "../domain/analysis-state";
@@ -31,6 +33,8 @@ export type ProcessorDeps = {
   extract: ExtractPort;
   /** The provider `extract` uses (`LLM_PROVIDER`). Required: a run is only sent to the one it was requested for. */
   provider: AnalysisProvider;
+  /** The route selected when this worker process started. */
+  snapshot?: ProviderSnapshot;
   /** The configured model timeout; decides when an idle `processing` run may be claimed again. */
   llmTimeoutMs: number;
   maxAttempts?: number;
@@ -103,6 +107,19 @@ export function createAnalysisProcessor(deps: ProcessorDeps) {
       if (isExternalProvider(deps.provider) && claimed.requestedProvider !== deps.provider) {
         return failRun("provider_changed");
       }
+      const snapshot = deps.snapshot;
+      if (
+        snapshot &&
+        (claimed.requestedProvider !== snapshot.provider ||
+          (claimed.requestedTask !== null && claimed.requestedTask !== snapshot.task) ||
+          (claimed.requestedModel !== null && claimed.requestedModel !== snapshot.model) ||
+          (claimed.requestedDataClassification !== null &&
+            claimed.requestedDataClassification !== snapshot.dataClassification) ||
+          (claimed.requestedPolicyVersion !== null &&
+            claimed.requestedPolicyVersion !== snapshot.policyVersion))
+      ) {
+        return failRun("provider_changed");
+      }
 
       const job = await jobs.findJob(userId, claimed.jobId);
       if (!job) return failRun("job_missing");
@@ -114,6 +131,12 @@ export function createAnalysisProcessor(deps: ProcessorDeps) {
       // nothing but the strict schema is ever saved.
       const requirements = groundedRequirementsSchema.safeParse(extraction.requirements);
       if (!requirements.success) return retryOrFail("invalid_output");
+      // Staged adapters must not write a provider value the current database constraint cannot
+      // represent. Phase B adds approved task routing and a migration before this can complete.
+      if (!isAnalysisProvider(extraction.meta.provider)) return failRun("provider_changed");
+      if (snapshot && extraction.meta.provider !== snapshot.provider) {
+        return failRun("provider_changed");
+      }
 
       const done = await repository.complete(userId, analysisId, {
         descriptionHash: hashDescription(job.description),

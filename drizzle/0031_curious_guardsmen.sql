@@ -1,0 +1,4 @@
+CREATE UNIQUE INDEX "candidate_achievement_user_identity_unique" ON "candidate_achievement" USING btree ("user_id",lower(btrim("title")),lower(btrim("description")),coalesce("achieved_month", DATE '0001-01-01'));--> statement-breakpoint
+CREATE UNIQUE INDEX "candidate_certification_user_name_issuer_unique" ON "candidate_certification" USING btree ("user_id",lower(btrim("name")),lower(btrim(coalesce("issuer", ''))));--> statement-breakpoint
+CREATE UNIQUE INDEX "candidate_professional_link_user_url_unique" ON "candidate_professional_link" USING btree ("user_id",lower(btrim("url")));--> statement-breakpoint
+ALTER TABLE "onboarding_turn" ADD CONSTRAINT "onboarding_turn_attempts_nonnegative" CHECK ("onboarding_turn"."attempts" >= 0);

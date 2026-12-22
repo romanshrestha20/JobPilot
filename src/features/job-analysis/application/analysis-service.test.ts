@@ -39,6 +39,10 @@ function record(overrides: Partial<AnalysisRecord> = {}): AnalysisRecord {
     failureCode: null,
     attempts: 0,
     requestedProvider: "ollama",
+    requestedTask: null,
+    requestedModel: null,
+    requestedDataClassification: null,
+    requestedPolicyVersion: null,
     queuedAt: now,
     startedAt: null,
     completedAt: null,
@@ -62,7 +66,7 @@ const completed = (overrides: Partial<AnalysisRecord> = {}) =>
 function setup(
   overrides: {
     repository?: Partial<AnalysisRepository>;
-    provider?: "ollama" | "gemini" | "demo";
+    provider?: "ollama" | "gemini" | "groq" | "demo";
   } = {},
 ) {
   const lines: string[] = [];
@@ -368,6 +372,24 @@ describe("sending job text to an external provider needs the user's approval per
     expect(t.repository.createPendingForUser).toHaveBeenCalledWith(ALICE.id, JOB_ID, {
       dailyLimit: 20,
       requestedProvider: "gemini",
+    });
+  });
+
+  it("groq also requires explicit approval and records the provider", async () => {
+    const t = setup({ provider: "groq" });
+    expect(await t.service.requestAnalysis(ALICE, JOB_ID)).toEqual({
+      ok: false,
+      reason: "approval_required",
+    });
+    expect(await t.service.requestAnalysis(ALICE, JOB_ID, { confirmExternal: true })).toMatchObject(
+      {
+        ok: true,
+        created: true,
+      },
+    );
+    expect(t.repository.createPendingForUser).toHaveBeenCalledWith(ALICE.id, JOB_ID, {
+      dailyLimit: 20,
+      requestedProvider: "groq",
     });
   });
 

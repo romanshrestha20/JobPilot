@@ -1,13 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import {
-  addMyEducation,
-  addMyExperience,
-  addMyProject,
-  addMySkill,
-  updateMyProfile,
-} from "@/features/candidate-profile";
+import { applySharedProfileSuggestions, getMyProfileRevision } from "@/features/candidate-profile";
 import {
   deleteMyCv,
   getMyCvSuggestions,
@@ -44,10 +38,10 @@ export async function applyCvSuggestionsAction(
 ): Promise<ReviewState> {
   const user = await requireUser();
   const id = idOf(form);
-  const suggestions = await getMyCvSuggestions(user, id);
-  if (!suggestions)
+  const review = await getMyCvSuggestions(user, id);
+  if (!review)
     return { status: "error", message: "These suggestions are no longer waiting for review." };
-  const items = readAcceptedItems(form, suggestions.proposal);
+  const items = readAcceptedItems(form, review.proposal);
   if (countAccepted(items) === 0) {
     return { status: "error", message: "Tick at least one suggestion, or choose “Dismiss all”." };
   }
@@ -55,56 +49,82 @@ export async function applyCvSuggestionsAction(
     return { status: "error", message: "These suggestions are no longer waiting for review." };
   }
 
-  let added = 0;
-  const problems: string[] = [];
-  if (Object.keys(items.profile).length > 0) {
-    const result = await updateMyProfile(user, items.profile);
-    if (result.ok) added += Object.keys(items.profile).length;
-    else
-      problems.push(`Headline, summary or location: ${result.errors[0]?.message ?? "not valid"}`);
-  }
-  for (const skill of items.skills) {
-    const result = await addMySkill(user, skill);
-    if (result.ok) added += 1;
-    else
-      problems.push(
-        `Skill “${skill.name.slice(0, 80)}”: ${
-          result.reason === "duplicate"
-            ? "already on your profile"
-            : result.reason === "limit_reached"
-              ? "you have the maximum number of skills"
-              : result.reason === "invalid"
-                ? (result.errors[0]?.message ?? "not valid")
-                : "not valid"
-        }`,
-      );
-  }
-  const entries = [
-    ...items.experience.map((input) => ({
-      label: `Role “${input.title.slice(0, 80)}”`,
-      run: () => addMyExperience(user, input),
+  const baseRevision = await getMyProfileRevision(user.id);
+  const provenance = { sourceId: id, evidence: `Reviewed CV document ${id}` };
+  const suggestions = [
+    ...Object.entries(items.profile).map(([field, value]) => ({
+      source: "cv" as const,
+      idempotencyKey: `cv:${id}:profile:${field}`,
+      operation: "update" as const,
+      baseRevision,
+      provenance,
+      target: "profile" as const,
+      value: { field, value },
     })),
-    ...items.education.map((input) => ({
-      label: `Education “${input.institution.slice(0, 80)}”`,
-      run: () => addMyEducation(user, input),
+    ...items.skills.map((value, index) => ({
+      source: "cv" as const,
+      idempotencyKey: `cv:${id}:skill:${index}`,
+      operation: "add" as const,
+      baseRevision,
+      provenance,
+      target: "skill" as const,
+      value,
     })),
-    ...items.projects.map((input) => ({
-      label: `Project “${input.name.slice(0, 80)}”`,
-      run: () => addMyProject(user, input),
+    ...items.experience.map((value, index) => ({
+      source: "cv" as const,
+      idempotencyKey: `cv:${id}:experience:${index}`,
+      operation: "add" as const,
+      baseRevision,
+      provenance,
+      target: "experience" as const,
+      value: {
+        kind: value.kind as "job" | "internship" | "volunteer",
+        title: value.title,
+        organisation: value.organisation,
+        startMonth: value.startMonth,
+        endMonth: value.endMonth || null,
+        description: value.description || null,
+      },
+    })),
+    ...items.education.map((value, index) => ({
+      source: "cv" as const,
+      idempotencyKey: `cv:${id}:education:${index}`,
+      operation: "add" as const,
+      baseRevision,
+      provenance,
+      target: "education" as const,
+      value: {
+        ...value,
+        startMonth: value.startMonth || null,
+        endMonth: value.endMonth || null,
+        description: value.description || null,
+      },
+    })),
+    ...items.projects.map((value, index) => ({
+      source: "cv" as const,
+      idempotencyKey: `cv:${id}:project:${index}`,
+      operation: "add" as const,
+      baseRevision,
+      provenance,
+      target: "project" as const,
+      value: {
+        name: value.name,
+        contribution: value.contribution || null,
+        description: value.description || null,
+        url: value.url || null,
+        startMonth: value.startMonth || null,
+        endMonth: value.endMonth || null,
+      },
     })),
   ];
-  for (const entry of entries) {
-    const result = await entry.run();
-    if (result.ok) added += 1;
-    else
-      problems.push(
-        `${entry.label}: ${
-          result.reason === "invalid"
-            ? (result.errors[0]?.message ?? "not valid")
-            : "you have the maximum number of entries"
-        }`,
-      );
-  }
+  const result = await applySharedProfileSuggestions(user.id, suggestions);
+  const added = result.applied.length;
+  const problems =
+    result.kind === "invalid"
+      ? ["One or more reviewed CV values were invalid; no profile changes were applied."]
+      : result.conflicts.map(
+          () => "A reviewed value conflicted with existing profile information.",
+        );
 
   await settleMyCvApply(user, id, added);
   // No revalidation here: any revalidation in a Server Action re-renders the current route, which

@@ -1,17 +1,20 @@
 import { DEMO_PROVIDER_REFUSAL, isDemoProviderAllowed } from "./demo-policy";
 import { createDemoProvider, type DemoHandlers } from "./demo-provider";
 import { createGeminiProvider } from "./gemini-provider";
+import { createGroqProvider } from "./groq-provider";
 import { createOllamaProvider } from "./ollama-provider";
-import type { LlmProvider, ProviderName } from "./types";
+import type { LlmProvider, ProviderAdapterName } from "./types";
 
 export type ProviderConfig = {
-  provider: ProviderName;
+  provider: ProviderAdapterName;
   /** The Ollama model (`LLM_MODEL`); never used for Gemini. */
   model?: string;
   ollamaUrl: string;
   nodeEnv: string | undefined;
   geminiApiKey?: string;
   geminiModel?: string;
+  groqApiKey?: string;
+  groqModel?: string;
 };
 
 /**
@@ -41,6 +44,11 @@ export function createProviderFromConfig(
       throw new Error("GEMINI_API_KEY is required for the gemini provider.");
     if (!config.geminiModel) throw new Error("GEMINI_MODEL is required for the gemini provider.");
     return createGeminiProvider({ apiKey: config.geminiApiKey, model: config.geminiModel });
+  }
+  if (config.provider === "groq") {
+    if (!config.groqApiKey) throw new Error("GROQ_API_KEY is required for the groq provider.");
+    if (!config.groqModel) throw new Error("GROQ_MODEL is required for the groq provider.");
+    return createGroqProvider({ apiKey: config.groqApiKey, model: config.groqModel });
   }
   if (!config.model) throw new Error("LLM_MODEL is required for the ollama provider.");
   return createOllamaProvider({ baseUrl: config.ollamaUrl, model: config.model });

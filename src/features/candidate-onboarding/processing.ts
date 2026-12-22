@@ -3,7 +3,7 @@ import type { AiGateway } from "@/lib/ai/types";
 import { log } from "@/lib/log";
 import { evidenceSchema, validateEvidence } from "./evidence";
 import { onboardingResponseSchema } from "./conversation-contracts";
-import { onboardingTurnPayloadSchema } from "./queue-contract";
+import { canRetryOnboardingFailure, onboardingTurnPayloadSchema } from "./queue-contract";
 import type { createOnboardingRepository } from "./repository";
 import { ONBOARDING_SYSTEM, onboardingPrompt } from "./prompt";
 
@@ -49,7 +49,14 @@ export function createOnboardingProcessor(deps: OnboardingProcessorDeps) {
         maxOutputTokens: 2_500,
       });
       if (!result.ok) {
-        await deps.repository.failTurn(userId, turnId, result.code);
+        const failureCode = result.code === "too_long" ? "invalid_output" : result.code;
+        // `attempts` includes the current claim; the retry contract counts failures before
+        // the current attempt, so maxRetries=2 permits attempts 1, 2 and 3.
+        if (canRetryOnboardingFailure(failureCode, Math.max(0, (claimed.attempts ?? 1) - 1))) {
+          await deps.repository.retryTurn(userId, turnId, failureCode);
+          return { kind: "retry" as const };
+        }
+        await deps.repository.failTurn(userId, turnId, "retries_exhausted");
         return { kind: "failed" as const };
       }
       const sources = loaded.messages

@@ -23,7 +23,7 @@ test.describe("candidate profile", () => {
 
     await page.getByLabel("Headline").fill("Backend engineer");
     await page.getByLabel("Summary").fill("Ten years of building reliable services.");
-    await page.getByLabel("Location").fill("Helsinki");
+    await page.getByRole("textbox", { name: "Location", exact: true }).fill("Helsinki");
     await page.getByLabel("Years of experience").fill("10");
     await page.getByLabel("Languages").fill("English, Nepali");
     await page.getByLabel("Remote").check();
@@ -37,7 +37,9 @@ test.describe("candidate profile", () => {
     await expect(page.getByLabel("Summary")).toHaveValue(
       "Ten years of building reliable services.",
     );
-    await expect(page.getByLabel("Location")).toHaveValue("Helsinki");
+    await expect(page.getByRole("textbox", { name: "Location", exact: true })).toHaveValue(
+      "Helsinki",
+    );
     await expect(page.getByLabel("Years of experience")).toHaveValue("10");
     await expect(page.getByLabel("Languages")).toHaveValue("English, Nepali");
     await expect(page.getByLabel("Remote")).toBeChecked();

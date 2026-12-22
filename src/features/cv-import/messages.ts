@@ -2,12 +2,12 @@ import type { CvErrorCode, CvStatus } from "./domain/document-state";
 import type { UploadResult } from "./application/upload-service";
 
 export const CV_STATUS_LABELS: Record<CvStatus, string> = {
-  pending: "Waiting to be checked",
-  scanning: "Checking the file",
-  extracting: "Reading your CV",
-  ready: "Suggestions ready",
-  rejected: "Not accepted",
-  failed: "Could not be read",
+  pending: "Uploading",
+  scanning: "Security scanning",
+  extracting: "Extracting text and analyzing document",
+  ready: "Ready for review",
+  rejected: "Rejected",
+  failed: "Failed",
 };
 
 const ERROR_MESSAGES: Record<CvErrorCode, string> = {
@@ -24,7 +24,7 @@ const ERROR_MESSAGES: Record<CvErrorCode, string> = {
   storage_unavailable: "The file could not be stored or read. Upload it again later.",
   file_missing: "The stored file was missing. Upload it again.",
   local_only_required:
-    "CV reading needs the local model on this server, and it is not set up. Nothing was sent anywhere.",
+    "AI CV extraction is currently unavailable. Cloud processing is disabled until the required privacy authorization and consent are active. Nothing was sent anywhere.",
   model_unavailable: "The local model did not answer. Upload the file again later.",
   extraction_failed: "The local model's answer could not be used. Upload the file again later.",
   nothing_found:
@@ -44,8 +44,6 @@ const UPLOAD_MESSAGES: Record<Exclude<UploadResult, { ok: true }>["reason"], str
     "Choose a PDF or Word (.docx) file. The file's name, type and content must agree.",
   too_large: "The file is larger than 5 MB.",
   empty_file: "The file is empty.",
-  too_many_stored: "You already have 3 CVs stored. Delete one first.",
-  daily_limit: "You have uploaded 10 CVs in the last 24 hours. Try again later.",
   storage_unavailable: "The file could not be stored. Please try again later.",
   enqueue_failed: "The CV could not be queued for reading. Please try again later.",
 };

@@ -87,9 +87,9 @@ export function CvReviewForm({
   };
 
   return (
-    <form action={action} className="flex flex-col gap-5">
+    <form action={action} className="flex flex-col gap-5" aria-describedby="cv-review-guidance">
       <input type="hidden" name="documentId" value={documentId} />
-      <p className="text-body-sm text-muted-foreground">
+      <p id="cv-review-guidance" className="text-body-sm text-muted-foreground">
         Everything below was found in your CV. Nothing is added until you tick it. Check each item;
         you can edit it first.
         {proposal.dropped > 0
@@ -255,9 +255,14 @@ export function CvReviewForm({
       ))}
 
       {state.status === "error" ? (
-        <Alert variant="destructive" role="alert">
-          {state.message}
-        </Alert>
+        <div className="flex flex-col gap-2">
+          <Alert variant="destructive" role="alert">
+            {state.message}
+          </Alert>
+          <Link href="/profile/import" className={linkClass}>
+            Reload CV suggestions
+          </Link>
+        </div>
       ) : null}
       <div>
         <Button type="submit" loading={pending}>

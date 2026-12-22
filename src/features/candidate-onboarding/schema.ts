@@ -60,27 +60,33 @@ export const onboardingMessage = pgTable(
   ],
 );
 
-export const onboardingTurn = pgTable("onboarding_turn", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  sessionId: uuid("session_id")
-    .notNull()
-    .references(() => onboardingSession.id, { onDelete: "cascade" }),
-  userId: text("user_id")
-    .notNull()
-    .references(() => user.id, { onDelete: "cascade" }),
-  userMessageId: uuid("user_message_id")
-    .notNull()
-    .references(() => onboardingMessage.id, { onDelete: "cascade" }),
-  status: text("status").notNull().default("pending"),
-  failureCode: text("failure_code"),
-  provider: text("provider"),
-  model: text("model"),
-  requestedTask: text("requested_task"),
-  dataClassification: text("data_classification"),
-  policyVersion: text("policy_version"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  completedAt: timestamp("completed_at", { withTimezone: true }),
-});
+export const onboardingTurn = pgTable(
+  "onboarding_turn",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => onboardingSession.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    userMessageId: uuid("user_message_id")
+      .notNull()
+      .references(() => onboardingMessage.id, { onDelete: "cascade" }),
+    status: text("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    failureCode: text("failure_code"),
+    provider: text("provider"),
+    model: text("model"),
+    requestedTask: text("requested_task"),
+    dataClassification: text("data_classification"),
+    policyVersion: text("policy_version"),
+    processingStartedAt: timestamp("processing_started_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [check("onboarding_turn_attempts_nonnegative", sql`${table.attempts} >= 0`)],
+);
 
 export const onboardingSuggestion = pgTable(
   "onboarding_suggestion",

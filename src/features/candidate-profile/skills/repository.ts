@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
-import { candidateSkill } from "../schema";
+import { candidateProfile, candidateSkill } from "../schema";
 import { SKILL_LIMITS, type SkillWrite } from "./validation";
 import { guardRepository } from "@/lib/db-error";
 
@@ -75,6 +75,10 @@ export function createSkillRepository(db: PostgresJsDatabase): SkillRepository {
           .onConflictDoNothing({ target: [candidateSkill.userId, candidateSkill.skillKey] })
           .returning();
         if (!row) return { ok: false, reason: "duplicate" } as const;
+        await tx
+          .update(candidateProfile)
+          .set({ revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` })
+          .where(eq(candidateProfile.userId, userId));
         return { ok: true, skill: row } as const;
       });
     },
@@ -104,16 +108,27 @@ export function createSkillRepository(db: PostgresJsDatabase): SkillRepository {
           .where(and(eq(candidateSkill.id, id), eq(candidateSkill.userId, userId)))
           .returning();
         if (!row) return { ok: false, reason: "not_found" } as const;
+        await tx
+          .update(candidateProfile)
+          .set({ revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` })
+          .where(eq(candidateProfile.userId, userId));
         return { ok: true, skill: row } as const;
       });
     },
 
     async delete(userId, id) {
-      const rows = await db
-        .delete(candidateSkill)
-        .where(and(eq(candidateSkill.id, id), eq(candidateSkill.userId, userId)))
-        .returning({ id: candidateSkill.id });
-      return rows.length > 0;
+      return db.transaction(async (tx) => {
+        const rows = await tx
+          .delete(candidateSkill)
+          .where(and(eq(candidateSkill.id, id), eq(candidateSkill.userId, userId)))
+          .returning({ id: candidateSkill.id });
+        if (rows.length)
+          await tx
+            .update(candidateProfile)
+            .set({ revision: sql`${candidateProfile.revision} + 1`, updatedAt: sql`now()` })
+            .where(eq(candidateProfile.userId, userId));
+        return rows.length > 0;
+      });
     },
   });
 }

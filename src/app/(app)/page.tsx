@@ -4,12 +4,20 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { LoadingState } from "@/components/layout/loading-state";
+import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import { getMyDashboard } from "@/features/dashboard";
 import { JOB_STATUS_LABELS } from "@/features/job-intake";
 import { requireUser } from "@/features/identity/server";
 
-export default async function Home() {
+export const instant = false;
+
+export default async function Home({
+  searchParams,
+}: {
+  searchParams?: Promise<{ onboarding?: string }>;
+}) {
+  const query = await searchParams;
   return (
     <PageShell>
       <PageHeader
@@ -22,17 +30,22 @@ export default async function Home() {
         }
       />
       <Suspense fallback={<LoadingState label="Loading your dashboard…" />}>
-        <DashboardContent />
+        <DashboardContent onboardingCompleted={query?.onboarding === "complete"} />
       </Suspense>
     </PageShell>
   );
 }
 
-async function DashboardContent() {
+async function DashboardContent({ onboardingCompleted }: { onboardingCompleted: boolean }) {
   const user = await requireUser();
   const stats = await getMyDashboard(user);
   return (
     <>
+      {onboardingCompleted ? (
+        <Alert variant="success" className="mb-6">
+          Your profile is saved. Use the dashboard to choose the next job-search action.
+        </Alert>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Metric title="Saved jobs" value={stats.totalJobs} href="/jobs" />
         <Metric title="Follow-ups due" value={stats.followUpsDue} href="/jobs?followUp=due" />

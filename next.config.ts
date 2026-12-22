@@ -14,6 +14,20 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // Tailwind v4 is configured through the installed adapter. Keep Webpack available for the
+  // isolated Playwright build; the adapter is also a compatible Webpack loader.
+  webpack: (config) => {
+    config.module.rules.push({
+      test: /globals\.css$/,
+      use: [
+        {
+          loader: require.resolve("@tailwindcss/turbopack"),
+          options: { base: process.cwd(), optimize: true },
+        },
+      ],
+    });
+    return config;
+  },
 };
 
 export default nextConfig;

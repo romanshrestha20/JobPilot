@@ -109,13 +109,13 @@ test.describe("organising jobs", () => {
 
     // Company: "Acme" and "acme" are one value, both jobs counted, shown as last written.
     await page.getByLabel("Company", { exact: true }).selectOption({ label: "acme (2)" });
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page).toHaveURL(/company=/);
     await expect(titles).toHaveText(["Data role", "Soon backend"]);
 
     // Adding the category narrows further (AND); the status links keep both.
     await page.getByLabel("Category", { exact: true }).selectOption({ label: "Backend (2)" });
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(titles).toHaveText(["Soon backend"]);
     await page.getByRole("link", { name: "Saved", exact: true }).click();
     await expect(page).toHaveURL(/status=saved&company=.+&category=Backend/);

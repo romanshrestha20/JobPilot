@@ -19,7 +19,9 @@ services:
   # Malware scanning for CV uploads (ADR 0017). Optional: `docker compose --profile clamav up -d
   # clamav`. The first start downloads signatures and takes a few minutes. Loopback only.
   clamav:
-    image: clamav/clamav:stable
+    # The Debian variant publishes linux/amd64 and linux/arm64 images; the Alpine stable tag did
+    # not publish an arm64 manifest for Apple Silicon during local validation.
+    image: clamav/clamav-debian:stable
     profiles: [clamav]
     restart: unless-stopped
     ports:

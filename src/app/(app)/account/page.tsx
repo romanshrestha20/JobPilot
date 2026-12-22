@@ -7,6 +7,7 @@ import { requireSignInMethods, requireUser } from "@/features/identity/server";
 import { enabledSocialProviders, isFreshSession } from "@/lib/auth-config";
 import { env } from "@/lib/env";
 import { ConnectedAccounts } from "./connected-accounts";
+import { scheduleAccountDeletion } from "./actions";
 
 export const metadata = { title: "Account settings · JobPilot" };
 
@@ -50,6 +51,30 @@ async function AccountContent() {
           available={available}
           recentSignIn={isFreshSession(sessionCreatedAt)}
         />
+      </CardContent>
+      <CardHeader>
+        <CardTitle>Delete account</CardTitle>
+        <CardDescription>
+          Your account is deactivated immediately. You have 14 days to contact support before your
+          profile, jobs, drafts, CVs and sign-in methods are permanently purged.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form action={scheduleAccountDeletion} className="flex max-w-md flex-col gap-3">
+          <label htmlFor="account-delete-confirmation" className="text-label text-foreground">
+            Type DELETE to confirm
+          </label>
+          <input
+            id="account-delete-confirmation"
+            name="confirmation"
+            required
+            autoComplete="off"
+            className="rounded-md border bg-background px-3 py-2"
+          />
+          <button type="submit" className="rounded-md bg-destructive px-4 py-2 text-white">
+            Schedule account deletion
+          </button>
+        </form>
       </CardContent>
     </Card>
   );

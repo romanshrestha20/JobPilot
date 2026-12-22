@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConfiguredStorage } from "./index";
+import { createCloudinaryStorage } from "./cloudinary";
 import { createLocalStorage } from "./local";
 import { createS3Storage } from "./s3";
 import { StorageError, isValidObjectKey } from "./types";
@@ -134,5 +135,71 @@ describe("createConfiguredStorage", () => {
     expect(
       createConfiguredStorage({ STORAGE_PROVIDER: "local", STORAGE_LOCAL_DIR: "x" })?.name,
     ).toBe("local");
+    expect(
+      createConfiguredStorage({
+        STORAGE_PROVIDER: "cloudinary",
+        STORAGE_LOCAL_DIR: "x",
+        CLOUDINARY_CLOUD_NAME: "cloud",
+        CLOUDINARY_API_KEY: "key",
+        CLOUDINARY_API_SECRET: "secret",
+      })?.name,
+    ).toBe("cloudinary");
+  });
+});
+
+describe("Cloudinary storage", () => {
+  const config = {
+    cloudName: "jobpilot-test",
+    apiKey: "123456",
+    apiSecret: "secret-key-marker",
+    now: () => new Date("2026-12-03T10:00:00Z"),
+  };
+
+  it("uploads an authenticated raw asset and never sends the API secret", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () => new Response(JSON.stringify({ public_id: "cv/u1/doc1" }), { status: 200 }),
+    );
+    await createCloudinaryStorage({ ...config, fetch }).put(
+      "cv/u1/doc1",
+      bytes("pdf"),
+      "application/pdf",
+    );
+
+    const [url, init] = fetch.mock.calls[0];
+    expect(String(url)).toBe("https://api.cloudinary.com/v1_1/jobpilot-test/raw/upload");
+    expect(init?.method).toBe("POST");
+    expect(init?.redirect).toBe("error");
+    expect(String(init?.body)).not.toContain("secret-key-marker");
+  });
+
+  it("gets through a signed authenticated URL and deletes idempotently", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(new Response(bytes("pdf"), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ result: "not found" }), { status: 200 }),
+      );
+    const storage = createCloudinaryStorage({ ...config, fetch });
+    expect(new TextDecoder().decode((await storage.get("cv/u1/doc1", 10)) ?? undefined)).toBe(
+      "pdf",
+    );
+    await storage.delete("cv/u1/doc1");
+    expect(String(fetch.mock.calls[0][0])).toMatch(
+      /^https:\/\/res\.cloudinary\.com\/jobpilot-test\/raw\/authenticated\/s--[A-Za-z0-9_-]{8}--\/cv\/u1\/doc1$/,
+    );
+    expect(String(fetch.mock.calls[1][0])).toBe(
+      "https://api.cloudinary.com/v1_1/jobpilot-test/raw/destroy",
+    );
+  });
+
+  it("hides provider error bodies", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(
+      async () => new Response("AccessDenied cv/u1/doc1", { status: 403 }),
+    );
+    const error = await createCloudinaryStorage({ ...config, fetch })
+      .get("cv/u1/doc1", 10)
+      .catch((value: unknown) => value);
+    expect(error).toBeInstanceOf(StorageError);
+    expect(String(error)).not.toMatch(/AccessDenied|cv\/u1/);
   });
 });

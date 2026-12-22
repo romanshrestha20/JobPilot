@@ -114,7 +114,7 @@ test.describe("application tracking", () => {
     await page.goto("/jobs");
 
     await page.getByLabel("Search saved jobs").fill("alpha");
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page).toHaveURL(/q=alpha/);
     await expect(page.getByRole("link", { name: "Alpha platform engineer" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Alpha designer" })).toBeVisible();
@@ -132,7 +132,7 @@ test.describe("application tracking", () => {
     await expect(page.getByRole("link", { name: "Beta data engineer" })).toBeVisible();
 
     await page.getByLabel("Search saved jobs").fill("no such job");
-    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByText("No jobs match your search")).toBeVisible();
   });
 

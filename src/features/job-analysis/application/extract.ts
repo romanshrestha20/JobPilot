@@ -1,5 +1,5 @@
 import type { AiErrorCode } from "@/lib/ai/errors";
-import type { AiGateway, ProviderName } from "@/lib/ai/types";
+import type { AiGateway, ProviderAdapterName } from "@/lib/ai/types";
 import { groundRequirements } from "../domain/grounding";
 import { PROMPT_VERSION, buildExtractionPrompt } from "../domain/prompt";
 import { type GroundedRequirements, jobRequirementsSchema } from "../domain/requirements";
@@ -10,7 +10,7 @@ export const MAX_JOB_TEXT_CHARS = 20_000;
 export type ExtractionErrorCode = AiErrorCode | "empty_input";
 
 export type ExtractionMeta = {
-  provider: ProviderName;
+  provider: ProviderAdapterName;
   model: string | null;
   latencyMs: number;
   promptVersion: string;

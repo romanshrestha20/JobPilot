@@ -39,17 +39,22 @@ export const FAILURE_CODES = [
 export type FailureCode = (typeof FAILURE_CODES)[number];
 
 /** Where the extraction came from; `demo` results are labelled as such in the UI. */
-export const ANALYSIS_PROVIDERS = ["ollama", "gemini", "demo"] as const;
+export const ANALYSIS_PROVIDERS = ["ollama", "gemini", "groq", "demo"] as const;
 
 /** Providers that receive the job text outside this machine: each run needs the user's approval. */
 export const EXTERNAL_ANALYSIS_PROVIDERS = [
   "gemini",
+  "groq",
 ] as const satisfies readonly AnalysisProvider[];
 
 export function isExternalProvider(provider: AnalysisProvider): boolean {
   return (EXTERNAL_ANALYSIS_PROVIDERS as readonly string[]).includes(provider);
 }
 export type AnalysisProvider = (typeof ANALYSIS_PROVIDERS)[number];
+
+export function isAnalysisProvider(provider: string): provider is AnalysisProvider {
+  return (ANALYSIS_PROVIDERS as readonly string[]).includes(provider);
+}
 
 /** Failures a new attempt could fix. The others are permanent for this input. */
 export const RETRYABLE_FAILURES = [

@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import Link from "next/link";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { type DocumentActionState, deleteCvAction, dismissCvSuggestionsAction } from "./actions";
@@ -10,10 +11,12 @@ export function CvDocumentControls({
   documentId,
   displayName,
   canDismiss,
+  showRetry,
 }: {
   documentId: string;
   displayName: string;
   canDismiss: boolean;
+  showRetry?: boolean;
 }) {
   const [deleteState, deleteAction, deleting] = useActionState<DocumentActionState, FormData>(
     deleteCvAction,
@@ -52,6 +55,14 @@ export function CvDocumentControls({
             Delete file and data
           </Button>
         </form>
+        {showRetry ? (
+          <Link
+            href="/profile/import#cv-upload"
+            className="inline-flex h-8 items-center rounded-md border border-border px-3 text-label font-medium text-primary-strong underline-offset-4 hover:bg-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Upload another CV
+          </Link>
+        ) : null}
       </div>
       {error ? (
         <Alert variant="destructive" role="alert">

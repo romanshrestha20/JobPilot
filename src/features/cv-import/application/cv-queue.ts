@@ -18,7 +18,11 @@ export interface CvQueue {
 }
 
 export interface QueueSender {
-  send(name: string, payload: object, options: { singletonKey: string }): Promise<void>;
+  send(
+    name: string,
+    payload: object,
+    options: { singletonKey: string; startAfter?: Date },
+  ): Promise<void>;
 }
 
 export function createCvQueue(sender: QueueSender): CvQueue {

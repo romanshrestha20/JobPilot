@@ -66,8 +66,6 @@ export const CV_LIMITS = {
   maxBytes: 5 * 1024 * 1024,
   maxPages: 10,
   maxTextChars: 20_000,
-  maxStoredDocuments: 3,
-  maxUploadsPerDay: 10,
   fileNameMax: 200,
 } as const;
 

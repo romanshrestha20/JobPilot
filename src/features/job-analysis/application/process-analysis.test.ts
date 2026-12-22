@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLogger } from "@/lib/log";
 import type { AiErrorCode } from "@/lib/ai/errors";
+import type { ProviderSnapshot } from "@/lib/ai/provider-snapshot";
 import { hashDescription } from "../domain/description-hash";
 import type { GroundedRequirements } from "../domain/requirements";
 import { createMemoryRepository } from "../memory-repository.testkit";
@@ -52,6 +53,10 @@ function row(overrides: Partial<AnalysisRecord> = {}): AnalysisRecord {
     failureCode: null,
     attempts: 0,
     requestedProvider: "ollama",
+    requestedTask: null,
+    requestedModel: null,
+    requestedDataClassification: null,
+    requestedPolicyVersion: null,
     queuedAt: NOW,
     startedAt: null,
     completedAt: null,
@@ -68,6 +73,7 @@ function setup(
     extract?: (text: string) => Promise<ExtractionResult>;
     job?: { description: string } | null;
     provider?: "ollama" | "gemini" | "demo";
+    snapshot?: ProviderSnapshot;
   } = {},
 ) {
   const lines: string[] = [];
@@ -88,6 +94,7 @@ function setup(
     jobs: { findJob },
     extract,
     provider: options.provider ?? "ollama",
+    snapshot: options.snapshot,
     llmTimeoutMs: 60_000,
     now: () => clock.now,
     logger,
@@ -368,5 +375,30 @@ describe("the run is processed only by the provider the user approved", () => {
   it("a run from before requested_provider existed still runs on a local provider", async () => {
     const t = setup({ provider: "ollama", rows: [row({ requestedProvider: null })] });
     expect(await t.run()).toEqual({ kind: "completed" });
+  });
+
+  it("rejects a queued run whose provider snapshot differs from the worker configuration", async () => {
+    const snapshot: ProviderSnapshot = {
+      task: "extract_job_requirements",
+      provider: "ollama",
+      model: "current-model",
+      dataClassification: "public_job",
+      policyVersion: "cloud-routing-v1",
+    };
+    const t = setup({
+      snapshot,
+      rows: [
+        row({
+          requestedProvider: "ollama",
+          requestedTask: "extract_job_requirements",
+          requestedModel: "old-model",
+          requestedDataClassification: "public_job",
+          requestedPolicyVersion: "cloud-routing-v1",
+        }),
+      ],
+    });
+    expect(await t.run()).toEqual({ kind: "failed", code: "provider_changed" });
+    expect(t.findJob).not.toHaveBeenCalled();
+    expect(t.extract).not.toHaveBeenCalled();
   });
 });

@@ -3,8 +3,8 @@
 /*
  * JobPilot design tokens. Source of truth: docs/DESIGN.md.
  *
- * Every colour token is defined once as light-dark(<light>, <dark>). Which side applies follows
- * `color-scheme`: the OS preference by default, or <html data-theme="light|dark"> to force one.
+ * Light values are the defaults; dark values are applied by the media and data-theme overrides below.
+ * This avoids relying on native theme functions in older browsers.
  * That also themes native controls (select popups, scrollbars, form widgets).
  * Components use only the semantic utilities below (bg-card, text-muted-foreground…),
  * never `dark:` variants or raw palette colours.
@@ -14,41 +14,41 @@
   color-scheme: light dark;
 
   /* Surfaces */
-  --background: light-dark(#faf5ef, #191a1e); /* Warm Ivory / Night Ink */
-  --foreground: light-dark(#292a30, #f4ede5); /* Charcoal / Ivory Text */
-  --card: light-dark(#fffcf8, #25252a); /* Graphite in dark */
+  --background: #faf5ef; /* Warm Ivory */
+  --foreground: #292a30; /* Charcoal */
+  --card: #fffcf8;
   --card-foreground: var(--foreground);
-  --popover: light-dark(#fffcf8, #2b2b31);
+  --popover: #fffcf8;
   --popover-foreground: var(--foreground);
 
   /* Brand */
-  --primary: light-dark(#b65d45, #d47a60); /* Muted Copper / Copper Glow: fills and focus ring */
-  --primary-foreground: light-dark(#ffffff, #191a1e);
-  --primary-strong: light-dark(#9a4a34, #e08c74); /* primary-coloured text and button hover */
-  --secondary: light-dark(#e8d8c7, #303037); /* Linen */
+  --primary: #b65d45; /* Muted Copper: fills and focus ring */
+  --primary-foreground: #ffffff;
+  --primary-strong: #9a4a34; /* primary-coloured text and button hover */
+  --secondary: #e8d8c7; /* Linen */
   --secondary-foreground: var(--foreground);
-  --muted: light-dark(#f2e9df, #2a2a30);
-  --muted-foreground: light-dark(#5f564e, #b0a79d);
-  --accent: light-dark(#f3e6c0, #3a3220); /* soft Antique Gold ground for hover and selection */
-  --accent-foreground: light-dark(#5a4510, #e1c477);
-  --beacon: light-dark(#d6b45a, #e1c477); /* Antique Gold / Soft Gold: AI only */
-  --beacon-foreground: light-dark(#292a30, #191a1e);
+  --muted: #f2e9df;
+  --muted-foreground: #5f564e;
+  --accent: #f3e6c0; /* soft Antique Gold ground for hover and selection */
+  --accent-foreground: #5a4510;
+  --beacon: #d6b45a; /* Antique Gold: AI only */
+  --beacon-foreground: #292a30;
 
   /* Controls and lines */
-  --border: light-dark(#e8d8c7, #3a3a42); /* decorative hairlines */
-  --input: light-dark(#8a7b6e, #8e8e98); /* control borders, 3:1 on card and background */
+  --border: #e8d8c7; /* decorative hairlines */
+  --input: #8a7b6e; /* control borders, 3:1 on card and background */
   --ring: var(--primary);
 
   /* Feedback (each is also paired with a word or icon, never colour alone) */
-  --destructive: light-dark(#ad1f33, #ff8a93);
-  --destructive-foreground: light-dark(#ffffff, #2b0709);
-  --danger-soft: light-dark(#fbe3e4, #40171c);
-  --success: light-dark(#16723a, #5fcf86);
-  --success-soft: light-dark(#e1f3e7, #14301f);
-  --warning: light-dark(#8a5a00, #e8b84a);
-  --warning-soft: light-dark(#fbf0d4, #2f2610);
-  --info: light-dark(#1d5fb8, #7ab0f5);
-  --info-soft: light-dark(#e3edfb, #15253c);
+  --destructive: #ad1f33;
+  --destructive-foreground: #ffffff;
+  --danger-soft: #fbe3e4;
+  --success: #16723a;
+  --success-soft: #e1f3e7;
+  --warning: #8a5a00;
+  --warning-soft: #fbf0d4;
+  --info: #1d5fb8;
+  --info-soft: #e3edfb;
 
   /* Domain: pipeline statuses and match score bands (no screen consumes these yet) */
   --status-saved: var(--muted-foreground);
@@ -61,11 +61,41 @@
   --match-low: var(--muted-foreground);
 
   /* Elevation and shape */
-  --elevation-sm: 0 1px 2px light-dark(rgb(41 42 48 / 0.08), rgb(0 0 0 / 0.4));
-  --elevation-md:
-    0 8px 24px light-dark(rgb(41 42 48 / 0.12), rgb(0 0 0 / 0.5)),
-    0 2px 6px light-dark(rgb(41 42 48 / 0.08), rgb(0 0 0 / 0.4));
+  --elevation-sm: 0 1px 2px rgb(41 42 48 / 0.08);
+  --elevation-md: 0 8px 24px rgb(41 42 48 / 0.12), 0 2px 6px rgb(41 42 48 / 0.08);
   --radius: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --background: #191a1e;
+    --foreground: #f4ede5;
+    --card: #25252a;
+    --popover: #2b2b31;
+    --primary: #d47a60;
+    --primary-foreground: #191a1e;
+    --primary-strong: #e08c74;
+    --secondary: #303037;
+    --muted: #2a2a30;
+    --muted-foreground: #b0a79d;
+    --accent: #3a3220;
+    --accent-foreground: #e1c477;
+    --beacon: #e1c477;
+    --beacon-foreground: #191a1e;
+    --border: #3a3a42;
+    --input: #8e8e98;
+    --destructive: #ff8a93;
+    --destructive-foreground: #2b0709;
+    --danger-soft: #40171c;
+    --success: #5fcf86;
+    --success-soft: #14301f;
+    --warning: #e8b84a;
+    --warning-soft: #2f2610;
+    --info: #7ab0f5;
+    --info-soft: #15253c;
+    --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+    --elevation-md: 0 8px 24px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
+  }
 }
 
 :root[data-theme="light"] {
@@ -74,6 +104,33 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --background: #191a1e;
+  --foreground: #f4ede5;
+  --card: #25252a;
+  --popover: #2b2b31;
+  --primary: #d47a60;
+  --primary-foreground: #191a1e;
+  --primary-strong: #e08c74;
+  --secondary: #303037;
+  --muted: #2a2a30;
+  --muted-foreground: #b0a79d;
+  --accent: #3a3220;
+  --accent-foreground: #e1c477;
+  --beacon: #e1c477;
+  --beacon-foreground: #191a1e;
+  --border: #3a3a42;
+  --input: #8e8e98;
+  --destructive: #ff8a93;
+  --destructive-foreground: #2b0709;
+  --danger-soft: #40171c;
+  --success: #5fcf86;
+  --success-soft: #14301f;
+  --warning: #e8b84a;
+  --warning-soft: #2f2610;
+  --info: #7ab0f5;
+  --info-soft: #15253c;
+  --elevation-sm: 0 1px 2px rgb(0 0 0 / 0.4);
+  --elevation-md: 0 8px 24px rgb(0 0 0 / 0.5), 0 2px 6px rgb(0 0 0 / 0.4);
 }
 
 @theme inline {
@@ -115,8 +172,9 @@
   --color-match-mid: var(--match-mid);
   --color-match-low: var(--match-low);
 
-  --font-sans: var(--font-geist-sans), "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Keep builds network-independent; use Geist when installed, then a close system fallback. */
+  --font-sans: "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -164,6 +222,9 @@
   }
   body {
     @apply bg-background text-foreground font-sans text-body antialiased;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
   }
   :focus-visible {
     outline: 2px solid var(--ring);

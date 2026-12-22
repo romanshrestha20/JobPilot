@@ -66,9 +66,16 @@ export function createWorkerQueue(config: QueueClientConfig) {
       });
     },
 
-    async send(name: string, payload: object, options: { singletonKey: string }) {
+    async send(
+      name: string,
+      payload: object,
+      options: { singletonKey: string; startAfter?: Date },
+    ) {
       // Null means the singleton key already has a waiting job; that is success, not an error.
-      await boss.send(name, payload, { singletonKey: options.singletonKey });
+      await boss.send(name, payload, {
+        singletonKey: options.singletonKey,
+        ...(options.startAfter ? { startAfter: options.startAfter } : {}),
+      });
     },
 
     /**
@@ -124,13 +131,20 @@ export function createProducerQueue(config: QueueClientConfig) {
   let started: Promise<unknown> | undefined;
 
   return {
-    async send(name: string, payload: object, options: { singletonKey: string }) {
+    async send(
+      name: string,
+      payload: object,
+      options: { singletonKey: string; startAfter?: Date },
+    ) {
       started ??= boss.start().catch((error: unknown) => {
         started = undefined;
         throw error;
       });
       await started;
-      await boss.send(name, payload, { singletonKey: options.singletonKey });
+      await boss.send(name, payload, {
+        singletonKey: options.singletonKey,
+        ...(options.startAfter ? { startAfter: options.startAfter } : {}),
+      });
     },
     async stop() {
       await boss.stop({ graceful: true, timeout: 5_000 });

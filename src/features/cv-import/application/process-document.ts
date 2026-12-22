@@ -1,5 +1,5 @@
 import { LocalModelRequiredError } from "@/lib/ai/local-gateway";
-import type { AiGateway } from "@/lib/ai/types";
+import type { AiGateway, AiResult } from "@/lib/ai/types";
 import { type Logger, log as defaultLogger } from "@/lib/log";
 import { type MalwareScanner, ScanUnavailableError } from "@/lib/malware-scan";
 import type { StorageProvider } from "@/lib/storage/types";
@@ -11,7 +11,7 @@ import {
 } from "../domain/document-state";
 import type { CvFileKind } from "../domain/file-type";
 import { groundExtraction } from "../domain/grounding";
-import { extractionOutputSchema, isEmptyProposal } from "../domain/proposal";
+import { extractionOutputSchema, isEmptyProposal, type ExtractionOutput } from "../domain/proposal";
 import { CV_EXTRACTION_SYSTEM, CV_PROMPT_VERSION, buildCvExtractionPrompt } from "../domain/prompt";
 import type { ParseResult } from "../parsing/types";
 import type { CvDocumentRepository } from "../repository";
@@ -133,25 +133,37 @@ export function createCvProcessor(deps: CvProcessorDeps) {
         if (error instanceof Error && error.message.startsWith("candidate_ai_")) {
           return end("local_only_required");
         }
-        throw error;
+        return retryOrEnd("extraction_failed");
       }
 
       // 3. Text, in a bounded parser.
-      const parsed = await parse(claimed.fileKind as CvFileKind, bytes);
+      let parsed: ParseResult;
+      try {
+        parsed = await parse(claimed.fileKind as CvFileKind, bytes);
+      } catch {
+        // Parser failures are infrastructure failures, not terminally bad candidate files. The
+        // queue may retry them while preserving the original upload and ownership boundary.
+        return retryOrEnd("extraction_failed");
+      }
       if (!parsed.ok) return end(parsed.code);
       if (!(await repository.markExtracting(userId, documentId, parsed.text))) {
         return { kind: "skipped", reason: "lost_race" };
       }
 
       // 4. One model call; the answer is validated by the gateway and grounded here.
-      const result = await gateway.generateStructured({
-        task: "extract_cv_profile",
-        system: CV_EXTRACTION_SYSTEM,
-        user: buildCvExtractionPrompt(parsed.text),
-        sourceText: parsed.text,
-        schema: extractionOutputSchema,
-        temperature: 0,
-      });
+      let result: AiResult<ExtractionOutput>;
+      try {
+        result = await gateway.generateStructured({
+          task: "extract_cv_profile",
+          system: CV_EXTRACTION_SYSTEM,
+          user: buildCvExtractionPrompt(parsed.text),
+          sourceText: parsed.text,
+          schema: extractionOutputSchema,
+          temperature: 0,
+        });
+      } catch {
+        return retryOrEnd("extraction_failed");
+      }
       // The worker authorization and gateway route jointly enforce the selected provider.
       if (
         !(["ollama", "gemini", "groq"] as const).includes(

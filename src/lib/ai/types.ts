@@ -7,9 +7,14 @@ export type AiTask =
   | "draft_cv_tailoring"
   | "draft_cover_letter"
   // CV import (ADR 0017): candidate data, so only ever through the local-only gateway.
-  | "extract_cv_profile";
+  | "extract_cv_profile"
+  | "onboarding_conversation";
 
-export type ProviderName = "ollama" | "gemini" | "demo";
+/** Providers represented by persisted job-analysis rows and gateway metadata. */
+export type ProviderName = "ollama" | "gemini" | "groq" | "demo";
+
+/** Provider adapters available at the gateway boundary, including staged providers. */
+export type ProviderAdapterName = ProviderName;
 
 /** What a provider receives. `jsonSchema` is derived from the caller's Zod schema. */
 export type ProviderRequest = {
@@ -42,7 +47,7 @@ export type GenerationSettings = {
  * Providers throw `AiError` (never raw exceptions) and must not log prompts or output.
  */
 export interface LlmProvider {
-  readonly name: ProviderName;
+  readonly name: ProviderAdapterName;
   /** Configured model name; null when no model is involved (demo). */
   readonly model: string | null;
   /**
@@ -64,7 +69,7 @@ export type GenerateRequest<T> = {
 } & GenerationSettings;
 
 export type AiResultMeta = {
-  provider: ProviderName;
+  provider: ProviderAdapterName;
   model: string | null;
   latencyMs: number;
 };

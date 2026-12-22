@@ -90,6 +90,45 @@ describe("provider factory", () => {
     );
     expect(provider).toMatchObject({ name: "ollama", model: "qwen-test" });
   });
+
+  it("builds groq with its own model and key", () => {
+    const provider = createProviderFromConfig(
+      {
+        provider: "groq",
+        ollamaUrl: "http://x",
+        nodeEnv: "production",
+        groqApiKey: "k",
+        groqModel: "openai/gpt-oss-20b",
+      },
+      handlers,
+    );
+    expect(provider).toMatchObject({ name: "groq", model: "openai/gpt-oss-20b" });
+  });
+
+  it("refuses groq without a key or model instead of choosing another provider", () => {
+    const config = { provider: "groq" as const, ollamaUrl: "http://x", nodeEnv: "test" };
+    expect(() => createProviderFromConfig({ ...config, groqModel: "m" }, handlers)).toThrow(
+      /GROQ_API_KEY/,
+    );
+    expect(() => createProviderFromConfig({ ...config, groqApiKey: "k" }, handlers)).toThrow(
+      /GROQ_MODEL/,
+    );
+  });
+
+  it("refuses a Groq model without strict structured-output support", () => {
+    expect(() =>
+      createProviderFromConfig(
+        {
+          provider: "groq",
+          ollamaUrl: "http://x",
+          nodeEnv: "production",
+          groqApiKey: "k",
+          groqModel: "unsupported-model",
+        },
+        handlers,
+      ),
+    ).toThrow(/strict structured outputs/);
+  });
 });
 
 describe("demo provider", () => {

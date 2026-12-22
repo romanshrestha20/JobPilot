@@ -55,6 +55,7 @@ import {
   ONBOARDING_RETRY_DELAY_MAX_SECONDS,
   ONBOARDING_RETRY_DELAY_SECONDS,
   ONBOARDING_RETRY_LIMIT,
+  createOnboardingRecovery,
   createOnboardingProcessor,
   createOnboardingRepository,
 } from "@/features/candidate-onboarding";
@@ -247,7 +248,14 @@ async function main() {
           expireInSeconds: ONBOARDING_EXPIRE_SECONDS,
         },
         processor: onboardingProcessor,
-        recovery: { recover: async () => 0 },
+        recovery: createOnboardingRecovery({
+          repository: onboardingRepository,
+          queue: {
+            enqueue: (payload) =>
+              queue.send(ONBOARDING_QUEUE_NAME, payload, { singletonKey: payload.turnId }),
+          },
+          staleAfterMs: ONBOARDING_EXPIRE_SECONDS * 1000,
+        }),
       },
     ],
     logger: log,
