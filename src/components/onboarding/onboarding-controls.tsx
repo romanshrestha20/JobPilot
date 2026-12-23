@@ -1,10 +1,10 @@
 "use client";
 
 import type { ComponentProps } from "react";
-import { useRouter } from "next/navigation";
-import { startTransition, useEffect } from "react";
+import type { ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { BoundedRefreshPoller } from "@/components/polling/bounded-refresh-poller";
 
 type SubmitButtonProps = ComponentProps<typeof Button> & {
   pendingLabel?: string;
@@ -26,15 +26,14 @@ export function OnboardingSubmitButton({
 }
 
 /** Refreshes a resumable AI session while a queued turn is still active. */
-export function OnboardingTurnPoller() {
-  const router = useRouter();
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (!document.hidden) startTransition(() => router.refresh());
-    }, 3500);
-    return () => clearInterval(timer);
-  }, [router]);
-
-  return null;
+export function OnboardingTurnPoller({ timeoutContent }: { timeoutContent?: ReactNode }) {
+  return (
+    <BoundedRefreshPoller
+      active
+      intervalMs={3_500}
+      maxDurationMs={10 * 60_000}
+      timeoutMessage="The onboarding response is taking longer than expected. You can check again or continue manually."
+      timeoutContent={timeoutContent}
+    />
+  );
 }

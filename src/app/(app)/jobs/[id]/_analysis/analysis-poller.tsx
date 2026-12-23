@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { startTransition, useEffect } from "react";
-import { nextPollDelay } from "./polling";
+import { BoundedRefreshPoller } from "@/components/polling/bounded-refresh-poller";
+import { nextPollDelay, POLL_GIVE_UP_MS } from "./polling";
 
 /**
  * Renders nothing. While an analysis is queued or running it re-renders the page from the server
@@ -10,32 +9,14 @@ import { nextPollDelay } from "./polling";
  * is hidden and stops when the panel stops rendering it (the run finished) or after the give-up
  * time.
  */
-export function AnalysisPoller() {
-  const router = useRouter();
-
-  useEffect(() => {
-    const startedAt = Date.now();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const schedule = () => {
-      const delay = nextPollDelay(Date.now() - startedAt);
-      if (delay === null) return;
-      timer = setTimeout(() => {
-        if (!document.hidden) startTransition(() => router.refresh());
-        schedule();
-      }, delay);
-    };
-    const onVisible = () => {
-      if (!document.hidden) startTransition(() => router.refresh());
-    };
-
-    schedule();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      if (timer) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [router]);
-
-  return null;
+export function AnalysisPoller({ active }: { active: boolean }) {
+  return (
+    <BoundedRefreshPoller
+      active={active}
+      intervalMs={2_000}
+      maxDurationMs={POLL_GIVE_UP_MS}
+      nextDelayMs={nextPollDelay}
+      timeoutMessage="This analysis is taking longer than expected. Check its status manually."
+    />
+  );
 }

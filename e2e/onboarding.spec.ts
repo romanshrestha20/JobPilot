@@ -1,7 +1,56 @@
 import { expect, test } from "./fixtures";
-import { signInViaApi } from "./support";
+import { seedPendingOnboardingTurn, signInViaApi } from "./support";
 
 test.describe("manual onboarding accessibility and responsive behavior", () => {
+  test("does not repeatedly navigate when a stale session cookie reaches onboarding", async ({
+    page,
+    origin,
+  }) => {
+    await page.context().addCookies([
+      {
+        name: "better-auth.session_token",
+        value: "stale-session-token",
+        url: origin,
+      },
+    ]);
+
+    const documentNavigations: string[] = [];
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) documentNavigations.push(frame.url());
+    });
+
+    await page.goto("/profile/onboarding");
+    await expect(page).toHaveURL(/\/sign-in$/);
+    await page.waitForTimeout(5_000);
+
+    const distinctNavigations = documentNavigations.filter(
+      (url, index) => index === 0 || url !== documentNavigations[index - 1],
+    );
+    expect(distinctNavigations).toEqual([`${origin}/profile/onboarding`, `${origin}/sign-in`]);
+  });
+
+  test("does not document-navigate while an AI turn is pending", async ({
+    page,
+    registeredUser,
+    origin,
+  }) => {
+    const sessionId = await seedPendingOnboardingTurn(registeredUser.email);
+    await signInViaApi(page, registeredUser, origin);
+
+    const documentRequests: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) documentRequests.push(request.url());
+    });
+
+    await page.goto(`/profile/onboarding?session=${sessionId}`);
+    await expect(page.getByRole("heading", { name: "AI conversation" })).toBeVisible();
+    documentRequests.length = 0;
+    await page.waitForTimeout(10_000);
+
+    expect(documentRequests).toEqual([]);
+    await expect(page).toHaveURL(new RegExp(`/profile/onboarding\\?session=${sessionId}$`));
+  });
+
   test("starts, pauses and resumes without horizontal overflow", async ({
     page,
     registeredUser,

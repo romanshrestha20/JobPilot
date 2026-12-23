@@ -8,20 +8,20 @@ actually run. If this file and the code disagree, the code is right. Architectur
 
 ## Done
 
-| Area                 | What exists                                                                                                                                                                                                                                    | Where                                                                        |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                 | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                         |
-| Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md)) | `src/features/candidate-profile`, `0002`, `0006`, `0014`, `0015` (see below) |
-| Job intake           | Create, list (pagination, status, follow-up-due, closing-soon, text, company, location and category filters with counts), detail, edit, delete; six statuses; application deadline and category; duplicate warning with "Save anyway"          | `src/features/job-intake`, `0003` to `0005`, `0007`, `0016`                  |
-| Application tracking | Applied and follow-up dates, notes (max 100 per job), interview records with results (max 30 per job), status history written in the status transaction                                                                                        | `src/features/job-intake/tracking`, `0011`, `0018`                           |
-| AI gateway           | Ollama and demo providers; timeout, size limit, schema validation; no retry or fallback; demo refused outside development and test                                                                                                             | `src/lib/ai`                                                                 |
-| Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                         | `src/features/job-analysis`, `src/worker`, `0008`, `0009`                    |
-| Match                | `match-v1` score computed on read, breakdown and skill states, code-written explanation and suggestions with estimates in the job page; never stored, never reaches a model                                                                    | `src/features/job-matching`, `src/features/job-analysis`                     |
-| Job drafts           | CV text tailoring and cover letters from a verified-local Ollama; allowlisted input, per-sentence grounding, one correction call, own-summary fallback, user edits kept apart, out-of-date flag, daily limit, queue, UI                        | `src/features/job-drafts`, `0012`, `0013`                                    |
-| Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                         | `scripts/`, `src/lib/eval`, `src/features/*/eval`                            |
-| UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                             | `src/components`, `docs/DESIGN.md`                                           |
-| Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment)        | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health`                |
-| CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                             | `.github/workflows/ci.yml`                                                   |
+| Area                 | What exists                                                                                                                                                                                                                                                            | Where                                                                        |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Auth and hardening   | Better Auth email/password and optional Google OAuth; trusted origins; PostgreSQL-backed rate limits (per client only with `AUTH_TRUSTED_PROXIES`); safe `?next=`; optimistic proxy; database errors sanitised                                                         | `src/lib/auth*.ts`, `src/proxy.ts`, migration `0010`                         |
+| Candidate profile    | Headline, summary, location, years, languages, work modes; skills (at most 50); experience (30), education (10) and projects (30) entries; completeness checklist; sectioned page ([ADR 0008](decisions/0008-structured-candidate-profile.md))                         | `src/features/candidate-profile`, `0002`, `0006`, `0014`, `0015` (see below) |
+| Job intake           | Create, list (pagination, status, follow-up-due, closing-soon, text, company, location and category filters with counts), detail, edit, delete; six statuses; application deadline and category; duplicate warning with "Save anyway"                                  | `src/features/job-intake`, `0003` to `0005`, `0007`, `0016`                  |
+| Application tracking | Applied and follow-up dates, notes (max 100 per job), interview records with results (max 30 per job), status history written in the status transaction                                                                                                                | `src/features/job-intake/tracking`, `0011`, `0018`                           |
+| AI gateway           | Gemini primary and Groq secondary production adapters; Ollama and demo explicit local/test compatibility adapters; timeout, size limit, schema validation; no retry or fallback                                                                                        | `src/lib/ai`                                                                 |
+| Job analysis         | Requirement extraction, grounding, skill dictionary `skills-v1` (about 45 skills), `job_analysis` state machine, quota (20 per rolling 24 h), pg-boss queue, retry, stale recovery, UI                                                                                 | `src/features/job-analysis`, `src/worker`, `0008`, `0009`                    |
+| Match                | `match-v1` score computed on read, breakdown and skill states, code-written explanation and suggestions with estimates in the job page; never stored, never reaches a model                                                                                            | `src/features/job-matching`, `src/features/job-analysis`                     |
+| Job drafts           | CV text tailoring and cover letters through the task-selected candidate gateway; Gemini/Groq production routes are gated, with verified-local Ollama only as local/test compatibility; allowlisted input, grounding, correction, edits, freshness, quota, queue and UI | `src/features/job-drafts`, `0012`, `0013`                                    |
+| Evaluation           | `pnpm ai:eval` (6 fixtures; suites `extraction`, `drafts`, `validator`; `--compare`); `pnpm ai:eval:drafts` (pipeline, text checks, 36 fault-injection runs, review sheet, provenance)                                                                                 | `scripts/`, `src/lib/eval`, `src/features/*/eval`                            |
+| UI shell             | Design tokens, light and dark themes, app shell, navigation, breadcrumbs, theme picker, form and layout primitives                                                                                                                                                     | `src/components`, `docs/DESIGN.md`                                           |
+| Deployment path      | `Dockerfile` (web, worker, migrate roles), `docker-compose.prod.yml`, `.env.production.example`, `GET /api/health`; procedure, backup and rollback in `docs/deployment.md` (smoke-tested locally, not a verified production deployment)                                | `Dockerfile`, `docker-compose.prod.yml`, `src/app/api/health`                |
+| CI                   | Lint, typecheck, unit tests, migration check, migrations on a fresh database, integration tests, build, Playwright                                                                                                                                                     | `.github/workflows/ci.yml`                                                   |
 
 ## Repository stabilization (2026-12-17)
 
@@ -807,6 +807,84 @@ approval safeguards remain unchanged.
   `pnpm format:check`, `pnpm exec drizzle-kit check`, `pnpm test` (138 files, 1,740 tests),
   `pnpm test:integration` (22 files, 277 tests), `pnpm test:e2e --workers=1` (151/151), and the
   isolated Webpack production build with `NEXT_DIST_DIR=.next-p0p1-closure`.
+
+## MVP polling stabilization (2026-12-22)
+
+- Confirmed root causes: onboarding used an unbounded 3.5-second `setInterval`, and drafts mounted
+  one independent poller per active kind. Analysis and CV loops had cleanup and time limits but could
+  still issue refreshes without a shared single-flight guard.
+- Replaced the four page pollers with one bounded controller per page. It clears timers and listeners
+  on unmount or terminal state, suspends while hidden, resumes with one status check when visible,
+  prevents overlapping `router.refresh()` transitions, and exposes a manual `Check status` action
+  after timeout.
+- The drafts page now computes one active state across CV and cover-letter runs. Onboarding timeout
+  keeps the same persisted session and offers the existing manual-mode switch, so saved profile and
+  section progress remain available. Worker queues and background processing were not changed.
+- Regression validation passed: affected analysis, drafts, onboarding and polling tests `24 files / 87 tests`; `pnpm typecheck`;
+  `pnpm lint` with 0 errors and the existing four warnings. No migration, environment or provider
+  configuration was changed. Broader integration and browser verification was not run for this
+  client-only stabilization.
+
+## Polling defect reopened: runtime audit (2026-12-22)
+
+- The reported reload was not reproduced as a polling loop in Playwright: the dev sign-in page made
+  one document request, zero RSC requests and remained stable for five seconds. Temporarily making
+  the shared poller render nothing did not stop the live browser's repeated document/module starts.
+- The running Firefox tab reached the JobPilot shell but stayed at `Loading your dashboard…` and
+  `Transferring data from localhost…`. `GET /api/health` returned HTTP 503 with `status: unavailable`,
+  and the dev log recorded `DatabaseError (ECONNREFUSED)`. The Docker daemon was unavailable, so the
+  local PostgreSQL service could not be started for a protected-page Playwright run.
+- No application fix was made in this audit. The protected processing-page network trace, poller
+  lifecycle trace and development/production browser regression remain blocked until PostgreSQL is
+  available; unit-test results are not being treated as resolution evidence.
+
+## Onboarding reload loop: stale-session redirect fix (2026-12-23)
+
+- Browser evidence identified the reload loop outside the polling controller. With a stale
+  `better-auth.session_token`, both development and production repeatedly navigated
+  `/profile/onboarding → /sign-in → / → /sign-in`; the trace showed repeated document requests and
+  no polling or HMR requests were involved. A valid unauthenticated request made one redirect to
+  `/sign-in?next=/profile/onboarding` and then stayed stable.
+- Root cause: `src/proxy.ts` treated cookie presence as proof of authentication and redirected every
+  cookie-bearing visitor away from auth pages. The protected page then performed the real Better Auth
+  session lookup, redirected stale sessions to `/sign-in`, and the proxy sent them back to `/`.
+- Removed the cookie-only auth-page redirect. Auth pages now remain available for the real session
+  validation/sign-in flow, while protected routes still enforce authorization. Added a proxy unit
+  regression and a Playwright stale-cookie navigation regression.
+- Verified the fixed stale-cookie trace in Chromium against the running development server and a
+  rebuilt production server: development made 2 document requests and ended at `/sign-in`; production
+  made 1 document request and ended at `/sign-in`, with no repeated redirect cycle over 5 seconds.
+- Remaining acceptance gap: PostgreSQL/Docker is unavailable in this environment, so a valid signed-in
+  onboarding session could not be created. The five-minute active-turn idle test, manual/AI-disabled/
+  pending/terminal processing states, saved-input preservation and worker-backed browser flow remain
+  unverified. Do not treat this as full onboarding acceptance until those runtime checks pass.
+
+## Release closure continuation (2026-12-23)
+
+- Runtime conditions recovered: PostgreSQL and ClamAV containers were healthy and `GET /api/health`
+  returned `200 {"status":"ok"}`. The production-build Playwright onboarding suite passed **5/5**:
+  stale-cookie recovery, pending AI-turn polling with zero document navigation for 10 seconds, manual
+  pause/resume, responsive/theme reloads and AI-disabled conversation accessibility.
+- The pending-turn browser regression seeds an active unqueued turn and records navigation requests;
+  `router.refresh()` polling remained soft/RSC-only and preserved the onboarding URL. The stale-cookie
+  regression now tolerates duplicate same-URL Next events but rejects any redirect cycle.
+- Reconciled production AI wording across `docs/ai-architecture.md`, `docs/conventions.md`,
+  `docs/testing.md`, `docs/deployment.md`, `.env.example`, `.env.production.example` and gateway
+  comments: Gemini is primary, Groq is secondary, candidate-data cloud routes remain disabled by
+  default, and Ollama/demo are local/test compatibility only. No provider setting or secret was changed.
+- Deterministic provider evaluation remains independently runnable with `pnpm ai:eval:providers`; it
+  makes no Gemini/Groq network calls and is not model-quality evidence. Real Gemini/Groq quality,
+  latency, cost and privacy acceptance remain owner-gated.
+- Separate statuses: implementation is complete for the current P0/P1 scope; automated verification is
+  green for the targeted browser path; production acceptance remains open for real OAuth callbacks,
+  approved source terms, storage/scanner deployment, real provider evaluation and human accessibility.
+- Closure checks completed in this continuation: `pnpm test` passed **140 files / 1,746 tests**,
+  `pnpm test:integration` passed **22 files / 277 tests**, `pnpm exec drizzle-kit check` passed,
+  targeted provider/routing tests passed **62/62**, `pnpm ai:eval:providers` passed its deterministic
+  Gemini/Groq adapter baseline, and `pnpm ai:eval --suite extraction` met all six deterministic
+  pipeline criteria. Read-only external probes returned HTTP 200 for Google OIDC, LinkedIn OIDC at
+  `/oauth/.well-known/openid-configuration`, Arbeitnow and Remotive. These probes are not OAuth callback,
+  provider-quality or owner-terms acceptance.
 
 ## Next (planned, not started)
 

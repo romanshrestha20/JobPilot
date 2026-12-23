@@ -128,7 +128,7 @@ export async function AnalysisPanel({ userId, jobId }: { userId: string; jobId: 
       {latest && active ? (
         <>
           <Progress analysis={latest} />
-          <AnalysisPoller />
+          <AnalysisPoller active />
         </>
       ) : null}
 

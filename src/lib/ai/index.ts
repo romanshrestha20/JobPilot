@@ -49,9 +49,9 @@ export function createConfiguredGateway(demoHandlers: DemoHandlers): AiGateway {
 }
 
 /**
- * The gateway for job drafts, the only one that may receive candidate data. It ignores
- * `LLM_PROVIDER`: it always uses the configured Ollama, and only if that endpoint is local. The
- * model is `LLM_DRAFT_MODEL`, or `LLM_MODEL` when that is unset.
+ * Local/test compatibility gateway for candidate-data work. It ignores `LLM_PROVIDER` and uses
+ * configured Ollama only when the explicit local compatibility switch is enabled and the endpoint
+ * is verified loopback. Production candidate routing uses `createCandidateGateway`.
  * Throws `LocalModelRequiredError` otherwise, before any profile data has been read.
  */
 export function createLocalDraftGateway(): AiGateway {
@@ -66,9 +66,8 @@ export function createLocalDraftGateway(): AiGateway {
 }
 
 /**
- * The gateway for CV extraction (ADR 0017), the second use of candidate data. The same rule as
- * drafts: the configured Ollama only, verified local on every connection, the draft model, and
- * no Gemini path. Throws `LocalModelRequiredError` before anything is read.
+ * Legacy local/test compatibility gateway for CV extraction. Production routing goes through
+ * `createCandidateGateway`; this helper verifies loopback Ollama before any candidate data is read.
  */
 export function createLocalCvGateway(): AiGateway {
   if (!env.LOCAL_CANDIDATE_AI_ENABLED) {

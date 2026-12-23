@@ -8,6 +8,11 @@ import {
   candidateProject,
   candidateSkill,
 } from "@/features/candidate-profile/schema";
+import {
+  onboardingMessage,
+  onboardingSession,
+  onboardingTurn,
+} from "@/features/candidate-onboarding/schema";
 import { jobAnalysis } from "@/features/job-analysis/schema";
 import { jobDraft } from "@/features/job-drafts/schema";
 import { jobPosting } from "@/features/job-intake/schema";
@@ -57,6 +62,41 @@ export async function signInViaApi(page: Page, user: TestUser, origin: string) {
     headers: { origin },
   });
   expect(res.ok()).toBe(true);
+}
+
+/** Seeds an active AI session with a fresh pending turn that is intentionally not queued. */
+export async function seedPendingOnboardingTurn(email: string): Promise<string> {
+  const { db, close } = await connectTestDatabase();
+  try {
+    const [owner] = await db
+      .select({ id: userTable.id })
+      .from(userTable)
+      .where(eq(userTable.email, email));
+    if (!owner) throw new Error("seedPendingOnboardingTurn: test user not found");
+    const [session] = await db
+      .insert(onboardingSession)
+      .values({ userId: owner.id, method: "ai", currentSection: "review" })
+      .returning({ id: onboardingSession.id });
+    const [message] = await db
+      .insert(onboardingMessage)
+      .values({
+        sessionId: session.id,
+        userId: owner.id,
+        role: "user",
+        sequence: 1,
+        content: "Synthetic pending onboarding turn.",
+      })
+      .returning({ id: onboardingMessage.id });
+    await db.insert(onboardingTurn).values({
+      sessionId: session.id,
+      userId: owner.id,
+      userMessageId: message.id,
+      status: "pending",
+    });
+    return session.id;
+  } finally {
+    await close();
+  }
 }
 
 export interface SeedJob {

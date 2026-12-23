@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
-import { safeNextPath, signInUrlFor } from "@/lib/safe-redirect";
+import { signInUrlFor } from "@/lib/safe-redirect";
 
 const PUBLIC_PATHS = ["/sign-in", "/sign-up"];
 const AUTH_API_PREFIX = "/api/auth";
@@ -20,13 +20,6 @@ export default async function proxy(request: NextRequest) {
   // Handles the __Secure- cookie prefix used over HTTPS.
   const isAuthenticated = !!getSessionCookie(request);
   const isPublic = PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
-
-  // Signed-in user hitting auth pages → send home
-  if (isAuthenticated && isPublic) {
-    // Honor a validated ?next= so a deep link survives a visit to /sign-in while signed in.
-    const next = safeNextPath(request.nextUrl.searchParams.get("next"));
-    return NextResponse.redirect(new URL(next, request.url));
-  }
 
   // Unauthenticated user hitting protected pages → send to sign-in
   if (!isAuthenticated && !isPublic) {

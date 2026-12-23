@@ -37,23 +37,9 @@ describe("proxy redirects", () => {
     }
   });
 
-  it("sends a signed-in user from an auth page to a validated next, else home", async () => {
-    expect(location(await call("/sign-in?next=%2Fprofile", { signedIn: true }))!.pathname).toBe(
-      "/profile",
-    );
-    expect(location(await call("/sign-in", { signedIn: true }))!.pathname).toBe("/");
-    for (const bad of [
-      "//evil.example",
-      "https://evil.example",
-      "/\\evil.example",
-      "/sign-in",
-      "javascript:alert(1)",
-    ]) {
-      const to = location(
-        await call(`/sign-up?next=${encodeURIComponent(bad)}`, { signedIn: true }),
-      )!;
-      expect(to.origin, bad).toBe(ORIGIN);
-      expect(to.pathname, bad).toBe("/");
+  it("lets cookie-bearing visitors reach auth pages for real session validation", async () => {
+    for (const path of ["/sign-in", "/sign-in?next=%2Fprofile", "/sign-up?next=%2Fprofile"]) {
+      expect((await call(path, { signedIn: true })).headers.get("location"), path).toBeNull();
     }
   });
 

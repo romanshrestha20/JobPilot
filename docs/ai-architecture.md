@@ -11,15 +11,15 @@ Section numbers are referenced from code comments (for example "section 6.2", "7
 
 ## 1. What exists
 
-| Area                    | State                                                                                                        | Where                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| AI gateway, providers   | `ollama`, `gemini`, `groq` adapter and `demo`; timeout, size limit, schema validation, no retry, no fallback | `src/lib/ai/`                                                     |
-| Requirements extraction | Prompt `extract-job-requirements.v2`, strict schema v2, grounding, dictionary `skills-v1` (44 skills)        | `src/features/job-analysis/`                                      |
-| Analysis persistence    | `job_analysis` state machine, quota, one active run per job                                                  | `src/features/job-analysis/`, migrations `0008`, `0009`           |
-| Queue and worker        | pg-boss, two queues, retry, stale recovery; web enqueues through `createProducerQueue`                       | `src/lib/queue.ts`, `src/worker/`                                 |
-| Scoring                 | `match-v1`, deterministic, computed on read, never stored                                                    | `src/features/job-analysis/domain/`, `src/features/job-matching/` |
-| Job drafts              | CV tailoring and cover letters; the only path that sends profile fields to a model                           | `src/features/job-drafts/`, migrations `0012`, `0013`             |
-| UI                      | Requirements section, match card, drafts, polling, failure and retry states                                  | `src/app/(app)/jobs/[id]/_analysis/`, `_drafts/`                  |
+| Area                    | State                                                                                                                                                                                   | Where                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| AI gateway, providers   | Gemini primary and Groq secondary for production routing; Ollama and demo are explicit local/test compatibility adapters; timeout, size limit, schema validation, no retry, no fallback | `src/lib/ai/`                                                     |
+| Requirements extraction | Prompt `extract-job-requirements.v2`, strict schema v2, grounding, dictionary `skills-v1` (44 skills)                                                                                   | `src/features/job-analysis/`                                      |
+| Analysis persistence    | `job_analysis` state machine, quota, one active run per job                                                                                                                             | `src/features/job-analysis/`, migrations `0008`, `0009`           |
+| Queue and worker        | pg-boss, two queues, retry, stale recovery; web enqueues through `createProducerQueue`                                                                                                  | `src/lib/queue.ts`, `src/worker/`                                 |
+| Scoring                 | `match-v1`, deterministic, computed on read, never stored                                                                                                                               | `src/features/job-analysis/domain/`, `src/features/job-matching/` |
+| Job drafts              | CV tailoring and cover letters; the only path that sends profile fields to a model                                                                                                      | `src/features/job-drafts/`, migrations `0012`, `0013`             |
+| UI                      | Requirements section, match card, drafts, polling, failure and retry states                                                                                                             | `src/app/(app)/jobs/[id]/_analysis/`, `_drafts/`                  |
 
 Not built: see section 14.
 
@@ -85,7 +85,7 @@ Tasks: `extract_job_requirements`, `draft_cv_tailoring`, `draft_cover_letter`.
 - `demo` is accepted only when `NODE_ENV` is explicitly `development` or `test`. The worker does not inherit `NODE_ENV` from `tsx`, so run a demo worker as `NODE_ENV=development pnpm worker`.
 - Candidate tasks resolve through `createCandidateGateway`; worker authorization checks consent, policy version and deployment approval before candidate data is loaded. Ollama is not enabled in production.
 - Gemini is the primary provider (ADR 0015), with Groq as the explicit secondary. Candidate task routes default to `disabled`; enabling one still requires provider credentials, cloud approval and durable consent. There is no automatic fallback.
-- Configuration retains the legacy `LLM_PROVIDER` (`gemini | ollama | demo`) for compatibility. Phase B adds `JOB_ANALYSIS_PROVIDER` and `JOB_ANALYSIS_MODEL`; job analysis resolves independently, with Gemini primary and Groq as the secondary. `CV_EXTRACTION_PROVIDER`, `CV_TAILORING_PROVIDER`, `COVER_LETTER_PROVIDER` and `ONBOARDING_PROVIDER` default to `disabled`. Their cloud routes are not connected, and no candidate data follows them. `GROQ_API_KEY` and `GROQ_MODEL` are server-only. `.env.example`, `src/lib/env-schema.ts` and `src/lib/ai/factory.ts` stay in sync.
+- Configuration retains the legacy `LLM_PROVIDER` (`gemini | ollama | demo`) for compatibility. Phase B adds `JOB_ANALYSIS_PROVIDER` and `JOB_ANALYSIS_MODEL`; job analysis resolves independently, with Gemini primary and Groq as the secondary. `CV_EXTRACTION_PROVIDER`, `CV_TAILORING_PROVIDER`, `COVER_LETTER_PROVIDER` and `ONBOARDING_PROVIDER` default to `disabled`. Their Gemini/Groq routes are implemented but remain disabled until privacy and owner-approval gates pass; Ollama is only an explicit local/test compatibility route. `GROQ_API_KEY` and `GROQ_MODEL` are server-only. `.env.example`, `src/lib/env-schema.ts` and `src/lib/ai/factory.ts` stay in sync.
 
 ### 4.4 Task routing and provider snapshots
 
@@ -411,10 +411,10 @@ live model (`AGENTS.md`).
 
 ## 13. Decisions
 
-1. ~~Local chat model.~~ `llama3.2` for extraction for now; `qwen2.5:7b-instruct` through `LLM_DRAFT_MODEL` for drafts (section 4.3, `docs/ai-eval.md`).
+1. ~~Local chat model.~~ Ollama remains an explicit local/test compatibility path; production routing is Gemini primary and Groq secondary, with candidate-data routes disabled until approval.
 2. ~~Score on read or persisted.~~ Computed on read, never persisted. Open: history if scores over time must be shown.
 3. ~~pg-boss and a separate worker.~~ `docs/decisions/0001-pg-boss.md`.
-4. ~~May profile data go to a model.~~ Decided 2026-10-18: not for extraction or matching; one exception, drafts, only to a verified-local Ollama. The match path is enforced by tests (a byte-identical model request with and without a profile; import-boundary tests).
+4. ~~May profile data go to a model.~~ Candidate data may use only the task-selected Gemini/Groq route after privacy, consent and owner approval, or the explicit local/test Ollama compatibility route. Matching never receives candidate data and is enforced by tests.
 5. ~~`LLM_PROVIDER=demo` in production.~~ Refused unless `NODE_ENV` is explicitly `development` or `test`; no override.
 6. ~~Module name.~~ `job-analysis` (extraction, grounding, scoring) and `job-matching` (read-side join). `job_requirement` and `match_result` were folded into `job_analysis` and on-read scoring.
 7. ~~Starter dictionary.~~ Small, explicit, versioned (`skills-v1`). Open: who maintains it and when it moves to tables.

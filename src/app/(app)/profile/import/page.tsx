@@ -56,7 +56,7 @@ async function CvImportContent() {
   const active = documents.some((d) => ["pending", "scanning", "extracting"].includes(d.status));
   return (
     <div className="flex flex-col gap-6">
-      {active ? <CvPoller /> : null}
+      {active ? <CvPoller active /> : null}
       <Card id="cv-upload" role="region" aria-labelledby="upload-heading">
         <CardHeader>
           <CardTitle id="upload-heading">Upload a CV</CardTitle>

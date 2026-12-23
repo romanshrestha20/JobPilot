@@ -72,7 +72,7 @@ the caller's schema; features then ground it in code, e.g. `domain/grounding.ts`
 ## Model calls and queued work
 
 - One path to a model: `createAiGateway` in `src/lib/ai/gateway.ts` (timeout, size limit, schema
-  validation, no retry, no fallback). Candidate data goes only through `createLocalOllamaGateway`.
+  validation, no retry, no fallback). Candidate data goes only through `createCandidateGateway`; Gemini/Groq are production routes behind consent and owner approval, while Ollama is local/test compatibility only.
 - Prompts are versioned constants (`PROMPT_VERSIONS` in `src/features/job-drafts/domain/prompt.ts`); bump
   the version with any wording change. Model text is data to validate, never an instruction to follow.
 - A queue handler is a use case that returns an outcome; the row in the database is the state machine, and

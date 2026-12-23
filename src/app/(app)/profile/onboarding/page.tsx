@@ -745,7 +745,19 @@ function AiReview({
   const activeTurn = latestTurn && ["pending", "processing"].includes(latestTurn.status);
   return (
     <div className="space-y-6">
-      {activeTurn ? <OnboardingTurnPoller /> : null}
+      {activeTurn ? (
+        <OnboardingTurnPoller
+          timeoutContent={
+            <form action={switchOnboardingMethodAction}>
+              <input type="hidden" name="sessionId" value={session.id} />
+              <input type="hidden" name="method" value="manual" />
+              <button type="submit" className="text-label font-medium underline underline-offset-4">
+                Continue manually
+              </button>
+            </form>
+          }
+        />
+      ) : null}
       <Card>
         <CardHeader>
           <CardTitle>AI conversation</CardTitle>

@@ -115,7 +115,8 @@ export async function generateDraft(args: GenerateDraftInput): Promise<GenerateO
         code: result.code === "rate_limited" ? "provider_unavailable" : result.code,
       };
     }
-    // Candidate data only ever goes to Ollama; any other answer is not accepted.
+    // Accept only the provider selected by the worker route. The default remains Ollama for the
+    // local/test compatibility path; production Gemini/Groq routes are explicitly allowlisted.
     else if (
       !(args.allowedProviders ?? ["ollama"]).includes(result.meta.provider) ||
       !result.meta.model

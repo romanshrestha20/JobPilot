@@ -44,13 +44,13 @@ On failure, traces and screenshots are written to `test-results/` (git-ignored);
 
 ## AI layer (Phase 2A)
 
-- Unit tests cover the gateway, the Ollama provider (mocked `fetch`), the demo provider, environment rules, the logger, the requirements schema, prompt and grounding, extraction with prompt-injection fixtures, and import boundaries. They need no Ollama, database or network.
+- Unit tests cover the gateway, Gemini/Groq/Ollama provider adapters (mocked `fetch`), the demo provider, environment rules, the logger, the requirements schema, prompt and grounding, extraction with prompt-injection fixtures, and import boundaries. They need no live provider, database or network.
 - Long-input safeguards are covered with mocks only: estimator tests (`token-estimate.test.ts`), gateway budget tests, Ollama response-handling tests (length stops, near-full windows, missing or malformed usage fields) and `long-input.test.ts`, which runs the real gateway and Ollama provider against a mocked `fetch` and asserts that refused input produces no request. The estimator tests compare against proxy ratios measured with `bge-m3`, not against a Qwen tokenizer; no real `/api/chat` response has been observed.
 - `pnpm ai:eval` runs the fixed fixtures (`src/features/job-analysis/fixtures.ts`) through the whole extraction pipeline with the deterministic **demo** provider and exits 1 on any failure. The same fixtures run in `pnpm test` (`evaluation.test.ts`), which is what CI executes. Demo results are labelled in the output and say nothing about model accuracy.
 - `pnpm ai:eval --provider ollama` is a manual run against `OLLAMA_URL` and `LLM_MODEL`. It needs a pulled chat model and is not part of CI. It was run manually on 2026-10-17 with `llama3.2` and `qwen2.5:7b-instruct`; results are in `docs/ai-eval.md`.
-- CI and the Playwright server run with `LLM_PROVIDER=ollama` and a placeholder `LLM_MODEL`, because `demo` is rejected in production builds. Nothing there contacts a model. The background worker is the exception: `playwright.config.ts` also starts `pnpm worker` (not a production build) against the same guarded test database with `LLM_PROVIDER=demo` and `NODE_ENV=test` (the demo provider is refused without an explicit development or test `NODE_ENV`; `src/worker/preflight.test.ts` starts the real worker entry point to prove it), so `e2e/analysis.spec.ts` gets real results from the keyword-based demo extractor. The worker installs pg-boss's `pgboss` schema in the test database only.
+- CI and the Playwright server use placeholder/local compatibility configuration only; nothing there contacts Gemini, Groq or a real Ollama model. The background worker uses `LLM_PROVIDER=demo` and `NODE_ENV=test` for deterministic public-job extraction, while candidate-data routes remain synthetic or disabled. The worker installs pg-boss's `pgboss` schema in the test database only.
 
-- The web side (`ollama` placeholder) and the worker (`demo`) name different providers on purpose. The worker therefore refuses a run only when its own provider is external and differs from the run's `requested_provider` (`process-analysis.test.ts`, "local providers need no approval"). A stricter "any difference fails" rule failed 17 of 22 e2e tests with `provider_changed`.
+- The web side and worker use deterministic local/test compatibility providers in E2E on purpose. External Gemini/Groq routes are tested through mocked adapters and synthetic evaluation, never through candidate data. The worker refuses an external provider mismatch using the persisted `requested_provider` snapshot.
 
 ## Gemini extraction (ADR 0009 to 0014)
 
@@ -144,7 +144,7 @@ no test was skipped and no meaningful assertion was removed.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main` and on every pull request (one job, 15-minute limit). It installs with `pnpm install --frozen-lockfile` (pnpm version from `packageManager`, Node from `.nvmrc`) and starts an ephemeral `pgvector/pgvector:pg17` service. It then runs, in order: lint, typecheck, unit tests, creating the `jobpilot_test` database, `drizzle-kit check`, migrations on a fresh database, integration tests, build, Playwright browser install and the end-to-end tests (one retry and two workers in CI). `pnpm format:check` is not part of CI. CI uses `LLM_PROVIDER=ollama` with a placeholder model because production builds refuse the demo provider; nothing in CI calls a model.
+`.github/workflows/ci.yml` runs on pushes to `main` and on every pull request (one job, 15-minute limit). It installs with `pnpm install --frozen-lockfile` (pnpm version from `packageManager`, Node from `.nvmrc`) and starts an ephemeral `pgvector/pgvector:pg17` service. It then runs, in order: lint, typecheck, unit tests, creating the `jobpilot_test` database, `drizzle-kit check`, migrations on a fresh database, integration tests, build, Playwright browser install and the end-to-end tests (one retry and two workers in CI). `pnpm format:check` is not part of CI. CI uses deterministic placeholder/local compatibility settings; nothing in CI calls Gemini, Groq or a real Ollama model.
 
 ## Candidate onboarding testing status
 

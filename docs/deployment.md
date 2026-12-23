@@ -46,10 +46,12 @@ verified production deployment.
 4. Gemini, the primary provider (ADR 0015): set `GEMINI_API_KEY` and `GEMINI_MODEL` in
    `.env.production` (runtime secrets, never in the image). With `LLM_PROVIDER=gemini` (the default) the
    web and worker containers refuse to start without them. The worker needs outbound HTTPS to
-   `generativelanguage.googleapis.com`. For no external processing, set `LLM_PROVIDER=ollama` instead.
-5. Start: `... up -d --profile ollama`. The sidecar is needed for drafts, which never use Gemini. Then
-   run `... exec ollama ollama pull <LLM_MODEL>`, and `<LLM_DRAFT_MODEL>` if set. Without it, drafts are
-   refused and the rest of the app works.
+   `generativelanguage.googleapis.com`. Groq is the explicit secondary route when its credentials and
+   strict-structured-output model are configured.
+5. Candidate-data routes remain `disabled` until privacy, consent and owner-approval gates are complete.
+   If those gates are later approved, configure the task-specific Gemini or Groq provider variables;
+   Ollama is only a local/test compatibility path and is not a production fallback. No Ollama sidecar
+   is required by the target production architecture.
    5a. Optional sign-in providers (ADR 0016, 0019): set `GOOGLE_CLIENT_ID`/`_SECRET` and
    `LINKEDIN_CLIENT_ID`/`_SECRET` from the owner's OAuth clients, and register
    `${BETTER_AUTH_URL}/api/auth/callback/google` and `.../callback/linkedin` exactly. LinkedIn needs only
@@ -166,8 +168,8 @@ The target runtime is cloud-first: Gemini is primary and Groq is secondary behin
 after migration `0027`. Candidate
 data routes (`CV_EXTRACTION_PROVIDER`, `CV_TAILORING_PROVIDER`, `COVER_LETTER_PROVIDER` and
 `ONBOARDING_PROVIDER`) default to `disabled`; no cloud candidate-data processing is enabled. Ollama is
-not required by the target architecture, but existing local worker paths remain during the controlled
-migration. See `docs/migrations/phase-b-provider-snapshots.sql`.
+not required by the target architecture and remains only as an explicit local/test compatibility path.
+See `docs/migrations/phase-b-provider-snapshots.sql`.
 
 - PostgreSQL publishes no port; only `web` binds a port, to `127.0.0.1`. Put TLS in front of it.
 - Containers drop all capabilities, set `no-new-privileges`, and run as the `node` user. The root

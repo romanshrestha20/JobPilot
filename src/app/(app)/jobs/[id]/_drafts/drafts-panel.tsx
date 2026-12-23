@@ -132,12 +132,7 @@ function KindSection({
       </h3>
       <p className="text-body-sm text-muted-foreground">{DESCRIPTIONS[kind]}</p>
 
-      {latest && active ? (
-        <>
-          <Progress draft={latest} />
-          <DraftPoller />
-        </>
-      ) : null}
+      {latest && active ? <Progress draft={latest} /> : null}
 
       {latest?.status === "failed" ? (
         <Alert variant="destructive">
@@ -169,6 +164,10 @@ export async function DraftsPanel({ userId, jobId }: { userId: string; jobId: st
   const view = await getDraftService().getView({ id: userId }, jobId);
   if (!view) return null;
   const canGenerate = view.model.ok && view.hasAnalysis && view.hasProfile;
+  const active = DRAFT_KINDS.some((kind) => {
+    const status = view.kinds[kind].latest?.status;
+    return status === "pending" || status === "processing";
+  });
 
   return (
     <div role="region" aria-labelledby="drafts-heading" className="flex min-w-0 flex-col gap-6">
@@ -200,6 +199,8 @@ export async function DraftsPanel({ userId, jobId }: { userId: string; jobId: st
           </Link>
         </Alert>
       ) : null}
+
+      <DraftPoller key={active ? "active" : "inactive"} active={active} />
 
       <div className="grid gap-8 lg:grid-cols-2">
         {DRAFT_KINDS.map((kind) => (

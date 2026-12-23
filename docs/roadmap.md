@@ -19,10 +19,35 @@ breakdown, and no recommendation without the facts it came from.
 ## Current phase
 
 **Current work: P1 foundation and release acceptance.** The original and expanded P0 capabilities and
-the P1 foundation work are implemented and automated-stabilized. Human, provider, production and
-accessibility validation remains as recorded in `docs/progress.md`. Expanded profile persistence,
-manual onboarding and the AI onboarding contracts/UI are implemented locally; candidate-data AI
-execution remains fail-closed and gated.
+the P1 foundation work are implemented. Automated verification is green for the current targeted
+baseline, while human, provider, production and accessibility acceptance remains open as recorded in
+`docs/progress.md`. Expanded profile persistence, manual onboarding and AI onboarding contracts/UI are
+implemented locally; candidate-data AI execution remains fail-closed and gated.
+
+### Status by category
+
+| Category               | Status                           | Meaning                                                                                                                                                                          |
+| ---------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation         | Complete for current P0/P1 scope | Core profile, jobs, analysis, matching, drafts, CV import, onboarding, discovery, dashboard and organization code exists. No P2 work is authorized.                              |
+| Automated verification | Targeted closure verified        | Typecheck, lint, unit/integration baselines and the production-build onboarding browser path are covered; the latest onboarding run passed 5/5.                                  |
+| Production acceptance  | Open / owner-gated               | Real OAuth callbacks, approved job-source terms, production storage/scanner, real Gemini/Groq evaluation, privacy approval, deployment and accessibility review remain required. |
+
+### Owner-only release checklist
+
+- Configure and verify Google and LinkedIn OAuth clients and exact HTTPS callback URLs; complete one
+  real sign-in, link and unlink round trip for each enabled provider.
+- Confirm Greenhouse, Lever, Arbeitnow and Remotive API terms for the intended use before enabling any
+  source in `JOB_IMPORT_SOURCES` or `JOB_DISCOVERY_PROVIDERS`.
+- Configure Gemini credentials/model and, if desired, Groq credentials/model; verify provider privacy,
+  retention, budget and terms. Keep `CANDIDATE_CLOUD_AI_APPROVED=false` and all candidate routes
+  disabled until the documented privacy and owner-approval gates are complete.
+- Validate production private storage create/read/delete, ClamAV scanning, explicit migrations,
+  backups/restore, HTTPS, trusted-proxy configuration, worker recovery and rollback.
+- Run approved real-provider quality, latency, cost and reliability evaluations using synthetic data
+  only, then record the selected models and results.
+- Complete human accessibility, mobile, deployment smoke and production acceptance checks. Do not
+  enable automatic applications, external messages or candidate-data cloud processing without the
+  applicable explicit approval.
 
 P0 is done when a user can build a complete profile, collect and organise jobs, understand each job's
 extracted requirements, see an explainable, evidence-based match, get CVs and letters that use only

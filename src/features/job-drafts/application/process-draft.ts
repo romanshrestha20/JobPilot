@@ -22,7 +22,7 @@ export type ProcessOutcome =
 export type ProcessorDeps = {
   repository: DraftRepository;
   sources: DraftSources;
-  /** The local-only gateway. Must throw `LocalModelRequiredError` unless the endpoint is local. */
+  /** The task-selected candidate gateway. Local Ollama is allowed only in explicit local/test mode. */
   getGateway: (task?: "draft_cv_tailoring" | "draft_cover_letter") => AiGateway;
   /** Checked in the worker against durable, purpose-specific consent before profile data is read. */
   authorizeCandidateData?: (
@@ -98,7 +98,7 @@ export function createDraftProcessor(deps: ProcessorDeps) {
 
       if (attempt > maxAttempts) return failRun("retries_exhausted");
 
-      // 1. Local-only first. Nothing about the candidate has been read yet.
+      // 1. Authorize and construct the selected provider before reading candidate data.
       let gateway: AiGateway;
       try {
         await deps.authorizeCandidateData?.(
