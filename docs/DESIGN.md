@@ -1,5 +1,7 @@
 # JobPilot Design System
 
+Apply the [permanent design quality standard](design-quality-standard.md) alongside this project's approved tokens and patterns. It is an acceptance policy, not authorization for a theme migration or unrelated redesign.
+
 Design reference for the JobPilot UI. Built for Next.js + Tailwind CSS v4 + shadcn/ui, with Geist and Geist Mono (already loaded in `src/app/layout.tsx`). Token names follow shadcn/ui and are implemented in `src/app/globals.css`, which is the executable source of truth (see _Implementation status_).
 
 Principle: **the AI proposes, the user decides.** A warm, calm surface (Warm Ivory in light, Night Ink in dark), one confident Muted Copper for direction (`primary`), and Antique Gold (`beacon`) only where AI has been at work.

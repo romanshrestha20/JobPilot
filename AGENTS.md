@@ -45,6 +45,10 @@ Stack: Next.js App Router, TypeScript (strict), pnpm, Tailwind + shadcn/ui, Post
 - **Tests:** unit tests must not depend on a running LLM. Mock external services.
 - **Code quality:** no `any` without a documented reason. Never disable lint or type checks to make a build pass.
 
+## Permanent design quality standard
+
+For all new and changed UI, design reviews and frontend acceptance, follow [the permanent design quality standard](docs/design-quality-standard.md). Use the repository's `design-quality-standard` skill and relevant specialist roles. Prioritize task reliability, accessible responsive behavior, authentic imagery and specific truthful copy over generic templates or decorative animation. Keep The existing approved JobPilot design system, task-focused mobile-first flows, privacy and verified evidence. This policy does not authorize unrelated redesign, new features, or a milestone transition.
+
 ## Detailed guides — read only when the task touches that area
 
 - Architecture and module boundaries: `docs/architecture.md`, `docs/module-boundaries.md`
